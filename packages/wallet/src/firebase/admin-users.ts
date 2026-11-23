@@ -44,6 +44,12 @@ export async function findEmailByFirebaseUid(uid: string): Promise<string | unde
  * 1. an Apple account that signed in before → the Firebase user linked to it;
  * 2. first time → the user for the email Apple verified (linked to this Apple
  *    account from now on), created if there is none.
+ *
+ * A Firebase user holds at most one Apple account. When the user for that
+ * email already has a different one (a different Apple ID that verified the
+ * same email, or an app under another Apple developer team, which gets its own
+ * `sub` for the same Apple ID), linking fails with PROVIDER_ALREADY_LINKED, so
+ * that user is returned as-is: Apple still vouched for the email.
  */
 export async function getOrCreateFirebaseUserFromApple(appleToken: string) {
   const identity = await verifyAppleToken(appleToken);
@@ -64,6 +70,7 @@ export async function getOrCreateFirebaseUserFromApple(appleToken: string) {
   const providerToLink = { uid: identity.sub, providerId: "apple.com", email: identity.email };
   try {
     const existing = await auth.getUserByEmail(identity.email);
+    if (existing.providerData.some((p) => p.providerId === "apple.com")) return existing;
     return await auth.updateUser(existing.uid, { providerToLink });
   } catch (error) {
     if (!isUserNotFound(error)) throw error;

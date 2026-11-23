@@ -57,11 +57,21 @@ describe("getOrCreateFirebaseUserFromApple", () => {
   it("links the Apple account to the user with the verified email on first sign-in", async () => {
     verifyAppleToken.mockResolvedValue({ sub: "apple-4", email: "a@x.com", emailVerified: true });
     auth.getUserByProviderUid.mockRejectedValue(notFound);
-    auth.getUserByEmail.mockResolvedValue({ uid: "by-email" });
+    auth.getUserByEmail.mockResolvedValue({ uid: "by-email", providerData: [] });
 
     await expect(getOrCreateFirebaseUserFromApple("token")).resolves.toEqual({ uid: "by-email" });
     expect(auth.getUserByEmail).toHaveBeenCalledWith("a@x.com");
     expect(auth.updateUser).toHaveBeenCalledWith("by-email", link("apple-4", "a@x.com"));
+  });
+
+  it("signs in, without relinking, a user that already has another Apple account", async () => {
+    verifyAppleToken.mockResolvedValue({ sub: "apple-7", email: "a@x.com", emailVerified: true });
+    auth.getUserByProviderUid.mockRejectedValue(notFound);
+    const existing = { uid: "by-email", providerData: [{ providerId: "apple.com", uid: "old" }] };
+    auth.getUserByEmail.mockResolvedValue(existing);
+
+    await expect(getOrCreateFirebaseUserFromApple("token")).resolves.toBe(existing);
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
 
   it("creates and links a user when there is none", async () => {
