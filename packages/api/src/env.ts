@@ -22,8 +22,6 @@ const REQUIRED = [
   "SQUARE_ENVIRONMENT",
   "NEXT_PUBLIC_HOME_DOMAIN",
   "NEXT_PUBLIC_URL",
-  "NEXT_PUBLIC_NODEMAILER_USER",
-  "NEXT_PUBLIC_NODEMAILER_PASS",
 ] as const;
 
 const OPTIONAL = [
@@ -35,6 +33,12 @@ const OPTIONAL = [
   "OPENAI_TEXT_MODEL",
   "OPENAI_IMAGE_MODEL",
   "SUPPORT_EMAIL",
+  /** Outgoing email over SMTP (shared/email/mailer.ts). Without SMTP_HOST + MAIL_FROM nothing is sent. */
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_USER",
+  "SMTP_PASS",
+  "MAIL_FROM",
   "BRAND_APP_ORIGINS",
   /** Server-only Mapbox token (trail routing); falls back to NEXT_PUBLIC_MAPBOX_API. */
   "MAPBOX_TOKEN",

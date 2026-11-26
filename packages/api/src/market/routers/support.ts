@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { createTRPCRouter, publicProcedure } from "../..";
-import { mailer, SUPPORT_EMAIL } from "../server/mail";
+import { sendRequiredEmail } from "../../shared/email/mailer";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -44,11 +44,10 @@ export const supportRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       throttle(input.email.toLowerCase());
-      const { transporter, from } = mailer();
       const account = ctx.session?.user.id;
-      await transporter.sendMail({
-        from: `${platformBranding.name} Support Form <${from}>`,
-        to: SUPPORT_EMAIL,
+      await sendRequiredEmail({
+        fromName: `${platformBranding.name} Support Form`,
+        to: platformBranding.contact.supportEmail,
         replyTo: `${input.name} <${input.email}>`,
         subject: `[${input.topic}] ${input.name}`,
         text: [

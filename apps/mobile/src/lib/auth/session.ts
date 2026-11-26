@@ -32,10 +32,6 @@ interface SessionState {
   token: string | null;
   hydrated: boolean;
   gate: GateIntent | null;
-  /** User ids that have already seen the first-sign-in profile sheet. */
-  onboarded: string[];
-  /** Set right after a first sign-in; the sheet reads and clears it. */
-  showOnboarding: boolean;
 
   hydrate: () => Promise<void>;
   setSession: (token: string, user: SessionUser) => Promise<void>;
@@ -45,13 +41,9 @@ interface SessionState {
   closeGate: () => void;
   /** Hide the sheet but keep the pending action (moving to a sign-in screen). */
   hideGate: () => void;
-  finishOnboarding: () => void;
 }
 
 let pendingResume: (() => void) | null = null;
-
-/** A server-made placeholder name is the pubkey truncated ("GBP...24M"). */
-const looksUnset = (u: SessionUser) => !u.image && (!u.name || /\.\.\./.test(u.name));
 
 export const useSession = create<SessionState>()(
   persist(
@@ -60,8 +52,6 @@ export const useSession = create<SessionState>()(
       token: null,
       hydrated: false,
       gate: null,
-      onboarded: [],
-      showOnboarding: false,
 
       hydrate: async () => {
         const token = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
@@ -81,8 +71,7 @@ export const useSession = create<SessionState>()(
 
       setSession: async (token, user) => {
         await SecureStore.setItemAsync(TOKEN_KEY, token);
-        const first = !get().onboarded.includes(user.id) && looksUnset(user);
-        set({ token, user, gate: null, showOnboarding: first });
+        set({ token, user, gate: null });
         const resume = pendingResume;
         pendingResume = null;
         // Let the sheet close fully before the resumed action runs (it may
@@ -97,7 +86,7 @@ export const useSession = create<SessionState>()(
 
       signOut: async () => {
         const hadToken = get().token;
-        set({ token: null, user: null, gate: null, showOnboarding: false });
+        set({ token: null, user: null, gate: null });
         pendingResume = null;
         await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
         if (hadToken) {
@@ -122,20 +111,12 @@ export const useSession = create<SessionState>()(
       },
 
       hideGate: () => set({ gate: null }),
-
-      finishOnboarding: () => {
-        const id = get().user?.id;
-        set((s) => ({
-          showOnboarding: false,
-          onboarded: id && !s.onboarded.includes(id) ? [...s.onboarded, id] : s.onboarded,
-        }));
-      },
     }),
     {
       name: "wadzzo-session",
       storage: persistStorage,
       // The token is NOT here — it's in SecureStore. Only the display cache.
-      partialize: (s) => ({ user: s.user, onboarded: s.onboarded }),
+      partialize: (s) => ({ user: s.user }),
     },
   ),
 );

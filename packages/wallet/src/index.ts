@@ -20,3 +20,4 @@ export {
   type SignAndSubmitTransactionInput,
 } from "./signing/sign-and-submit-transaction";
 export { useCustodialSigner } from "./session/use-custodial-signer";
+export { resignInWithCurrentApple } from "./session/sign-in-with-credentials";

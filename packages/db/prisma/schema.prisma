@@ -344,7 +344,7 @@ model Session {
 
 model User {
     id            String    @id @default(cuid())
-    name          String?   @unique
+    name          String? // free text: names can repeat (the id is the unique key)
     email         String?   @unique
     bio           String?
     coverImage    String?
@@ -396,6 +396,71 @@ model User {
     signupPlatform   Platform       @relation("SignupPlatform", fields: [signupPlatformId], references: [id])
     platforms        UserPlatform[]
     mcpTokens        McpToken[]
+
+    // ── Welcome window (first sign-in onboarding) ──
+    /// The @handle, separate from `name` (the display name). Lowercase a–z, 0–9, _ and .
+    username        String?      @unique
+    /// A confirmed real email for accounts whose `email` is an Apple Hide My Email
+    /// address. `email` itself stays untouched: custodial signing is keyed by it.
+    contactEmail    String?      @unique
+    /// Set when the welcome window is finished; null means it still shows.
+    onboardedAt     DateTime?
+    termsAcceptedAt DateTime?
+    termsVersion    String?
+    emailCodes      EmailCode[]
+    emailAliases    EmailAlias[]
+}
+
+/// A mobile app release, published by a Wadzzo admin (brand portal › Admin ›
+/// App releases). The newest row per platform + channel is what apps compare
+/// themselves to: behind in A or B (A.B.C) must update, behind in C or in
+/// build number is offered it; `force` makes any older build update.
+model AppRelease {
+    id          String   @id @default(cuid())
+    /// "ios" | "android"
+    platform    String
+    /// "store" (App Store / Google Play) | "beta" (TestFlight / Play testing)
+    channel     String
+    version     String
+    /// The store build number (CFBundleVersion / versionCode), when it matters.
+    build       Int?
+    notes       String[]
+    /// Where the update button goes; the store's own page when empty.
+    url         String?
+    force       Boolean  @default(false)
+    createdById String?
+    createdAt   DateTime @default(now())
+
+    @@index([platform, channel, createdAt])
+}
+
+/// A 6-digit code sent to confirm a real email in the welcome window.
+/// Only the hash is kept; a code is single-use and expires after 10 minutes.
+model EmailCode {
+    id         String    @id @default(cuid())
+    userId     String
+    user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+    email      String
+    codeHash   String
+    attempts   Int       @default(0)
+    expiresAt  DateTime
+    /// Set when the right code is entered; lets "continue as existing" proceed.
+    verifiedAt DateTime?
+    createdAt  DateTime  @default(now())
+
+    @@index([userId, createdAt])
+}
+
+/// An Apple Hide My Email address that signs in to another account: the one
+/// that owns the real email the person confirmed in the welcome window.
+model EmailAlias {
+    /// The private-relay address Apple gives this app.
+    email     String   @id
+    userId    String
+    user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+    createdAt DateTime @default(now())
+
+    @@index([userId])
 }
 
 model VerificationToken {

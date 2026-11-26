@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 
 import { DialogProfileSync } from "~/components/shell/dialog-profile-sync";
+import { WelcomeGate } from "~/components/welcome/welcome-gate";
 import { SharedThemeSync, THEME_STORAGE_KEY } from "~/components/shell/shared-theme-sync";
 import { TRPCReactProvider } from "~/trpc/provider";
 import { platformBranding } from "@wadzzo/platform/branding";
@@ -35,6 +36,8 @@ export function Providers({ children }: { children: ReactNode }) {
             requireEmailVerification={platformBranding.auth.requireEmailVerification}
           />
           <DialogProfileSync />
+          {/* The welcome window, once per account after sign-in. */}
+          <WelcomeGate />
         </TRPCReactProvider>
       </ThemeProvider>
     </SessionProvider>
