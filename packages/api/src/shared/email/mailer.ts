@@ -51,8 +51,11 @@ export async function sendEmail(message: EmailMessage): Promise<boolean> {
   const smtp = transport();
   if (!smtp) return false;
   const { fromName, ...rest } = message;
-  const address = process.env.MAIL_FROM!;
-  await smtp.sendMail({ from: fromName ? { name: fromName, address } : address, ...rest });
+  const from = process.env.MAIL_FROM!;
+  await smtp.sendMail({
+    from: fromName ? { name: fromName, address: bareAddress(from) } : from,
+    ...rest,
+  });
   return true;
 }
 
@@ -73,6 +76,9 @@ export async function sendRequiredEmail(message: EmailMessage): Promise<void> {
     });
   }
 }
+
+/** `support@x.com` from `Wadzzo <support@x.com>` (MAIL_FROM may carry a name). */
+export const bareAddress = (from: string) => /<([^>]+)>/.exec(from)?.[1]?.trim() ?? from.trim();
 
 export const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
