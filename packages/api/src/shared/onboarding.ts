@@ -131,6 +131,28 @@ async function verifiedCode(db: Db, userId: string) {
 }
 
 /** The other account that owns `email`, either as its login email or its confirmed email. */
+/**
+ * Whether an account has anything of its own: collected pins, items, coins,
+ * rewards, purchases, bounty wins, or a brand. Joining a Hide My Email login
+ * to another account leaves its own account behind, so one that has any of
+ * this can't be joined (nothing gets stranded).
+ */
+async function hasOwnItems(db: Db, userId: string) {
+  const found = await Promise.all([
+    db.locationConsumer.findFirst({ where: { userId }, select: { id: true } }),
+    db.user_Asset.findFirst({ where: { userId }, select: { userId: true } }),
+    db.coinBalance.findFirst({ where: { userId, balance: { gt: 0 } }, select: { userId: true } }),
+    db.redeemConsumer.findFirst({ where: { userId }, select: { userId: true } }),
+    db.assetTransaction.findFirst({ where: { buyerId: userId }, select: { id: true } }),
+    db.bountyWinner.findFirst({ where: { userId }, select: { userId: true } }),
+    db.creator.findUnique({ where: { id: userId }, select: { id: true } }),
+  ]);
+  return found.some(Boolean);
+}
+
+const HAS_ITEMS_MESSAGE =
+  "That email already has an account, but this Apple login has its own collection, so the two can’t be joined. Use a different email, or contact support to move your items.";
+
 async function accountForEmail(db: Db, email: string, exceptUserId: string) {
   return db.user.findFirst({
     where: {
@@ -312,6 +334,9 @@ export const onboardingRouter = createTRPCRouter({
 
       const existing = await accountForEmail(ctx.db, email, me);
       if (existing) {
+        if (await hasOwnItems(ctx.db, me)) {
+          throw new AppError(ErrorCodes.RESOURCE_CONFLICT, { message: HAS_ITEMS_MESSAGE });
+        }
         return {
           kind: "existing" as const,
           account: {
@@ -342,8 +367,8 @@ export const onboardingRouter = createTRPCRouter({
   /**
    * After `verifyEmailCode` found an account: this Apple login (its hidden
    * email) signs in to that account from now on. Returns that account, so the
-   * caller can start a session for it; this login's own empty account is left
-   * as it is.
+   * caller can start a session for it; this login's own account (always
+   * empty: one with items can't be joined) is left as it is.
    */
   continueAsExisting: protectedProcedure.mutation(async ({ ctx }) => {
     const me = ctx.session.user.id;
@@ -365,6 +390,10 @@ export const onboardingRouter = createTRPCRouter({
       throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, {
         message: "That account isn't there any more.",
       });
+    }
+    // Checked again here: the join must never strand this login's own items.
+    if (await hasOwnItems(ctx.db, me)) {
+      throw new AppError(ErrorCodes.RESOURCE_CONFLICT, { message: HAS_ITEMS_MESSAGE });
     }
     await ctx.db.emailAlias.upsert({
       where: { email: relay },
