@@ -1,6 +1,7 @@
 import { callerFor, mobileSession } from "@wadzzo/api/ar/mobile/context";
 import { HttpError, errorResponse } from "@wadzzo/api/ar/mobile/http";
 import { matchRoute } from "@wadzzo/api/ar/mobile/routes";
+import { assertAppVersion } from "@wadzzo/api/ar/mobile/version";
 
 /**
  * ── /api/mobile/v1/* ───────────────────────────────────────────────────────
@@ -35,6 +36,8 @@ async function handler(req: Request, ctx: RouteContext<"/api/mobile/v1/[...route
     if (!match) throw new HttpError(404, "NOT_FOUND", `No endpoint ${path}`);
 
     const { route, params } = match;
+    // A build that's behind in A or B (A.B.C) must update first.
+    if (route.path !== "/app/version") await assertAppVersion(req);
     const session = route.auth === "none" ? null : await mobileSession(req);
     if (route.auth === "required" && !session) {
       throw new HttpError(401, "UNAUTHORIZED", "Sign in to do that");

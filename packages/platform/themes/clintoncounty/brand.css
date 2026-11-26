@@ -27,12 +27,22 @@
   src: url("/platform/fonts/typograph-pro-light.woff2") format("woff2");
   font-weight: 300;
   font-display: swap;
+  /* The font file says 0.75em above the baseline, but caps reach 0.77em and
+     accents 0.99em: text fields clip at that line and cut their tops off. */
+  ascent-override: 100%;
+  descent-override: 25%;
+  line-gap-override: 0%;
 }
 @font-face {
   font-family: "Typograph Pro";
   src: url("/platform/fonts/typograph-pro-semibold.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
+  /* The font file says 0.75em above the baseline, but caps reach 0.77em and
+     accents 0.99em: text fields clip at that line and cut their tops off. */
+  ascent-override: 100%;
+  descent-override: 25%;
+  line-gap-override: 0%;
 }
 
 /* ── Light ────────────────────────────────────────────────────────────────── */

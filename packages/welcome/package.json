@@ -1,0 +1,39 @@
+{
+  "name": "@wadzzo/welcome",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The welcome window shown after a first sign-in (the chat-style onboarding) for the web apps. Each app supplies a controller backed by the shared `onboarding` tRPC router.",
+  "exports": {
+    "./types": "./src/types.ts",
+    "./styles.css": "./src/welcome.css",
+    "./gate": "./src/WelcomeGate.tsx",
+    "./onboarding": "./src/Onboarding.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@wadzzo/errors": "workspace:*",
+    "@wadzzo/platform": "workspace:*",
+    "@wadzzo/ui": "workspace:*",
+    "framer-motion": "catalog:",
+    "lucide-react": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@wadzzo/eslint-config": "workspace:*",
+    "@wadzzo/tsconfig": "workspace:*",
+    "eslint": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -1,4 +1,3 @@
-import { Prisma } from "@wadzzo/db";
 import { deleteFirebaseUserByEmail } from "@wadzzo/wallet/server";
 import { z } from "zod";
 
@@ -97,24 +96,15 @@ export const userRouter = createTRPCRouter({
           });
         }
       }
-      try {
-        await ctx.db.user.update({
-          where: { id: ctx.session.user.id },
-          data: {
-            name: input.name,
-            bio: input.bio,
-            image: input.image,
-            coverImage: input.coverImage,
-          },
-        });
-      } catch (e) {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-          throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
-            message: "That name is already taken",
-          });
-        }
-        throw e;
-      }
+      await ctx.db.user.update({
+        where: { id: ctx.session.user.id },
+        data: {
+          name: input.name,
+          bio: input.bio,
+          image: input.image,
+          coverImage: input.coverImage,
+        },
+      });
       return { ok: true };
     }),
 

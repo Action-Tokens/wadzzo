@@ -25,6 +25,8 @@ import { homeAreaRouter } from "./routers/home-area";
  * All routers added in /api/routers should be manually added here.
  */
 export const appRouter = createTRPCRouter({
+  // The welcome window after a first sign-in (shared with the AR app).
+  onboarding: onboardingRouter,
   fan: fanRouter,
   marketplace: marketplaceRouter,
   wallet: walletRouter,
@@ -46,6 +48,7 @@ export const appRouter = createTRPCRouter({
   embeds: embedsRouter,
   homeArea: homeAreaRouter,
 });
+import { onboardingRouter } from "../shared/onboarding";
 
 // export type definition of API
 export type AppRouter = typeof appRouter;

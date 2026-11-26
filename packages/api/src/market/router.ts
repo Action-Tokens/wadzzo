@@ -1,4 +1,5 @@
 import { createCallerFactory, createTRPCRouter } from "..";
+import { onboardingRouter } from "../shared/onboarding";
 
 import { activityRouter } from "./routers/activity";
 import { fanBountyRouter } from "../shared/bounty";
@@ -16,6 +17,8 @@ import { userRouter } from "./routers/user";
 import { walletRouter } from "./routers/wallet";
 
 export const appRouter = createTRPCRouter({
+  // The welcome window after a first sign-in (shared with the AR app).
+  onboarding: onboardingRouter,
   market: marketRouter,
   purchase: purchaseRouter,
   content: contentRouter,

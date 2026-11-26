@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Building2,
+  Smartphone,
   CalendarDays,
   Code2,
   FileText,
@@ -148,6 +149,13 @@ export const ADMIN_NAV: NavGroup = {
       href: "/admin/platforms",
       label: "Platforms",
       icon: Building2,
+      superAdmin: true,
+    },
+    {
+      href: "/admin/app-releases",
+      label: "App releases",
+      shortLabel: "Releases",
+      icon: Smartphone,
       superAdmin: true,
     },
   ],

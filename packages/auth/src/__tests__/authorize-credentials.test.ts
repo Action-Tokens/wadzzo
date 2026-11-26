@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
       create: vi.fn(),
       update: vi.fn(),
     },
+    emailAlias: { findUnique: vi.fn() },
   },
 }));
 
@@ -37,7 +38,7 @@ vi.mock("@wadzzo/wallet/server", () => ({
   verifyLoginChallenge: mocks.verifyLoginChallenge,
 }));
 
-import { authorizeCredentials } from "../authorize-credentials";
+import { authorizeCredentials, defaultName } from "../authorize-credentials";
 
 const PUBLIC_KEY = "G".padEnd(56, "A");
 
@@ -133,9 +134,46 @@ describe("authorizeCredentials", () => {
     expect(user).toMatchObject({ email: "owner@x.com", walletType: "apple" });
   });
 
+  it("signs a Hide My Email login joined to another account into that account", async () => {
+    mocks.getOrCreateFirebaseUserFromApple.mockResolvedValue({
+      uid: "apple-relay",
+      email: "Abc123@privaterelay.appleid.com",
+    });
+    mocks.db.emailAlias.findUnique.mockResolvedValue({
+      user: { id: "GREAL", name: "Real", email: "real@x.com", image: null },
+    });
+
+    const user = await authorizeCredentials({
+      walletType: "apple",
+      appleToken: "apple-token",
+      email: "client-sent@x.com",
+    });
+
+    expect(mocks.db.emailAlias.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: "abc123@privaterelay.appleid.com" } }),
+    );
+    // No new custodial account is asked for: the joined account's own one signs.
+    expect(mocks.axiosGet).not.toHaveBeenCalled();
+    expect(user).toMatchObject({ id: "GREAL", email: "real@x.com", walletType: "apple" });
+  });
+
   it("returns null for an Apple credential with no token at all", async () => {
     await expect(
       authorizeCredentials({ walletType: "apple", email: "a@x.com" }),
     ).resolves.toBeNull();
+  });
+});
+
+describe("defaultName (a new account's name)", () => {
+  const key = "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTWXYZ";
+  it("is the part of the email before the @", () => {
+    expect(defaultName(key, "sam.lee@gmail.com")).toBe("sam.lee");
+  });
+  it("is the wallet's first 4…last 4 without an email", () => {
+    expect(defaultName(key, undefined)).toBe("GABC...WXYZ");
+    expect(defaultName(key, null)).toBe("GABC...WXYZ");
+  });
+  it("is the wallet's first 4…last 4 for a hidden Apple email", () => {
+    expect(defaultName(key, "x7k2qd9pmt@privaterelay.appleid.com")).toBe("GABC...WXYZ");
   });
 });

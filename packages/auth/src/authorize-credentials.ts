@@ -128,6 +128,16 @@ export async function authorizeCredentials(input: unknown): Promise<Authenticate
       } else {
         return null;
       }
+      // A Hide My Email address joined to the account of the real email
+      // (the welcome window's "continue as that account") signs in there.
+      const joined = await aliasedUser(accountEmail);
+      if (joined) {
+        await recordUserPlatform(await getCurrentPlatform(), joined.id, {
+          signUpMethod: credential.walletType,
+          isNewUser: false,
+        });
+        return { ...joined, walletType: credential.walletType, emailVerified: true };
+      }
       const { publicKey } = await requestAccountPublicKey({
         uid,
         email: accountEmail,
@@ -165,10 +175,35 @@ export async function authorizeCredentials(input: unknown): Promise<Authenticate
   }
 }
 
+/**
+ * The account an Apple Hide My Email address was joined to, if any. Its own
+ * `email` is what the session carries: custodial signing is keyed by it.
+ */
+async function aliasedUser(email: string) {
+  const alias = await db.emailAlias.findUnique({
+    where: { email: email.trim().toLowerCase() },
+    select: { user: { select: { id: true, name: true, email: true, image: true } } },
+  });
+  if (!alias?.user.email) return null;
+  return alias.user;
+}
+
 const invalidSignature = () =>
   new AppError(ErrorCodes.WALLET_AUTH_FAILED, { message: "Invalid signature" });
 
 /** The user row for a public key: created on first sign-in, topped up with email / sign-up method after. */
+/**
+ * A new account's name: the part of its email before the @ ("sam.lee" for
+ * sam.lee@gmail.com), or the wallet's first 4…last 4 ("GABC...WXYZ") when
+ * there's no email or it's a hidden Apple one (random letters). Names can
+ * repeat; people change theirs in the onboarding or their profile.
+ */
+export function defaultName(publicKey: string, email?: string | null): string {
+  const local = email && !/@privaterelay\.appleid\.com$/i.test(email) ? email.split("@")[0] : "";
+  const fromEmail = (local ?? "").trim().slice(0, 40);
+  return fromEmail || truncateMiddle(publicKey, 4, 4);
+}
+
 async function findOrCreateUser(input: {
   publicKey: string;
   fromAppSign?: string;
@@ -193,7 +228,7 @@ async function findOrCreateUser(input: {
   const created = await db.user.create({
     data: {
       id: publicKey,
-      name: truncateMiddle(publicKey),
+      name: defaultName(publicKey, email),
       fromAppSignup: fromAppSign === "true",
       email,
       firstSignUpMethod: signUpMethod,
