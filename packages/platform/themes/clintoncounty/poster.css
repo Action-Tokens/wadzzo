@@ -127,3 +127,16 @@
   --ar-violet: 346 80% 72%;
   --ar-cyan: 200 90% 70%;
 }
+
+/* ── Welcome window (after a first sign-in) ──────────────────────────────────
+   Drawn in the `--ar-green` accent, which this palette keeps for "success".
+   Inside the window only, the accent is the app's own primary colour (maroon
+   on the marketplace, navy on the brand portal, gold in High contrast) in
+   every mode. */
+.wz-welcome {
+  --ar-green: var(--primary);
+  --ar-green-hot: var(--primary);
+  --ar-green-deep: var(--primary);
+  --ar-green-ink: var(--primary-foreground);
+  --rarity-legendary: var(--cc-gold);
+}

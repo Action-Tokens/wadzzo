@@ -49,6 +49,7 @@
     "@wadzzo/ui": "workspace:*",
     "@wadzzo/utils": "workspace:*",
     "@wadzzo/wallet": "workspace:*",
+    "@wadzzo/welcome": "workspace:*",
     "@walletconnect/sign-client": "catalog:",
     "@walletconnect/utils": "catalog:",
     "@web3modal/core": "catalog:",

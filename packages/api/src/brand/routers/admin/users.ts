@@ -9,7 +9,7 @@ import {
 import { logAudit } from "@wadzzo/platform/server";
 import { isInPlatformScope, platformScope, relationScope } from "@wadzzo/platform/server";
 
-import { createTransport, type Transporter } from "nodemailer";
+import { sendRequiredEmail } from "../../../shared/email/mailer";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
 export const userRouter = createTRPCRouter({
@@ -225,28 +225,11 @@ export const userRouter = createTRPCRouter({
   }),
 });
 
-const transporter: Transporter = createTransport({
-  service: "Gmail",
-  auth: {
-    user: process.env.NEXT_PUBLIC_NODEMAILER_USER,
-    pass: process.env.NEXT_PUBLIC_NODEMAILER_PASS,
-  },
-});
-
-const sendEmail = async (userEmail: string, name: string, message: string): Promise<void> => {
-  try {
-    const mailOptions = {
-      from: userEmail,
-      to: process.env.SUPPORT_EMAIL ?? "support@wadzzo.com",
-      subject: `Support Request: ${name}`,
-      text: message,
-    };
-
-    const result = transporter.sendMail(mailOptions);
-  } catch (error) {
-    console.error("Error sending email: ", error);
-    throw new AppError(ErrorCodes.EXTERNAL_SERVICE_FAILED, {
-      message: "Failed to send email",
-    });
-  }
-};
+/** An admin's support request: to support, with the admin as reply-to. */
+const sendEmail = (userEmail: string, name: string, message: string) =>
+  sendRequiredEmail({
+    to: process.env.SUPPORT_EMAIL ?? "support@wadzzo.com",
+    replyTo: userEmail,
+    subject: `Support Request: ${name}`,
+    text: message,
+  });

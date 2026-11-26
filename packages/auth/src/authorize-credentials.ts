@@ -74,6 +74,9 @@ export async function authorizeCredentials(input: unknown): Promise<Authenticate
           message: "Firebase: Error (auth/unverified-email).",
         });
       }
+      // Only an email Firebase has verified can open someone else's account.
+      const confirmed = user.emailVerified ? await confirmedOnHiddenAccount(user.email) : null;
+      if (confirmed) return signInTo(confirmed, credential.walletType);
       const { publicKey } = await requestAccountPublicKey({ email, uid: user.uid, fromAppSign });
       const dbUser = await findOrCreateUser({
         publicKey,
@@ -103,7 +106,13 @@ export async function authorizeCredentials(input: unknown): Promise<Authenticate
     case WalletType.google:
     case WalletType.facebook: {
       const { token, email, fromAppSign } = credential;
-      const { uid } = await verifyFirebaseIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token);
+      const { uid } = decoded;
+      // The email Google/Facebook vouched for (in the verified token), not the one the client sent.
+      const confirmed = decoded.email_verified
+        ? await confirmedOnHiddenAccount(decoded.email)
+        : null;
+      if (confirmed) return signInTo(confirmed, credential.walletType);
       const { publicKey } = await requestAccountPublicKey({ uid, email, fromAppSign });
       const dbUser = await findOrCreateUser({
         publicKey,
@@ -118,16 +127,41 @@ export async function authorizeCredentials(input: unknown): Promise<Authenticate
       const { appleToken, token, email, fromAppSign } = credential;
       let uid: string;
       let accountEmail = email;
+      /** The sign-in email as Apple/Firebase vouched for it, when they did. */
+      let vouched: string | undefined;
+      /** The sign-in email from the verified token: never the client's. */
+      let tokenEmail: string | undefined;
       if (token) {
-        ({ uid } = await verifyFirebaseIdToken(token));
+        const decoded = await verifyFirebaseIdToken(token);
+        uid = decoded.uid;
+        tokenEmail = decoded.email;
+        accountEmail = decoded.email ?? email;
+        if (decoded.email_verified) vouched = decoded.email;
       } else if (appleToken) {
         // The account comes from the Apple token itself, not from the email the client sent.
         const firebaseUser = await getOrCreateFirebaseUserFromApple(appleToken);
         uid = firebaseUser.uid;
+        tokenEmail = firebaseUser.email;
         accountEmail = firebaseUser.email ?? email;
+        if (firebaseUser.emailVerified) vouched = firebaseUser.email;
       } else {
         return null;
       }
+      // A Hide My Email address joined to the account of the real email
+      // (the welcome window's "continue as that account") signs in there.
+      // Looked up only by the token's email: a client-sent one could name
+      // someone else's hidden address and open their account.
+      const joined = tokenEmail ? await aliasedUser(tokenEmail) : null;
+      if (joined) {
+        await recordUserPlatform(await getCurrentPlatform(), joined.id, {
+          signUpMethod: credential.walletType,
+          isNewUser: false,
+        });
+        return { ...joined, walletType: credential.walletType, emailVerified: true };
+      }
+      // A public Apple email that a Hide My Email account confirmed as its own.
+      const confirmed = await confirmedOnHiddenAccount(vouched);
+      if (confirmed) return signInTo(confirmed, credential.walletType);
       const { publicKey } = await requestAccountPublicKey({
         uid,
         email: accountEmail,
@@ -165,10 +199,71 @@ export async function authorizeCredentials(input: unknown): Promise<Authenticate
   }
 }
 
+/**
+ * The account an Apple Hide My Email address was joined to, if any. Its own
+ * `email` is what the session carries: custodial signing is keyed by it.
+ */
+async function aliasedUser(email: string) {
+  const alias = await db.emailAlias.findUnique({
+    where: { email: email.trim().toLowerCase() },
+    select: { user: { select: { id: true, name: true, email: true, image: true } } },
+  });
+  if (!alias?.user.email) return null;
+  return alias.user;
+}
+
+/**
+ * One person, one account: the Hide My Email account that confirmed this
+ * email as its real one (onboarding), when no account signs in with the email
+ * itself yet. Signing in with Google, Facebook, email + password or a public
+ * Apple email then opens that account instead of making a second one.
+ *
+ * Callers pass only an email the provider verified, never the client's.
+ */
+async function confirmedOnHiddenAccount(email: string | null | undefined) {
+  const clean = email?.trim().toLowerCase();
+  if (!clean || clean.endsWith("@privaterelay.appleid.com")) return null;
+  const owner = await db.user.findFirst({
+    where: { email: { equals: clean, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (owner) return null; // that account is the one; the usual path finds it
+  const user = await db.user.findFirst({
+    where: { contactEmail: { equals: clean, mode: "insensitive" } },
+    select: { id: true, name: true, email: true, image: true },
+  });
+  // Its own (hidden) email stays the session's: custodial signing is keyed by it.
+  return user?.email ? user : null;
+}
+
+/** A session for an existing account found through another sign-in method. */
+async function signInTo(
+  user: { id: string; name: string | null; email: string | null; image: string | null },
+  walletType: WalletType,
+): Promise<AuthenticatedUser> {
+  await recordUserPlatform(await getCurrentPlatform(), user.id, {
+    signUpMethod: walletType,
+    isNewUser: false,
+  });
+  return { ...user, walletType, emailVerified: true };
+}
+
 const invalidSignature = () =>
   new AppError(ErrorCodes.WALLET_AUTH_FAILED, { message: "Invalid signature" });
 
 /** The user row for a public key: created on first sign-in, topped up with email / sign-up method after. */
+/**
+ * A new account's name: the part of its email before the @ ("sam.lee" for
+ * sam.lee@gmail.com), or the wallet's first 4…last 4 ("GABC...WXYZ") when
+ * there's no email or it's a hidden Apple one (random letters). Names can
+ * repeat; people change theirs in the onboarding or their profile.
+ */
+export function defaultName(publicKey: string, email?: string | null): string {
+  const local = email && !/@privaterelay\.appleid\.com$/i.test(email) ? email.split("@")[0] : "";
+  const fromEmail = (local ?? "").trim().slice(0, 40);
+  return fromEmail || truncateMiddle(publicKey, 4, 4);
+}
+
 async function findOrCreateUser(input: {
   publicKey: string;
   fromAppSign?: string;
@@ -193,7 +288,7 @@ async function findOrCreateUser(input: {
   const created = await db.user.create({
     data: {
       id: publicKey,
-      name: truncateMiddle(publicKey),
+      name: defaultName(publicKey, email),
       fromAppSignup: fromAppSign === "true",
       email,
       firstSignUpMethod: signUpMethod,

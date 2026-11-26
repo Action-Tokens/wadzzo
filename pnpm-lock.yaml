@@ -607,6 +607,9 @@ importers:
       '@wadzzo/wallet':
         specifier: workspace:*
         version: link:../../packages/wallet
+      '@wadzzo/welcome':
+        specifier: workspace:*
+        version: link:../../packages/welcome
       '@walletconnect/sign-client':
         specifier: 'catalog:'
         version: 2.11.2(bufferutil@4.1.0)(utf-8-validate@6.0.6)
@@ -923,6 +926,9 @@ importers:
       '@wadzzo/wallet':
         specifier: workspace:*
         version: link:../../packages/wallet
+      '@wadzzo/welcome':
+        specifier: workspace:*
+        version: link:../../packages/welcome
       '@walletconnect/sign-client':
         specifier: 'catalog:'
         version: 2.11.2(bufferutil@4.1.0)(utf-8-validate@6.0.6)
@@ -1357,6 +1363,9 @@ importers:
       '@wadzzo/wallet':
         specifier: workspace:*
         version: link:../../packages/wallet
+      '@wadzzo/welcome':
+        specifier: workspace:*
+        version: link:../../packages/welcome
       '@walletconnect/sign-client':
         specifier: 'catalog:'
         version: 2.11.2(bufferutil@4.1.0)(utf-8-validate@6.0.6)
@@ -2221,6 +2230,52 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.4(@opentelemetry/api@1.9.1)(@types/node@26.6.5)(jsdom@30.1.2(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/welcome:
+    dependencies:
+      '@wadzzo/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@wadzzo/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@wadzzo/ui':
+        specifier: workspace:*
+        version: link:../ui
+      framer-motion:
+        specifier: 'catalog:'
+        version: 14.1.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.55.0(@types/react@19.3.0)(react@19.3.0)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.5
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.0)
+      '@wadzzo/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint
+      '@wadzzo/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/typescript
+      eslint:
+        specifier: 'catalog:'
+        version: 10.12.0(jiti@2.7.0)(supports-color@7.2.0)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.0
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.0(react@19.3.0)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
 
   tooling/eslint:
     dependencies:

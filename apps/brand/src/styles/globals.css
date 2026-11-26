@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../../../../packages/ui/src/styles/poster.css";
+@import "../../../../packages/welcome/src/welcome.css";
 
 @plugin "@tailwindcss/typography";
 @plugin "tailwind-scrollbar" {
@@ -12,6 +13,7 @@
 /* Class names used inside the shared packages (Tailwind only scans the app by default). */
 @source "../../../../packages/ui/src";
 @source "../../../../packages/wallet/src";
+@source "../../../../packages/welcome/src";
 
 /* Page layout numbers read by @wadzzo/ui's PageBody / PageSkeleton. */
 :root {

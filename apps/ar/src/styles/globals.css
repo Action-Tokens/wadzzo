@@ -6,6 +6,7 @@
 /* Class names used inside the shared packages (Tailwind only scans the app by default). */
 @source "../../../../packages/ui/src";
 @source "../../../../packages/wallet/src";
+@source "../../../../packages/welcome/src";
 
 @custom-variant dark (&:is(.dark *));
 

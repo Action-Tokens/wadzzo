@@ -9,6 +9,7 @@ import type { Caller } from "./context";
 import { followBrand } from "./follow";
 import { HttpError, clientIp, rateLimit } from "./http";
 import { signMobileToken } from "./token";
+import { appVersionInfo } from "./version";
 
 /**
  * ── /api/mobile/v1 route table ─────────────────────────────────────────────
@@ -645,6 +646,80 @@ export const ROUTES: Route[] = [
       caller.coins.history({
         cursor: query.cursor ? query.cursor : undefined,
         limit: num(query.limit) ?? 30,
+      }),
+  },
+
+  // ── Onboarding ─────────────────────────────────────────────────────────
+  // Hide My Email accounts confirm a real email; every account gets the
+  // photo + name step once in the app.
+  {
+    method: "GET",
+    path: "/me/onboarding",
+    auth: "required",
+    handler: ({ caller }) => caller.onboarding.state({ surface: "app" }),
+  },
+  {
+    method: "POST",
+    path: "/me/onboarding/profile",
+    auth: "required",
+    handler: ({ caller, body }) => caller.onboarding.saveProfile(body as never),
+  },
+  {
+    method: "POST",
+    path: "/me/onboarding/email/code",
+    auth: "required",
+    handler: ({ req, caller, body }) => {
+      rateLimit(`email-code:${ip(req)}`, 10, 60 * 60_000);
+      return caller.onboarding.sendEmailCode(body as never);
+    },
+  },
+  {
+    method: "POST",
+    path: "/me/onboarding/email/verify",
+    auth: "required",
+    handler: ({ caller, body }) => caller.onboarding.verifyEmailCode(body as never),
+  },
+  {
+    // Returns a new session for the account the email belongs to; the app
+    // swaps its token for this one.
+    method: "POST",
+    path: "/me/onboarding/email/continue",
+    auth: "required",
+    handler: async ({ caller, session }) => {
+      const user = await caller.onboarding.continueAsExisting();
+      const signedIn = {
+        ...user,
+        walletType: session!.user.walletType,
+        emailVerified: true,
+      };
+      return {
+        token: signMobileToken(signedIn),
+        user: { ...user, walletType: signedIn.walletType, emailVerified: true },
+      };
+    },
+  },
+  {
+    // Finished or skipped (`{ skipped: true }`); records the terms.
+    method: "POST",
+    path: "/me/onboarding/finish",
+    auth: "required",
+    handler: ({ caller, body }) =>
+      caller.onboarding.finish({
+        surface: "app",
+        skipped: Boolean((body as { skipped?: unknown } | null)?.skipped),
+      }),
+  },
+
+  // ── App version (force update) ────────────────────────────────────────
+  {
+    method: "GET",
+    path: "/app/version",
+    auth: "none",
+    handler: async ({ req, query }) =>
+      appVersionInfo({
+        platform: query.platform ?? req.headers.get("x-app-platform") ?? undefined,
+        version: query.version ?? req.headers.get("x-app-version") ?? undefined,
+        build: query.build ?? req.headers.get("x-app-build") ?? undefined,
       }),
   },
 

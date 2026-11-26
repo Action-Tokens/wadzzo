@@ -1,4 +1,6 @@
+import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
+import { Platform } from "react-native";
 
 /**
  * ── API client ─────────────────────────────────────────────────────────────
@@ -39,13 +41,31 @@ function resolveBaseUrl() {
 export const SERVER_URL = resolveBaseUrl().replace(/\/$/, "");
 export const API_BASE = `${SERVER_URL}/api/mobile/v1`;
 
+/** This build's A.B.C, sent as `X-App-Version` so the server can ask for an update. */
+export const APP_VERSION = Constants.expoConfig?.version ?? "0.0.0";
+
+/**
+ * The store build number (CFBundleVersion / versionCode), so a TestFlight
+ * build can be told a newer build of the same version is out. Read through
+ * the optional module so a build without `expo-application` still runs.
+ */
+export const APP_BUILD =
+  requireOptionalNativeModule<{ nativeBuildVersion?: string | null }>("ExpoApplication")
+    ?.nativeBuildVersion ?? "";
+
 let tokenGetter: () => string | null = () => null;
 let onUnauthorized: () => void = () => undefined;
+let onUpgradeRequired: () => void = () => undefined;
 
 /** Wired once by the session store, so this module has no import cycle. */
 export function configureApi(opts: { getToken: () => string | null; onUnauthorized: () => void }) {
   tokenGetter = opts.getToken;
   onUnauthorized = opts.onUnauthorized;
+}
+
+/** Wired once by the app-update store: a 426 means this build must update. */
+export function onApiUpgradeRequired(handler: () => void) {
+  onUpgradeRequired = handler;
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -70,6 +90,9 @@ export async function api<T>(
       method: opts.method ?? "GET",
       headers: {
         Accept: "application/json",
+        "X-App-Version": APP_VERSION,
+        "X-App-Build": APP_BUILD,
+        "X-App-Platform": Platform.OS,
         ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
@@ -91,6 +114,7 @@ export async function api<T>(
     // A token the server no longer accepts (account deleted) signs the
     // viewer out quietly; the screen falls back to its signed-out state.
     if (res.status === 401 && token) onUnauthorized();
+    if (res.status === 426) onUpgradeRequired();
     throw new ApiError(
       res.status,
       data?.error?.code ?? "HTTP_" + res.status,

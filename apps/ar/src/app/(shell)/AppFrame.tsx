@@ -17,6 +17,7 @@ import { AuthGate } from "~/components/auth/AuthGate";
 import { SessionSync } from "~/components/auth/SessionSync";
 import { BootSequence } from "~/components/boot/BootSequence";
 import { MuralPackHud } from "~/components/murals/MuralPackHud";
+import { WelcomeGate } from "~/components/welcome/WelcomeGate";
 import { DeviceFrame } from "~/components/shell/DeviceFrame";
 import { hasBooted, markBooted } from "~/lib/ar/store";
 
@@ -66,6 +67,9 @@ export function AppFrame({ children }: { children: ReactNode }) {
         </motion.div>
 
         <AuthGate />
+
+        {/* The welcome window, once per account, after the boot sequence. */}
+        {!booting && <WelcomeGate />}
 
         {/* Mural pack: background install + HUD pill + ready toast. */}
         <MuralPackHud />

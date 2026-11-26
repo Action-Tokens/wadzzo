@@ -4,6 +4,7 @@ import { coinsRouter } from "./routers/coins";
 import { marketRouter } from "../market/routers/market";
 import { eventsRouter } from "./routers/events";
 import { muralsRouter } from "./routers/murals";
+import { onboardingRouter } from "../shared/onboarding";
 import { claimRouter } from "./routers/claim";
 import { pinsRouter } from "./routers/pins";
 import { trailsRouter } from "./routers/trails";
@@ -16,6 +17,7 @@ export const appRouter = createTRPCRouter({
   claim: claimRouter,
   brands: brandsRouter,
   user: userRouter,
+  onboarding: onboardingRouter,
   bounty: fanBountyRouter,
   events: eventsRouter,
   murals: muralsRouter,

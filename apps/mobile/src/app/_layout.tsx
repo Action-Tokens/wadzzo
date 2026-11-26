@@ -13,9 +13,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { AuthGate } from "~/components/auth/AuthGate";
 import { MuralPackHud } from "~/components/murals/MuralPackHud";
-import { OnboardingSheet } from "~/components/auth/OnboardingSheet";
 import { BootSequence } from "~/components/boot/BootSequence";
 import { OfflineBanner } from "~/components/shell/OfflineBanner";
+import { AppUpdateGate } from "~/components/update/AppUpdateGate";
+import { WelcomeGate } from "~/components/welcome/WelcomeGate";
 import { ApiError } from "~/lib/api/client";
 import { warmFeedbackSounds } from "~/lib/ar/feedback";
 import { useSession } from "~/lib/auth/session";
@@ -81,7 +82,7 @@ export default function RootLayout() {
             <OfflineBanner />
             <AuthGate />
             <MuralPackHud />
-            <OnboardingSheet />
+            <WelcomeGate paused={booting} />
             {booting && (
               <BootSequence
                 onDone={() => {
@@ -90,6 +91,7 @@ export default function RootLayout() {
                 }}
               />
             )}
+            {!booting && <AppUpdateGate />}
           </ThemeRoot>
         </QueryClientProvider>
       </SafeAreaProvider>

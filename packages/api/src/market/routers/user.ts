@@ -1,4 +1,3 @@
-import { Prisma } from "@wadzzo/db";
 import { z } from "zod";
 
 import { StellarAccount } from "@wadzzo/stellar/account";
@@ -59,17 +58,10 @@ export const userRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      try {
-        await ctx.db.user.update({
-          where: { id: ctx.session.user.id },
-          data: input,
-        });
-      } catch (e) {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-          throw new AppError(ErrorCodes.RESOURCE_CONFLICT, { message: "That name is taken." });
-        }
-        throw e;
-      }
+      await ctx.db.user.update({
+        where: { id: ctx.session.user.id },
+        data: input,
+      });
     }),
 
   /** My platform-token balance (0 when my wallet isn't active or doesn't hold it). */

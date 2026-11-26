@@ -70,7 +70,7 @@ async function applyPendingName(email: string) {
     await api("/me/profile", { method: "PATCH", body: { name } });
     useSession.getState().patchUser({ name });
   } catch {
-    // Name taken or too short — the onboarding sheet lets them pick again.
+    // Too short or offline: the onboarding profile step lets them set it again.
   }
 }
 

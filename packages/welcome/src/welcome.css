@@ -1,0 +1,27 @@
+/*
+ * Tailwind colour names for the welcome window in apps that aren't the AR app
+ * (marketplace, brand portal). The values are the `--ar-*` tokens every
+ * theme already sets (`packages/ui/src/styles/poster.css`, overridden per
+ * platform in `packages/platform/themes/<slug>/poster.css`). A platform can
+ * recolour just the window with a `.wz-welcome { --ar-green: …; }` block
+ * (Clinton County does). The AR app has its own mapping and doesn't import
+ * this file.
+ *
+ * Import it after the app's own stylesheet, with an `@source` on
+ * `packages/welcome/src` so Tailwind sees the classes.
+ */
+@theme inline {
+  --color-ar-bg: hsl(var(--ar-bg));
+  --color-ar-surface: hsl(var(--ar-surface));
+  --color-ar-surface-2: hsl(var(--ar-surface-2));
+  --color-ar-line: hsl(var(--ar-line));
+  --color-ar-line-bright: hsl(var(--ar-line-bright));
+  --color-ar-text: hsl(var(--ar-text));
+  --color-ar-dim: hsl(var(--ar-text-dim));
+  --color-ar-faint: hsl(var(--ar-text-faint));
+  --color-ar-green: hsl(var(--ar-green));
+  --color-ar-green-hot: hsl(var(--ar-green-hot));
+  --color-ar-green-deep: hsl(var(--ar-green-deep));
+  --color-ar-green-ink: hsl(var(--ar-green-ink));
+  --color-ar-danger: hsl(var(--ar-danger));
+}

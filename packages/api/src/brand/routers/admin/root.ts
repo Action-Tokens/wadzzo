@@ -1,4 +1,5 @@
 import { createTRPCRouter } from "../../trpc";
+import { appReleasesRouter } from "./appReleases";
 import { auditRouter } from "./audit";
 import { creatorRouter } from "./creator";
 import { muralsAdminRouter } from "./murals";
@@ -16,6 +17,7 @@ export const adminRouter = createTRPCRouter({
   murals: muralsAdminRouter,
   platforms: platformsRouter,
   audit: auditRouter,
+  appReleases: appReleasesRouter,
 });
 
 // export type definition of API
