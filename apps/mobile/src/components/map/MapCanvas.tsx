@@ -83,7 +83,7 @@ export const MapCanvas = forwardRef<
     selectedMuralId?: string | null;
     onSelectMural?: (id: string) => void;
     onBoundsIdle?: (b: { n: number; s: number; e: number; w: number }) => void;
-    /** Map layers drawn under the markers (the followed trail's line). */
+    /** Map layers drawn under the markers. */
     overlay?: ReactNode;
   }
 >(function MapCanvas(

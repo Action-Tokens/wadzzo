@@ -19,7 +19,7 @@ import { ProfileButton } from "~/components/shell/ProfileButton";
 import { useTabBarHeight } from "~/components/shell/BottomTabBar";
 import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
-import { useBountyAttention, useBrandsQuery, useCollectPin, useTrailsQuery } from "~/lib/api/queries";
+import { useBountyAttention, useBrandsQuery, useCollectPin } from "~/lib/api/queries";
 import { useFeedback, useSettings } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import { warmArTextures } from "~/lib/ar/arTexture";
@@ -109,18 +109,6 @@ export default function MapScreen() {
   const signedIn = useSession((s) => Boolean(s.user));
   const { count: bountyAlerts } = useBountyAttention();
 
-  // ── Trails (docs/trails) ──
-  // Trails are hidden for now: nothing about them is shown. Stops an ordered trail
-  // hasn't unlocked yet are still left out of auto-collect (the server would
-  // refuse them anyway, with "Collect stop N first").
-  const nearTrails = useTrailsQuery(signedIn && fix ? { lat: fix.lat, lng: fix.lng } : null);
-  const lockedPins = useMemo(() => {
-    const ids = new Set<string>();
-    for (const t of nearTrails.data ?? [])
-      for (const st of t.stops) if (st.lockReason && st.pinId) ids.add(st.pinId);
-    return ids;
-  }, [nearTrails.data]);
-
   const mapRef = useRef<MapCanvasHandle>(null);
   const { mode: mapMode, is3d, toggle: toggleMapMode } = useMapMode();
   const { focus, mural: focusMural } = useLocalSearchParams<{ focus?: string; mural?: string }>();
@@ -189,7 +177,7 @@ export default function MapScreen() {
   const pending = useRef(false);
   useEffect(() => {
     if (!settings.autoCollect || !signedIn || !fix || pending.current) return;
-    const next = pins.find((p) => p.autoCollect && !lockedPins.has(p.id) && pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS);
+    const next = pins.find((p) => p.autoCollect && pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS);
     if (!next) return;
     pending.current = true;
     const id = setTimeout(() => {
@@ -211,7 +199,7 @@ export default function MapScreen() {
       clearTimeout(id);
       pending.current = false;
     };
-  }, [settings.autoCollect, signedIn, fix, pins, collectPin, feedback, lockedPins]);
+  }, [settings.autoCollect, signedIn, fix, pins, collectPin, feedback]);
 
   // `/map?focus=<id>` (from a card's "On the map"): open that pin once loaded.
   const focused = useRef<string | null>(null);
