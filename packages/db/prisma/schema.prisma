@@ -261,6 +261,7 @@ model Creator {
     trails        Trail[]
     /// the brand's map layers (see model PinLayer)
     pinLayers     PinLayer[]
+    customMaps    CustomMap[]
     mapEmbeds          MapEmbed[]
     agentConversations AgentConversation[]
     issuer             CreatorIssuer?
@@ -810,6 +811,8 @@ model PinLayer {
     locationGroups LocationGroup[]
     hotspots       Hotspot[]
     trails         Trail[]
+    /// Maps this layer shows on (docs/map-editor D6). None = all maps.
+    maps           PinLayerMap[]
 
     @@index([creatorId])
     @@index([platformId])
@@ -1578,6 +1581,10 @@ model MapEmbed {
     // Hostnames allowed to frame this embed; empty = any site.
     allowedDomains String[] @default([])
 
+    /// The custom map shown (docs/map-editor §7.3). Null = the brand's live map, or Default.
+    mapId String?
+    map   CustomMap? @relation(fields: [mapId], references: [id], onDelete: SetNull)
+
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
@@ -1832,6 +1839,7 @@ model Platform {
     pinTemplates       PinTemplate[]
     pinShapes          PinShape[]
     pinLayers          PinLayer[]
+    customMaps         CustomMap[]
     trails             Trail[]
     trailRuns          TrailRun[]
     admins             Admin[]
@@ -1973,4 +1981,81 @@ model TrailRun {
     @@unique([userId, trailId])
     @@index([trailId, completedAt])
     @@index([platformId])
+}
+
+// ── Custom maps (docs/map-editor) ───────────────────────────────────────────
+
+/// A custom map made in the map editor (docs/map-editor).
+model CustomMap {
+    id         String   @id @default(cuid())
+    // white-label platform this row belongs to (see model Platform)
+    platformId String
+    platform   Platform @relation(fields: [platformId], references: [id])
+    /// Owner brand. Null = a platform map (made and managed by the platform's admins).
+    creatorId  String?
+    creator    Creator? @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+    name        String
+    description String?
+    /// TemplateId in @wadzzo/map-style
+    template    String
+    /// Shown in the fan app's map switcher (platform maps are always listed once published).
+    listed      Boolean @default(false)
+
+    // ── draft ──
+    /// MapDoc (@wadzzo/map-style)
+    draft          Json
+    /// optimistic concurrency, +1 on each save
+    draftRev       Int      @default(0)
+    draftUpdatedAt DateTime @default(now())
+    draftUpdatedBy String?
+
+    // ── published ──
+    /// BuiltMap = buildMap() output: { light, dark, view? }
+    published        Json?
+    publishedVersion Int       @default(0)
+    publishedAt      DateTime?
+    publishedBy      String?
+    /// The owner's default map. At most one live map per owner (partial unique index in SQL).
+    isLive           Boolean   @default(false)
+
+    thumbnailUrl String?
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    versions CustomMapVersion[]
+    layers   PinLayerMap[]
+    embeds   MapEmbed[]
+
+    @@index([platformId])
+    @@index([creatorId])
+}
+
+/// One published version of a CustomMap (rollback / history).
+model CustomMapVersion {
+    id          String    @id @default(cuid())
+    mapId       String
+    map         CustomMap @relation(fields: [mapId], references: [id], onDelete: Cascade)
+    version     Int
+    /// the MapDoc that was published
+    doc         Json
+    /// what buildMap produced
+    built       Json
+    note        String?
+    publishedBy String
+    createdAt   DateTime  @default(now())
+
+    @@unique([mapId, version])
+}
+
+/// Which maps a pin layer shows on (docs/map-editor D6). No rows = all maps.
+model PinLayerMap {
+    layerId String
+    layer   PinLayer  @relation(fields: [layerId], references: [id], onDelete: Cascade)
+    mapId   String
+    map     CustomMap @relation(fields: [mapId], references: [id], onDelete: Cascade)
+
+    @@id([layerId, mapId])
+    @@index([mapId])
 }
