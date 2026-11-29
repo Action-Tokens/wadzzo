@@ -1,7 +1,7 @@
 import axios from "axios";
 
 import { AppError, ErrorCodes } from "@wadzzo/errors";
-import { PLATFORM_ASSET, stellarNetwork } from "@wadzzo/wallet/config";
+import { PLATFORM_ASSET, stellarNetwork, WADZZO_ASSET } from "@wadzzo/wallet/config";
 
 /**
  * Exchange rates for quotes. Cached for a minute so a quote and the
@@ -9,8 +9,22 @@ import { PLATFORM_ASSET, stellarNetwork } from "@wadzzo/wallet/config";
  */
 const CACHE_TTL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 8000;
-/** USD per Wadzzo token (pegged at one cent), also what test networks use. */
-const PEGGED_PLATFORM_USD = 0.01;
+/** USD per Wadzzo: fixed at one cent (100 Wadzzo = $1). Only Wadzzo, never other tokens. */
+export const WADZZO_USD = 0.01;
+/** USD per platform token on testnet for tokens other than Wadzzo (testnet has no market). */
+const TESTNET_PLATFORM_USD = 0.5;
+
+/** Stellar Expert's API; the network ("public" / "testnet") goes after it. */
+export const STELLAR_EXPERT_API = "https://api.stellar.expert/explorer";
+
+/**
+ * Whether this deployment's platform token is the real Wadzzo: the same code and issuer as
+ * NEXT_PUBLIC_WADZZO_ASSET_CODE / _ISSUER (a token can share the code with another issuer).
+ */
+export const isWadzzoPlatformAsset = () =>
+  WADZZO_ASSET !== null &&
+  PLATFORM_ASSET.code === WADZZO_ASSET.code &&
+  PLATFORM_ASSET.issuer === WADZZO_ASSET.issuer;
 
 const cache = new Map<string, { value: number; loadedAt: number }>();
 
@@ -29,15 +43,41 @@ async function cached(key: string, load: () => Promise<number>): Promise<number>
 const isUsablePrice = (price: unknown): price is number =>
   typeof price === "number" && Number.isFinite(price) && price > 0;
 
+export type StellarExpertAsset = { asset: string; price?: number };
+
+/**
+ * One asset from Stellar Expert ("XLM" or "CODE-ISSUER"), or null when it doesn't list it.
+ * Its per-asset endpoint (`/asset/<id>`) now answers 402 Payment Required, so this uses the
+ * asset search, which still answers. Search ids end in "-1"/"-2" (the asset type) and include
+ * lookalikes, so only the exact asset counts. Throws when Stellar Expert can't be reached.
+ */
+export async function stellarExpertAsset(
+  asset: string,
+  network: "public" | "testnet" = "public",
+): Promise<StellarExpertAsset | null> {
+  const { data } = await axios.get<{ _embedded?: { records?: StellarExpertAsset[] } }>(
+    `${STELLAR_EXPERT_API}/${network}/asset`,
+    { params: { search: asset, limit: 5 }, timeout: REQUEST_TIMEOUT_MS },
+  );
+  return (
+    data._embedded?.records?.find(
+      (r) => r.asset === asset || r.asset.replace(/-[12]$/, "") === asset,
+    ) ?? null
+  );
+}
+
+/** USD per asset on the public network from Stellar Expert; null when it lists no price. */
+export async function stellarExpertUsd(asset: string): Promise<number | null> {
+  const price = (await stellarExpertAsset(asset))?.price;
+  return isUsablePrice(price) ? price : null;
+}
+
 /** USD per XLM: Stellar Expert, then Binance if that is down. */
 export function xlmUsd(): Promise<number> {
   return cached("xlm", async () => {
     try {
-      const { data } = await axios.get<{ price?: number }>(
-        "https://api.stellar.expert/explorer/public/asset/XLM",
-        { timeout: REQUEST_TIMEOUT_MS },
-      );
-      if (isUsablePrice(data.price)) return data.price;
+      const price = await stellarExpertUsd("XLM");
+      if (price !== null) return price;
     } catch {
       /* fall through to Binance */
     }
@@ -56,22 +96,23 @@ export function xlmUsd(): Promise<number> {
   });
 }
 
-/** USD per platform token. Wadzzo, and every token on testnet, is pegged at one cent. */
+/**
+ * USD per platform token. Wadzzo is fixed at $0.01. Other tokens use their Stellar Expert price
+ * (an error when it has none); on testnet, which has no market, a fixed test price.
+ */
 export function platformUsd(): Promise<number> {
-  if (PLATFORM_ASSET.code.toLowerCase() === "wadzzo" || !stellarNetwork.isMainnet) {
-    return Promise.resolve(PEGGED_PLATFORM_USD);
-  }
+  if (isWadzzoPlatformAsset()) return Promise.resolve(WADZZO_USD);
+  if (!stellarNetwork.isMainnet) return Promise.resolve(TESTNET_PLATFORM_USD);
 
   return cached("platform", async () => {
+    let price: number | null;
     try {
-      const { data } = await axios.get<{ price?: number }>(
-        `https://api.stellar.expert/explorer/public/asset/${PLATFORM_ASSET.code}-${PLATFORM_ASSET.issuer}`,
-        { timeout: REQUEST_TIMEOUT_MS },
-      );
-      return isUsablePrice(data.price) ? data.price : PEGGED_PLATFORM_USD;
+      price = await stellarExpertUsd(`${PLATFORM_ASSET.code}-${PLATFORM_ASSET.issuer}`);
     } catch (cause) {
       throw ratesUnavailable(cause);
     }
+    if (price === null) throw ratesUnavailable();
+    return price;
   });
 }
 

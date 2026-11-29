@@ -73,6 +73,9 @@ export const env = createEnv({
     NEXT_PUBLIC_STELLAR_PUBNET: z.enum(["true", "false"]).optional(),
     NEXT_PUBLIC_ASSET_CODE: z.string(),
     NEXT_PUBLIC_ASSET_ISSUER: z.string(),
+    /** The real Wadzzo token (fixed at $0.01); both or neither. */
+    NEXT_PUBLIC_WADZZO_ASSET_CODE: z.string().optional(),
+    NEXT_PUBLIC_WADZZO_ASSET_ISSUER: z.string().optional(),
     NEXT_PUBLIC_LOG_ENABLE: z
       .string()
       .refine((s) => s === "true" || s === "false")
@@ -106,6 +109,8 @@ export const env = createEnv({
     NEXT_PUBLIC_STAGE: process.env.NEXT_PUBLIC_STAGE,
     NEXT_PUBLIC_ASSET_CODE: process.env.NEXT_PUBLIC_ASSET_CODE,
     NEXT_PUBLIC_ASSET_ISSUER: process.env.NEXT_PUBLIC_ASSET_ISSUER,
+    NEXT_PUBLIC_WADZZO_ASSET_CODE: process.env.NEXT_PUBLIC_WADZZO_ASSET_CODE,
+    NEXT_PUBLIC_WADZZO_ASSET_ISSUER: process.env.NEXT_PUBLIC_WADZZO_ASSET_ISSUER,
     NEXT_PUBLIC_LOG_ENABLE: process.env.NEXT_PUBLIC_LOG_ENABLE,
     NEXT_PUBLIC_HOME_DOMAIN: process.env.NEXT_PUBLIC_HOME_DOMAIN,
     NEXT_PUBLIC_URL: process.env.NEXT_PUBLIC_URL,

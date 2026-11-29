@@ -1,24 +1,15 @@
-import axios from "axios";
+import {
+  isWadzzoPlatformAsset,
+  stellarExpertUsd,
+  WADZZO_USD,
+  xlmUsd,
+} from "@wadzzo/stellar/prices";
 import { env } from "../../../../env";
 import { networkPassphrase, PLATFORM_ASSET, stellarNetwork } from "@wadzzo/wallet/config";
 
-interface PlatformAssetInfo {
-  price: number;
-}
-
-export async function getXlmUsdPrice(): Promise<number> {
-  try {
-    const response = await axios.get<{ price: string }>(
-      "https://api.binance.com/api/v3/avgPrice?symbol=XLMUSDT",
-    );
-
-    const xlmUsdPrice = parseFloat(response.data.price);
-
-    return xlmUsdPrice;
-  } catch (error) {
-    console.error("Error fetching XLM USD price:", error);
-    throw error;
-  }
+/** USD per XLM (Stellar Expert, then Binance). */
+export function getXlmUsdPrice(): Promise<number> {
+  return xlmUsd();
 }
 
 export async function getXlmNumberForUSD(usd: number): Promise<number> {
@@ -33,30 +24,16 @@ export async function getPlatformAssetNumberForUSD(usd: number): Promise<number>
   return tokenNumber;
 }
 
-export async function getXLMPrice(): Promise<number> {
-  try {
-    const response = await axios.get<{ price: string }>(
-      "https://api.stellar.expert/explorer/public/asset/XLM",
-    );
-    // console.log(response.data);
-
-    const xlmUsdPrice = parseFloat(response.data.price);
-
-    return xlmUsdPrice;
-  } catch (error) {
-    console.error("Error fetching XLM USD price:", error);
-    throw error;
-  }
+/** USD per XLM (Stellar Expert, then Binance). */
+export function getXLMPrice(): Promise<number> {
+  return xlmUsd();
 }
 
+/** USD per platform token: Wadzzo is fixed at $0.01; other tokens use their market price. */
 export async function getAssetPrice(): Promise<number> {
+  if (isWadzzoPlatformAsset()) return WADZZO_USD;
   try {
-    const response = await axios.get<PlatformAssetInfo>(
-      `https://api.stellar.expert/explorer/public/asset/${PLATFORM_ASSET.code}-${PLATFORM_ASSET.issuer}`,
-    );
-
-    const platformAssetInfo = response.data;
-    const price = platformAssetInfo.price;
+    const price = await stellarExpertUsd(`${PLATFORM_ASSET.code}-${PLATFORM_ASSET.issuer}`);
     return price ?? 0.00231;
   } catch (error) {
     console.error(`Error fetching ${PLATFORM_ASSET.code}  price:`, error);
@@ -65,14 +42,14 @@ export async function getAssetPrice(): Promise<number> {
 }
 
 export async function getPlatformAssetPrice() {
+  if (isWadzzoPlatformAsset()) return WADZZO_USD;
   if (stellarNetwork.isMainnet) return await getAssetPrice();
   else return 0.5;
 }
 
 export async function getplatformAssetNumberForXLM(xlm = 1.5) {
   const xlmPrice = await getXLMPrice();
-  if (PLATFORM_ASSET.code.toLocaleLowerCase() === "Wadzzo".toLocaleLowerCase())
-    return Math.ceil(xlm * xlmPrice * 100);
+  if (isWadzzoPlatformAsset()) return Math.ceil((xlm * xlmPrice) / WADZZO_USD);
   const price = await getPlatformAssetPrice();
   return Math.ceil((xlm * xlmPrice) / price);
 }
@@ -87,7 +64,7 @@ export async function getplatformAssetNumberForXLM(xlm = 1.5) {
 // amountOfPlatformAsset * priceOfPlatformAssetInUSD / priceOfXLMInUSD = amountOfXLM
 
 export async function getXLMPriceByPlatformAsset(platformTokenToConvert: number) {
-  const platformAssetPriceInUSD = PLATFORM_ASSET.code === "Wadzzo" ? 0.01 : await getAssetPrice();
+  const platformAssetPriceInUSD = await getAssetPrice();
   const xlmPriceInUSD = await getXLMPrice();
   // if (PLATFORM_ASSET.code.toLocaleLowerCase() === "Wadzzo".toLocaleLowerCase())
   //   return Math.ceil(xlm * xlmPrice * 100);
@@ -103,14 +80,9 @@ export async function getPlatformTokenNumberForUSD(usd: number): Promise<number>
 
 export async function getAssetToUSDCRate(): Promise<number> {
   try {
-    // https://api.stellar.expert/explorer/public/asset/USDC-GCTDHOF4JMAULZKOX5DKAYHF3JDEQMED73JFMNCJZTO2DMDEJW6VSWIS
-    const response = await axios.get<PlatformAssetInfo>(
-      "https://api.stellar.expert/explorer/public/asset/USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+    const price = await stellarExpertUsd(
+      "USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
     );
-
-    const platformAssetInfo = response.data;
-    const price = platformAssetInfo.price;
-
     return price ?? 0.000531;
   } catch (error) {
     console.error(
@@ -129,14 +101,8 @@ export async function getAssetPriceByCoddenIssuer({
   issuer: string;
 }): Promise<number> {
   try {
-    const response = await axios.get<PlatformAssetInfo>(
-      `https://api.stellar.expert/explorer/public/asset/${code}-${issuer}`,
-    );
-
-    const platformAssetInfo = response.data;
-    const price = platformAssetInfo.price;
-    return price ?? 0.01;
-  } catch (error) {
+    return (await stellarExpertUsd(`${code}-${issuer}`)) ?? 0.01;
+  } catch {
     return 0.01;
   }
 }

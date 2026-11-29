@@ -24,6 +24,16 @@ function createPlatformAsset(): Asset & { issuer: string } {
 
 export const PLATFORM_ASSET = createPlatformAsset();
 
+/**
+ * The real Wadzzo token, whose price is fixed at $0.01 (100 Wadzzo = $1), from
+ * NEXT_PUBLIC_WADZZO_ASSET_CODE / NEXT_PUBLIC_WADZZO_ASSET_ISSUER. Anyone can issue a token
+ * called "Wadzzo", so both must match. Null when unset: no token gets the fixed price.
+ */
+const wadzzoCode = process.env.NEXT_PUBLIC_WADZZO_ASSET_CODE;
+const wadzzoIssuer = process.env.NEXT_PUBLIC_WADZZO_ASSET_ISSUER;
+export const WADZZO_ASSET: { code: string; issuer: string } | null =
+  wadzzoCode && wadzzoIssuer ? { code: wadzzoCode, issuer: wadzzoIssuer } : null;
+
 const isProductionStage = stage === "prod";
 const isWadzzoToken = PLATFORM_ASSET.code.toLowerCase() === "wadzzo";
 

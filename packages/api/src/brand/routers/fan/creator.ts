@@ -36,7 +36,7 @@ import { brandWorksOnPlatform, platformScope } from "@wadzzo/platform/server";
 import { BADWORDS } from "@wadzzo/schemas/banned-word";
 import { truncateMiddle } from "@wadzzo/utils/string";
 import { PaymentMethodEnum } from "../bounty/bounty";
-import axios from "axios";
+import { stellarExpertAsset } from "@wadzzo/stellar/prices";
 import { RequestBrandCreateFormSchema } from "@wadzzo/schemas/brand-onboarding";
 import { creatorExtraFiledsSchema } from "@wadzzo/schemas/creator";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
@@ -715,15 +715,11 @@ export const creatorRouter = createTRPCRouter({
   checkCustomAssetValidity: protectedProcedure
     .input(z.object({ assetCode: z.string(), issuer: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      console.log("input", input);
-      const url = `https://api.stellar.expert/explorer/${stellarNetwork.stellarExpertNetwork}/asset/${input.assetCode}-${input.issuer}`;
-
-      console.log("Generated URL:", url);
-
-      console.log("url", url);
-      const response = await axios.get(url);
-      console.log("response", response.data);
-      return response.status === 200;
+      const asset = await stellarExpertAsset(
+        `${input.assetCode}-${input.issuer}`,
+        stellarNetwork.stellarExpertNetwork,
+      );
+      return asset !== null;
     }),
 
   getXDRForCreatorRedeem: creatorProcedure
@@ -964,10 +960,11 @@ export const creatorRouter = createTRPCRouter({
         return { status: "pending" as const };
       }
 
-      const network = stellarNetwork.stellarExpertNetwork;
-      const exists = await axios
-        .get(`https://api.stellar.expert/explorer/${network}/asset/${input.code}-${input.issuer}`)
-        .then((r) => r.status === 200)
+      const exists = await stellarExpertAsset(
+        `${input.code}-${input.issuer}`,
+        stellarNetwork.stellarExpertNetwork,
+      )
+        .then((a) => a !== null)
         .catch(() => false);
       if (!exists)
         throw new AppError(ErrorCodes.VALIDATION_FAILED, {
