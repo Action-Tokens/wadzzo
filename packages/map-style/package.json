@@ -1,0 +1,31 @@
+{
+  "name": "@wadzzo/map-style",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Custom maps (docs/map-editor): the MapDoc draft format, its Zod schema, buildStyle(), validation, sanitizing, templates and the layer-to-map visibility rule. Pure: shared by the API, the brand portal, the fan app and later mobile.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@mapbox/mapbox-gl-style-spec": "catalog:",
+    "zod": "catalog:",
+    "@wadzzo/errors": "workspace:*",
+    "@wadzzo/agent-contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/geojson": "catalog:",
+    "@wadzzo/eslint-config": "workspace:*",
+    "@wadzzo/tsconfig": "workspace:*",
+    "@wadzzo/vitest-config": "workspace:*",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
