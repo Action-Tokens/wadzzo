@@ -33,7 +33,16 @@ import { AgentMapLayer } from "~/features/agent/agent-map";
 import { addStop, draftPath, useTrailBuilder } from "~/features/trails/builder-store";
 import { matchesTrailStyle, NewStopDialog, UseStyleDialog } from "~/features/trails/stop-dialogs";
 import { LayerSwitcher } from "~/features/pins/layers/layer-switcher";
-import { onSelectedLayer, useSelectedLayer } from "~/features/pins/layers/selected-layer";
+import {
+  onSelectedLayer,
+  useBrandLayers,
+  useLayersFollowMap,
+  useSelectedLayer,
+} from "~/features/pins/layers/selected-layer";
+import { drawNoteAt } from "~/components/map-kit/draw-notes";
+import { useActiveMap } from "~/features/maps/active-map";
+import { MapMenu } from "~/features/maps/map-switcher";
+import { layerVisibleOnMap, templateSupports3d } from "@wadzzo/map-style";
 import { FormCardProvider, type ActingBrand } from "~/ui/form-card";
 import { TrailBuilder } from "~/features/trails/trail-builder";
 import { TrailCard } from "~/features/trails/trail-card";
@@ -93,6 +102,12 @@ function fitBox(m: MapRef | null, box: ReturnType<typeof boundsOf> | null | unde
     duration: 700,
   });
 }
+
+/**
+ * The buttons floating over the map: solid. The outline button is see-through in dark mode
+ * (`dark:bg-input/30`), which lets the map show through them.
+ */
+const TOOLBAR_BUTTON = "bg-card hover:bg-accent dark:bg-card dark:hover:bg-accent shadow-sm";
 
 export default function MapView({
   toolbarEnd,
@@ -159,10 +174,24 @@ export default function MapView({
   // Other layers switched on with their eye, shown alongside (what's made still goes in the
   // selected one).
   const shownLayers = useSelectedLayer((s) => s.shown);
-  const showLayer = useCallback(
-    (layerId: string | null | undefined) => onSelectedLayer(layerId, selectedLayer, shownLayers),
-    [selectedLayer, shownLayers],
+  // The custom map shown (docs/map-editor §7.1): layers linked to other maps are hidden on it.
+  const activeMap = useActiveMap(brand?.id);
+  const brandLayers = useBrandLayers(brand?.id);
+  const offMap = useMemo(
+    () =>
+      new Set(
+        (brandLayers.data ?? [])
+          .filter((l) => !layerVisibleOnMap(l.mapIds, activeMap.id))
+          .map((l) => l.id),
+      ),
+    [brandLayers.data, activeMap.id],
   );
+  const showLayer = useCallback(
+    (layerId: string | null | undefined) =>
+      !(layerId && offMap.has(layerId)) && onSelectedLayer(layerId, selectedLayer, shownLayers),
+    [selectedLayer, shownLayers, offMap],
+  );
+  useLayersFollowMap(offMap, activeMap.map?.name ?? "Default");
   // The pin or hotspot form open as a floating card, and the spot last clicked for it.
   const formCard = useMapFormCard((s) => s.card);
   const cardAt = useMapFormCard((s) => s.at);
@@ -552,6 +581,19 @@ export default function MapView({
         controlsPosition="bottom-left"
         locate
         forceTerrain={draft?.mode === "HIKE"}
+        // The toolbar's Map menu replaces the Layers button: no map types or Terrain switch here.
+        typePicker={false}
+        styleReady={!activeMap.loading}
+        customMap={
+          activeMap.map?.publishedVersion
+            ? {
+                id: activeMap.map.id,
+                version: activeMap.map.publishedVersion,
+                name: activeMap.map.name,
+                has3d: templateSupports3d(activeMap.map.template),
+              }
+            : null
+        }
         initialViewState={savedView ?? WORLD_VIEW}
         onClick={(e) => {
           // A click on a hotspot area opens that hotspot (HotspotLayer handles
@@ -574,6 +616,8 @@ export default function MapView({
             m.queryRenderedFeatures(e.point, { layers: [TRAIL_HIT_LAYER] }).length
           )
             return;
+          // A drawing with a note on a custom map shows the note (DrawNotes handles it).
+          if (!drawing && !placing && !trailMode && m && drawNoteAt(m.getMap(), e.point)) return;
           onMapClick(e.lngLat.lat, e.lngLat.lng);
         }}
         onMoveStart={(e) => {
@@ -726,16 +770,30 @@ export default function MapView({
               <TemplatePicker
                 label="Templates"
                 align="end"
-                className="bg-card shadow-sm"
+                className={TOOLBAR_BUTTON}
                 onPick={pickTemplate}
               />
             )}
-            <LayerSwitcher className="bg-card shadow-sm" creatorId={brand?.id} />
+            <MapMenu
+              active={activeMap}
+              canCreate={!brand}
+              previewAt={() => {
+                const m = map.current;
+                const c = m?.getCenter();
+                return m && c ? { lng: c.lng, lat: c.lat, zoom: m.getZoom() } : null;
+              }}
+              className={TOOLBAR_BUTTON}
+            />
+            <LayerSwitcher
+              className={TOOLBAR_BUTTON}
+              creatorId={brand?.id}
+              activeMap={activeMap.id}
+            />
             {!formCard && (
               <>
                 <Button
                   variant="outline"
-                  className="shadow-sm"
+                  className={TOOLBAR_BUTTON}
                   aria-label="Draw hotspot"
                   title="Draw hotspot"
                   onClick={() => {

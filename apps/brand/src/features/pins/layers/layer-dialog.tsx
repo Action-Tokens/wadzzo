@@ -10,9 +10,11 @@ import {
   layerFieldsSchema,
   type LayerIcon as LayerIconName,
 } from "@wadzzo/schemas/layer";
+import { Checkbox } from "@wadzzo/ui/components/checkbox";
 import { Label } from "@wadzzo/ui/components/label";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { LayerBadge, LayerIcon } from "@wadzzo/ui/patterns/layer-icon";
+import { Segmented } from "@wadzzo/ui/patterns/segmented";
 import { Button } from "@wadzzo/ui/poster/button";
 import { ConfirmDialog } from "@wadzzo/ui/poster/confirm-dialog";
 import {
@@ -51,6 +53,12 @@ export function LayerDialog({
   const [icon, setIcon] = useState<string>(layer?.icon ?? "MapPin");
   const [color, setColor] = useState(layer?.color ?? LAYER_COLORS[0]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Custom maps it shows on (docs/map-editor D6): empty = all maps.
+  const [mapIds, setMapIds] = useState<string[]>(layer?.mapIds ?? []);
+  const maps = api.maps.custom.available.useQuery(creatorId ? { creatorId } : undefined, {
+    staleTime: 60_000,
+  });
+  const pickable = [...(maps.data?.mine ?? []), ...(maps.data?.platform ?? [])];
   const utils = api.useUtils();
 
   const refresh = () =>
@@ -76,8 +84,12 @@ export function LayerDialog({
     }
     try {
       const saved = layer
-        ? await update.mutateAsync({ ...fields.data, id: layer.id })
-        : await create.mutateAsync({ ...fields.data, creatorId });
+        ? await update.mutateAsync({
+            ...fields.data,
+            id: layer.id,
+            mapIds,
+          })
+        : await create.mutateAsync({ ...fields.data, creatorId, mapIds });
       await utils.maps.layer.list.invalidate();
       toast.success(layer ? "Layer saved" : `Layer "${saved.name}" made. New drops go in it.`);
       onSaved(saved);
@@ -111,8 +123,8 @@ export function LayerDialog({
               {layer ? "Edit layer" : "New layer"}
             </DialogTitle>
             <DialogDescription>
-              Fans see it as a chip above their map. Tapping it shows only this layer&apos;s pins and
-              hotspots.
+              Fans see it as a chip above their map. Tapping it shows only this layer&apos;s pins
+              and hotspots.
             </DialogDescription>
           </DialogHeader>
 
@@ -190,6 +202,57 @@ export function LayerDialog({
                 </label>
               </div>
             </fieldset>
+
+            {pickable.length > 0 && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-sm font-medium">Show on maps</legend>
+                <Segmented
+                  label="Show on maps"
+                  value={mapIds.length ? "some" : "all"}
+                  onChange={(v) =>
+                    setMapIds(
+                      v === "all" ? [] : [pickable.find((m) => m.published)?.id ?? pickable[0]!.id],
+                    )
+                  }
+                  options={[
+                    { id: "all", label: "All maps" },
+                    { id: "some", label: "Some maps" },
+                  ]}
+                />
+                {mapIds.length > 0 && (
+                  <ul className="max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-1">
+                    {pickable.map((m) => (
+                      <li key={m.id}>
+                        <label className="hover:bg-accent flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+                          <Checkbox
+                            checked={mapIds.includes(m.id)}
+                            onCheckedChange={(on) =>
+                              setMapIds((ids) =>
+                                on
+                                  ? [...ids, m.id]
+                                  : ids.length > 1
+                                    ? ids.filter((x) => x !== m.id)
+                                    : ids,
+                              )
+                            }
+                          />
+                          <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                          <span className="text-muted-foreground text-xs">
+                            {m.creatorId ? "" : "Platform"}
+                            {!m.published && " · draft"}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-muted-foreground text-xs">
+                  {mapIds.length
+                    ? "Hidden on Default and on maps not ticked."
+                    : "Shown on Default and on every custom map."}
+                </p>
+              </fieldset>
+            )}
 
             <DialogFooter className="gap-2 sm:justify-between">
               {layer ? (

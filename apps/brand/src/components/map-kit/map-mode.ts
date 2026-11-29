@@ -24,7 +24,8 @@ export const MAP_STYLE_2D = {
 /**
  * The Layers panel's map types: "default" is the portal's own look (above); the others are
  * Mapbox's styles. Streets and Satellite have a 3D (Mapbox Standard) version; Outdoors, Light
- * and Dark are tilted flat in 3D. Terrain (hill shading, contours) goes over any of them.
+ * and Dark don't, so they stay flat with 3D locked. Terrain (hill shading, contours) goes over
+ * any of them.
  */
 export const MAP_BASES = ["default", "streets", "outdoors", "satellite", "light", "dark"] as const;
 export type MapBase = (typeof MAP_BASES)[number];
@@ -54,6 +55,35 @@ const MAPBOX_3D: Partial<Record<MapBase, string>> = {
 export function mapStyleFor(mode: MapMode, theme: "light" | "dark", base: MapBase = "default") {
   if (base === "default") return (mode === "3d" ? MAP_STYLE_3D : MAP_STYLE_2D)[theme];
   return (mode === "3d" ? MAPBOX_3D[base] : undefined) ?? MAPBOX_2D[base];
+}
+
+/** Whether a map type has a 3D version (Default, Streets, Satellite). */
+export const baseSupports3d = (base: MapBase) => base === "default" || Boolean(MAPBOX_3D[base]);
+
+/** The mode a map is drawn in: the viewer's choice, but always 2D on a map without 3D. */
+export const effectiveMode = (mode: MapMode, supports3d: boolean): MapMode =>
+  supports3d ? mode : "2d";
+
+// Whether the map on screen can be shown in 3D (set by BaseMap), so controls outside the map
+// (the /pins Map menu) can lock 3D. Null: no map says otherwise.
+const shownListeners = new Set<() => void>();
+let shown3d: boolean | null = null;
+export function setShownMap3d(v: boolean | null) {
+  if (shown3d === v) return;
+  shown3d = v;
+  shownListeners.forEach((l) => l());
+}
+const subscribeShown = (l: () => void) => {
+  shownListeners.add(l);
+  return () => void shownListeners.delete(l);
+};
+/** Whether the map on screen has a 3D view (true until a map says it hasn't). */
+export function useShownMap3d(): boolean {
+  return useSyncExternalStore(
+    subscribeShown,
+    () => shown3d ?? true,
+    () => true,
+  );
 }
 
 /** Mapbox Standard has slots: extra layers go in "bottom", under roads and labels. */

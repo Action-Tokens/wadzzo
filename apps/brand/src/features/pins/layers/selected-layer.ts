@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import toast from "react-hot-toast";
 import { create } from "zustand";
 
 import { api, type RouterOutputs } from "~/utils/api";
@@ -50,4 +52,22 @@ export function onSelectedLayer(
 ) {
   const id = layerId ?? null;
   return id === selected || shown.includes(id ?? REGULAR);
+}
+
+/**
+ * When the active custom map changes, a layer that doesn't show on it can't stay picked or shown
+ * (docs/map-editor D6): it goes back to No layer, with a toast.
+ */
+export function useLayersFollowMap(offMap: ReadonlySet<string>, mapName: string) {
+  const last = useRef(offMap);
+  useEffect(() => {
+    if (last.current === offMap) return;
+    last.current = offMap;
+    const s = useSelectedLayer.getState();
+    if (s.id && offMap.has(s.id)) {
+      s.set(null);
+      toast(`That layer isn't on ${mapName}: back to No layer.`);
+    }
+    for (const id of s.shown) if (offMap.has(id)) s.toggleShown(id);
+  }, [offMap, mapName]);
 }

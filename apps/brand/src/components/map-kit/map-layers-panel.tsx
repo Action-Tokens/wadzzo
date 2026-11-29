@@ -49,11 +49,17 @@ export function MapLayersPanel({
   view,
   onClose,
   className,
+  customMapName,
+  can3d = true,
 }: {
+  /** False on a map without a 3D view: 3D is locked. */
+  can3d?: boolean;
   theme: "light" | "dark";
   view: PreviewView;
   onClose: () => void;
   className?: string;
+  /** A custom map is shown: it decides the look, so map type and terrain are hidden. */
+  customMapName?: string;
 }) {
   const base = useMapBase();
   const mode = useMapMode();
@@ -91,72 +97,91 @@ export function MapLayersPanel({
           <X />
         </Button>
       </div>
-      <p className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
-        Map type
-      </p>
-      <div className="mt-1.5 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Map type">
-        {MAP_BASES.map((b) => {
-          const on = b === base;
-          return (
-            <button
-              key={b}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => setMapBase(b)}
-              className="text-left"
-            >
-              <span
-                className={cn(
-                  "bg-muted relative block aspect-[160/104] overflow-hidden rounded-lg border-2",
-                  on ? "border-primary" : "border-transparent",
-                )}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={previewUrl(b, theme, view)}
-                  alt=""
-                  loading="lazy"
-                  className="size-full object-cover"
-                />
-                {on && (
-                  <span className="bg-primary text-primary-foreground absolute top-1 right-1 flex size-4 items-center justify-center rounded-full">
-                    <Check className="size-3" strokeWidth={3.5} />
+      {customMapName ? (
+        <p className="text-muted-foreground text-xs">
+          Showing <span className="text-foreground font-semibold">{customMapName}</span>, a custom
+          map: it sets its own look. Pick Default in the map switcher to choose a map type.
+        </p>
+      ) : (
+        <>
+          <p className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
+            Map type
+          </p>
+          <div className="mt-1.5 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Map type">
+            {MAP_BASES.map((b) => {
+              const on = b === base;
+              return (
+                <button
+                  key={b}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setMapBase(b)}
+                  className="text-left"
+                >
+                  <span
+                    className={cn(
+                      "bg-muted relative block aspect-[160/104] overflow-hidden rounded-lg border-2",
+                      on ? "border-primary" : "border-transparent",
+                    )}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={previewUrl(b, theme, view)}
+                      alt=""
+                      loading="lazy"
+                      className="size-full object-cover"
+                    />
+                    {on && (
+                      <span className="bg-primary text-primary-foreground absolute top-1 right-1 flex size-4 items-center justify-center rounded-full">
+                        <Check className="size-3" strokeWidth={3.5} />
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-              <span
-                className={cn("mt-0.5 block text-xs font-medium", !on && "text-muted-foreground")}
-              >
-                {MAP_BASE_LABEL[b]}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                  <span
+                    className={cn(
+                      "mt-0.5 block text-xs font-medium",
+                      !on && "text-muted-foreground",
+                    )}
+                  >
+                    {MAP_BASE_LABEL[b]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
       <div className="border-foreground/10 mt-3 flex items-center justify-between gap-2 border-t pt-3">
         <span className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
           View
         </span>
         <Segmented
           label="View"
-          value={mode}
+          value={can3d ? mode : "2d"}
           onChange={setMapMode}
           options={[
             { id: "2d", label: "2D" },
-            { id: "3d", label: "3D" },
+            {
+              id: "3d",
+              label: "3D",
+              disabled: !can3d,
+              title: can3d ? undefined : "This map type has no 3D view",
+            },
           ]}
         />
       </div>
-      <div className="border-foreground/10 mt-3 flex items-center justify-between gap-2 border-t pt-3">
-        <div>
-          <Label htmlFor="map-terrain" className="text-sm">
-            Terrain
-          </Label>
-          <p className="text-muted-foreground text-xs">Hills and contour lines with heights</p>
+      {!customMapName && (
+        <div className="border-foreground/10 mt-3 flex items-center justify-between gap-2 border-t pt-3">
+          <div>
+            <Label htmlFor="map-terrain" className="text-sm">
+              Terrain
+            </Label>
+            <p className="text-muted-foreground text-xs">Hills and contour lines with heights</p>
+          </div>
+          <Switch id="map-terrain" checked={terrain} onCheckedChange={setMapTerrain} />
         </div>
-        <Switch id="map-terrain" checked={terrain} onCheckedChange={setMapTerrain} />
-      </div>
+      )}
     </div>
   );
 }

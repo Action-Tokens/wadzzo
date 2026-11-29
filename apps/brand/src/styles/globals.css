@@ -72,3 +72,102 @@
   fill: hsl(var(--ar-text-dim));
   color: hsl(var(--ar-text-dim));
 }
+
+/*
+ * The map editor's "Ask AI" button: a light running around its border, a soft glow, a shimmer
+ * across the words and a twinkling sparkle. It sits on the editor's dark top bar.
+ */
+@property --ai-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+.ai-button {
+  position: relative;
+  isolation: isolate;
+  border-radius: 9999px;
+  padding: 2px;
+}
+.ai-button::before,
+.ai-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--ai-angle),
+    rgb(52 211 153 / 0.2),
+    #34d399 18%,
+    #22d3ee 30%,
+    #a78bfa 42%,
+    rgb(167 139 250 / 0.2) 58%,
+    rgb(52 211 153 / 0.2)
+  );
+  animation: ai-run 2.8s linear infinite;
+}
+/* The glow follows the running light. */
+.ai-button::after {
+  z-index: -2;
+  filter: blur(7px);
+  opacity: 0.65;
+  transition: opacity 0.2s;
+}
+.ai-button:hover::after,
+.ai-button[aria-pressed="true"]::after {
+  opacity: 1;
+}
+.ai-button-face {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: inherit;
+  background: #17181b;
+  padding: 0.25rem 0.75rem;
+}
+.ai-button[aria-pressed="true"] .ai-button-face {
+  background: #23262c;
+}
+.ai-button-text {
+  background: linear-gradient(100deg, #fff 35%, #6ee7b7 45%, #c4b5fd 55%, #fff 65%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ai-shimmer 2.8s linear infinite;
+}
+.ai-button-spark {
+  color: #34d399;
+  animation: ai-twinkle 1.4s ease-in-out infinite;
+}
+@keyframes ai-run {
+  to {
+    --ai-angle: 360deg;
+  }
+}
+@keyframes ai-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -66.66% 0;
+  }
+}
+@keyframes ai-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.2) rotate(14deg);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-button::before,
+  .ai-button::after,
+  .ai-button-text,
+  .ai-button-spark {
+    animation: none;
+  }
+}

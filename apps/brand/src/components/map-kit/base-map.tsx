@@ -16,7 +16,20 @@ import { cn } from "@wadzzo/ui/lib/cn";
 
 import type { IControl } from "mapbox-gl";
 
-import { mapStyleFor, useIsClient, useMapBase, useMapMode, type MapMode } from "./map-mode";
+import { mapStylePath, styleSupports3d } from "@wadzzo/map-style";
+
+import { DrawNotes } from "./draw-notes";
+
+import {
+  baseSupports3d,
+  effectiveMode,
+  mapStyleFor,
+  setShownMap3d,
+  useIsClient,
+  useMapBase,
+  useMapMode,
+  type MapMode,
+} from "./map-mode";
 
 /** Lucide's "layers" icon, for the Layers button (plain HTML). */
 const LAYERS_ICON =
@@ -172,6 +185,24 @@ export const BaseMap = forwardRef<
     controlsPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
     /** Show terrain whatever the Layers choice (a Hike trail being built). */
     forceTerrain?: boolean;
+    /**
+     * A published custom map (docs/map-editor §7.1): its style replaces the map type, and the
+     * Layers panel's map type and terrain are hidden. 2D / 3D still sets the tilt.
+     */
+    customMap?: {
+      id: string;
+      version: number;
+      name: string;
+      /** A first guess from the map's template; checked against the style once it loads. */
+      has3d: boolean;
+    } | null;
+    /** False while the caller is still finding out which style to show: nothing is drawn yet. */
+    styleReady?: boolean;
+    /**
+     * False: no Layers button; always the Default map type and no Terrain switch (`/pins`, which
+     * has its own Map menu with custom maps and 2D / 3D). Terrain still shows when forced.
+     */
+    typePicker?: boolean;
   }
 >(function BaseMap(
   {
@@ -181,15 +212,25 @@ export const BaseMap = forwardRef<
     locate = false,
     controlsPosition = "bottom-right",
     forceTerrain = false,
+    customMap,
+    styleReady = true,
+    typePicker = true,
     ...props
   },
   ref,
 ) {
   const { resolvedTheme } = useTheme();
-  const mode = useMapMode();
-  const base = useMapBase();
+  const chosenMode = useMapMode();
+  const storedBase = useMapBase();
+  const base = typePicker ? storedBase : "default";
   // The Layers panel, opened at the current view (its previews show this place).
   const [layersAt, setLayersAt] = useState<PreviewView | null>(null);
+  // Which style has fired `load`. A custom map imports Mapbox Standard, and until that import has
+  // loaded too, adding a source throws (its validation serializes the import): so a custom map's
+  // sources and layers wait for `load`.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  // What the loaded custom style says about 3D (per style), over the template's guess.
+  const [styled3d, setStyled3d] = useState<{ key: string; has3d: boolean } | null>(null);
   const inner = useRef<MapRef | null>(null);
   const setRef = (m: MapRef | null) => {
     inner.current = m;
@@ -206,16 +247,56 @@ export const BaseMap = forwardRef<
   // Wait for the browser so the map is created with the real theme and mode;
   // swapping the style while it loads breaks Mapbox Standard.
   const mounted = useIsClient();
-  if (!mounted || !resolvedTheme) return <div className={cn("relative size-full", className)} />;
+  // A custom map (or leaving one) remounts the map where the camera is now: swapping a style
+  // under the map's sources and layers while it loads throws "Style is not done loading".
+  const styleKey = customMap ? `${customMap.id}@${customMap.version}` : "base";
+  const supports3d = customMap
+    ? styled3d?.key === styleKey
+      ? styled3d.has3d
+      : customMap.has3d
+    : baseSupports3d(base);
+  // A map without a 3D view is always flat (docs/map-editor §7): 3D is locked, not lost.
+  const mode = effectiveMode(chosenMode, supports3d);
+  useEffect(() => {
+    setShownMap3d(supports3d);
+    return () => setShownMap3d(null);
+  }, [supports3d]);
+  const keyed = useRef<{ key: string; view?: MapProps["initialViewState"] }>({ key: styleKey });
+  if (keyed.current.key !== styleKey) {
+    const m = inner.current;
+    const c = m?.getCenter();
+    keyed.current = {
+      key: styleKey,
+      view:
+        m && c
+          ? {
+              longitude: c.lng,
+              latitude: c.lat,
+              zoom: m.getZoom(),
+              bearing: m.getBearing(),
+              pitch: m.getPitch(),
+            }
+          : undefined,
+    };
+  }
+  if (!mounted || !resolvedTheme || !styleReady)
+    return <div className={cn("relative size-full", className)} />;
 
   const is3d = mode === "3d";
-  const { initialViewState, maxPitch, ...rest } = props;
+  const { initialViewState: given, maxPitch, onLoad, ...rest } = props;
+  const ready = !customMap || loadedKey === styleKey;
+  const initialViewState = keyed.current.view ?? given;
+  const theme = resolvedTheme === "dark" ? "dark" : "light";
+  const style = customMap
+    ? window.location.origin + mapStylePath(customMap.id, theme, customMap.version)
+    : mapStyleFor(mode, theme, base);
   return (
     <div className={cn("relative size-full", className)}>
       <MapGL
+        key={styleKey}
         ref={setRef}
         mapboxAccessToken={env.NEXT_PUBLIC_MAPBOX_API}
-        mapStyle={mapStyleFor(mode, resolvedTheme === "dark" ? "dark" : "light", base)}
+        mapStyle={style}
         style={{ width: "100%", height: "100%" }}
         attributionControl={false}
         minZoom={1.5}
@@ -228,26 +309,39 @@ export const BaseMap = forwardRef<
             : undefined
         }
         maxPitch={is3d ? (maxPitch ?? MAX_PITCH_3D) : 0}
+        onLoad={(e) => {
+          setLoadedKey(styleKey);
+          if (customMap)
+            setStyled3d({ key: styleKey, has3d: styleSupports3d(e.target.getStyle()) });
+          onLoad?.(e);
+        }}
         {...rest}
       >
         <FollowContainerSize />
         <ApplyMapMode mode={mode} />
-        <MapTerrain force={forceTerrain} />
+        {(!customMap || forceTerrain) && (
+          <MapTerrain force={forceTerrain} choice={typePicker} base={base} mode={mode} />
+        )}
         {controls ? (
           <>
-            <MapControls position={controlsPosition}>{locate && <UserLocationLayer />}</MapControls>
-            <LayersButton position={controlsPosition} onPress={toggleLayers} />
+            <MapControls position={controlsPosition}>
+              {locate && ready && <UserLocationLayer />}
+            </MapControls>
+            {typePicker && <LayersButton position={controlsPosition} onPress={toggleLayers} />}
           </>
         ) : (
-          locate && <UserLocationLayer />
+          locate && ready && <UserLocationLayer />
         )}
-        {children}
+        {customMap && ready && <DrawNotes />}
+        {ready && children}
       </MapGL>
       {layersAt && (
         <MapLayersPanel
           theme={resolvedTheme === "dark" ? "dark" : "light"}
           view={layersAt}
           onClose={() => setLayersAt(null)}
+          customMapName={customMap?.name}
+          can3d={supports3d}
           className={cn(
             "absolute",
             controlsPosition.startsWith("top") ? "top-3" : "bottom-3",

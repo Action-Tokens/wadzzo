@@ -3,17 +3,40 @@
 import { useEffect, useState } from "react";
 import { Layer, Source, useMap } from "react-map-gl/mapbox";
 
-import { isStandardStyle, useMapBase, useMapMode, useMapTerrain } from "./map-mode";
+import {
+  isStandardStyle,
+  useMapBase,
+  useMapMode,
+  useMapTerrain,
+  type MapBase,
+  type MapMode,
+} from "./map-mode";
 
 /**
  * Terrain (the Layers panel; on by itself for a Hike trail): hill shading and contour lines
  * with heights, from Mapbox's terrain tiles. Under roads and labels: Standard's bottom slot, or
  * below the first label layer of the other styles. BaseMap draws it before its children.
  */
-export function MapTerrain({ force = false }: { force?: boolean }) {
-  const on = useMapTerrain() || force;
-  const mode = useMapMode();
-  const base = useMapBase();
+export function MapTerrain({
+  force = false,
+  choice = true,
+  base: fixedBase,
+  mode: shownMode,
+}: {
+  /** The mode the map is drawn in (2D on a map without 3D). */
+  mode?: MapMode;
+  force?: boolean;
+  /** False: ignore the viewer's Terrain switch (a map without the Layers panel): only `force`. */
+  choice?: boolean;
+  /** The map type when the map ignores the stored choice. */
+  base?: MapBase;
+}) {
+  const chosen = useMapTerrain();
+  const on = (choice && chosen) || force;
+  const chosenMode = useMapMode();
+  const mode = shownMode ?? chosenMode;
+  const storedBase = useMapBase();
+  const base = fixedBase ?? storedBase;
   const standard = isStandardStyle(mode, base);
   const { current } = useMap();
   // Layers can only be added once the style (and Standard's import) has loaded.

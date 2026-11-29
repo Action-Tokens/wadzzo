@@ -1,0 +1,420 @@
+"use client";
+
+import type mapboxgl from "mapbox-gl";
+import { Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import toast from "react-hot-toast";
+
+import type { AgentStep, MapStyleResult } from "@wadzzo/agent-contract";
+import { applyStyleEdit, type Theme } from "@wadzzo/map-style";
+import { Checkbox } from "@wadzzo/ui/components/checkbox";
+import { cn } from "@wadzzo/ui/lib/cn";
+
+import { api } from "~/utils/api";
+
+import { isTerrainBlocked, TERRAIN_BLOCKED_NOTE } from "../map-canvas";
+import { isDirty, useEditor } from "../state/editor-store";
+
+const EXAMPLES = [
+  "Make the water a deep navy blue",
+  "Give the map a calm night look",
+  "Hide shop and restaurant icons",
+  "Use Roboto for all labels",
+  "Make roads thicker when zoomed in",
+  "Add 3D terrain and a soft fog",
+];
+
+/** How often to check on a running request, so the steps feel live. */
+const POLL_MS = 700;
+/** Give up after this long (the worker may be down or busy); the job itself may still finish. */
+const GIVE_UP_MS = 3 * 60_000;
+
+type Run = { jobId: string; theme: Theme; prompt: string; startedAt: number };
+
+/** The running request, kept for this tab so a reload picks it back up (it used a generation). */
+const runKey = (mapId: string) => `wadzzo-map-ai:${mapId}`;
+
+function loadRun(mapId: string): Run | null {
+  try {
+    const raw = sessionStorage.getItem(runKey(mapId));
+    return raw ? (JSON.parse(raw) as Run) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeRun(mapId: string, run: Run | null) {
+  try {
+    if (run) sessionStorage.setItem(runKey(mapId), JSON.stringify(run));
+    else sessionStorage.removeItem(runKey(mapId));
+  } catch {
+    // Storage blocked: a reload just loses the request.
+  }
+}
+
+const isNotFound = (e: unknown) =>
+  typeof e === "object" &&
+  e !== null &&
+  "data" in e &&
+  (e as { data?: { code?: string } }).data?.code === "NOT_FOUND";
+
+function Steps({ steps }: { steps: AgentStep[] }) {
+  return (
+    <ol className="space-y-1.5">
+      {steps.map((s) => (
+        <li key={s.id} className="flex items-start gap-2 text-xs">
+          {s.status === "running" ? (
+            <Loader2 className="text-primary mt-0.5 size-3.5 shrink-0 animate-spin" />
+          ) : s.status === "done" ? (
+            <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+          ) : (
+            <X className="mt-0.5 size-3.5 shrink-0 text-red-500" />
+          )}
+          <span>
+            {s.label}
+            {s.detail && <span className="text-muted-foreground"> · {s.detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * "Ask AI" in the map editor: describe a change in words; the worker proposes style edits
+ * (checked against the map), and the person picks which to apply, as one undo step.
+ */
+export function AiPanel({
+  mapId,
+  mapInstance,
+  saveNow,
+  onClose,
+}: {
+  mapId: string;
+  mapInstance: mapboxgl.Map | null;
+  saveNow: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const theme = useEditor((s) => s.theme);
+  const [prompt, setPrompt] = useState("");
+  // The editor renders only in the browser (ssr: false), so storage can be read here.
+  const [run, setRunState] = useState<Run | null>(() => loadRun(mapId));
+  const setRun = useCallback(
+    (next: Run | null) => {
+      storeRun(mapId, next);
+      setRunState(next);
+    },
+    [mapId],
+  );
+  const [steps, setSteps] = useState<AgentStep[]>([]);
+  const [result, setResult] = useState<(MapStyleResult & { theme: Theme }) | null>(null);
+  const [keep, setKeep] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [showSkipped, setShowSkipped] = useState(false);
+  const utils = api.useUtils();
+  const ask = api.maps.custom.aiEdit.useMutation();
+
+  // Follow a running request until it finishes.
+  useEffect(() => {
+    if (!run) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const data = await utils.client.maps.custom.aiPoll.query({ jobId: run.jobId });
+        if (stopped) return;
+        setSteps(data.steps);
+        if (data.status === "completed" && data.result) {
+          setResult({ ...data.result, theme: run.theme });
+          setKeep(new Set(data.result.edits.map((e) => e.id)));
+          setRun(null);
+          return;
+        }
+        if (data.status === "failed" || data.status === "cancelled") {
+          setError(data.error ?? "The AI couldn't finish that. Try again.");
+          setRun(null);
+          return;
+        }
+        if (Date.now() - run.startedAt > GIVE_UP_MS) {
+          setError("The AI is taking too long. Try again in a few minutes.");
+          setRun(null);
+          return;
+        }
+      } catch (e) {
+        if (stopped) return;
+        // A network blip or a deploy: keep trying until the deadline. A missing job is final.
+        if (isNotFound(e) || Date.now() - run.startedAt > GIVE_UP_MS) {
+          setError("Lost track of the request. Try again.");
+          setRun(null);
+          return;
+        }
+      }
+      timer = setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [run, utils, setRun]);
+
+  const busy = preparing || Boolean(run);
+
+  const send = async (text = prompt) => {
+    const q = text.trim();
+    if (!q || busy) return;
+    setError(null);
+    setResult(null);
+    setSteps([]);
+    setPreparing(true);
+    try {
+      // The worker reads the saved draft: save what's on screen first.
+      await saveNow();
+      if (isDirty(useEditor.getState())) {
+        setError("Couldn't save the map first, so the AI would see an old version. Try again.");
+        return;
+      }
+      const { jobId } = await ask.mutateAsync({ id: mapId, theme, prompt: q });
+      setRun({ jobId, theme, prompt: q, startedAt: Date.now() });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  const apply = () => {
+    if (!result) return;
+    const chosen = result.edits.filter((e) => keep.has(e.id));
+    if (!chosen.length) return;
+    let failed = 0;
+    useEditor.getState().apply((d) => {
+      for (const { edit } of chosen) if (applyStyleEdit(d.styles[result.theme], edit)) failed++;
+    });
+    if (result.theme !== useEditor.getState().theme) useEditor.getState().setTheme(result.theme);
+    const done = chosen.length - failed;
+    toast.success(`Applied ${done} change${done === 1 ? "" : "s"}. ⌘Z undoes them.`);
+    if (failed) toast.error(`${failed} no longer fit the map (it changed meanwhile).`);
+    setResult(null);
+    setPrompt("");
+  };
+
+  return (
+    <aside
+      aria-label="Ask AI"
+      className="bg-card flex w-80 shrink-0 flex-col border-l shadow-[-4px_0_12px_-8px_rgb(0_0_0/0.25)]"
+    >
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+        <Sparkles className="text-primary size-4" />
+        <h2 className="flex-1 text-sm font-bold">Ask AI</h2>
+        <button
+          type="button"
+          aria-label="Close Ask AI"
+          onClick={onClose}
+          className="hover:bg-foreground/5 grid size-7 place-items-center rounded-md"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+        {!result && !busy && (
+          <div className="space-y-2">
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              Say how the <b className="text-foreground">{theme}</b> map should look. You&apos;ll
+              see the changes before anything is applied.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {EXAMPLES.map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  onClick={() => setPrompt(x)}
+                  className="hover:bg-foreground/5 rounded-full border px-2.5 py-1 text-left text-[11px]"
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {busy && (
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-xs font-semibold">“{run?.prompt ?? prompt}”</p>
+            {steps.length ? (
+              <Steps steps={steps} />
+            ) : (
+              <p className="text-muted-foreground flex items-center gap-2 text-xs">
+                <Loader2 className="size-3.5 animate-spin" />
+                {preparing ? "Saving the map…" : "Waiting for the AI…"}
+              </p>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-md bg-red-500/10 p-2 text-xs text-red-600">
+            {error}
+          </p>
+        )}
+
+        {result && (
+          <div className="space-y-3">
+            {result.edits.length > 0 ? (
+              <p className="text-sm leading-relaxed">{result.summary}</p>
+            ) : result.skipped.length > 0 ? (
+              // The summary describes changes that all failed the checks: don't claim them.
+              <p role="alert" className="text-sm leading-relaxed">
+                The AI&apos;s changes didn&apos;t fit this map, so nothing can be applied. Ask
+                again, or say it another way.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-sm font-semibold">Nothing to change on this map.</p>
+                <p className="text-sm leading-relaxed">{result.summary}</p>
+              </div>
+            )}
+            {result.edits.length > 0 ? (
+              <>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-muted-foreground font-semibold tracking-wide uppercase">
+                    Changes to the {result.theme} map
+                  </span>
+                  <button
+                    type="button"
+                    className="text-primary font-semibold hover:underline"
+                    onClick={() =>
+                      setKeep(
+                        keep.size === result.edits.length
+                          ? new Set()
+                          : new Set(result.edits.map((e) => e.id)),
+                      )
+                    }
+                  >
+                    {keep.size === result.edits.length ? "None" : "All"}
+                  </button>
+                </div>
+                <ul className="space-y-1">
+                  {result.edits.map((e) => (
+                    <li key={e.id}>
+                      <label className="hover:bg-foreground/5 flex cursor-pointer items-start gap-2 rounded-md p-1.5 text-xs">
+                        <Checkbox
+                          className="mt-0.5"
+                          checked={keep.has(e.id)}
+                          onCheckedChange={() =>
+                            setKeep((k) => {
+                              const next = new Set(k);
+                              if (next.has(e.id)) next.delete(e.id);
+                              else next.add(e.id);
+                              return next;
+                            })
+                          }
+                        />
+                        <span className="min-w-0 font-mono break-words">{e.label}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                {isTerrainBlocked(mapInstance) &&
+                  result.edits.some(
+                    (e) => e.edit.op === "setRoot" && e.edit.key === "terrain" && e.edit.value,
+                  ) && (
+                    <p className="rounded-md bg-amber-500/15 p-2 text-[11px] leading-snug">
+                      {TERRAIN_BLOCKED_NOTE}
+                    </p>
+                  )}
+              </>
+            ) : null}
+            {result.skipped.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={showSkipped}
+                  onClick={() => setShowSkipped((s) => !s)}
+                  className="text-muted-foreground flex items-center gap-1 text-[11px] font-semibold"
+                >
+                  <ChevronDown
+                    className={cn("size-3 transition-transform", !showSkipped && "-rotate-90")}
+                  />
+                  {result.skipped.length} left out (didn&apos;t fit the map)
+                </button>
+                {showSkipped && (
+                  <ul className="text-muted-foreground mt-1 space-y-1 text-[11px]">
+                    {result.skipped.map((s, i) => (
+                      <li key={i}>
+                        <span className="font-mono">{s.label}</span>: {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              {result.edits.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={!keep.size}
+                  onClick={apply}
+                  className="bg-primary text-primary-foreground flex-1 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+                >
+                  Apply {keep.size} change{keep.size === 1 ? "" : "s"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void send()}
+                  className="bg-primary text-primary-foreground flex-1 rounded-md px-3 py-1.5 text-xs font-semibold"
+                >
+                  Ask again
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setResult(null)}
+                className="hover:bg-foreground/5 rounded-md border px-3 py-1.5 text-xs font-semibold"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <form
+        className="shrink-0 space-y-2 border-t p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          aria-label="What should change?"
+          placeholder="e.g. Make parks brighter green and hide bus stops"
+          value={prompt}
+          maxLength={2000}
+          rows={3}
+          disabled={busy}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          className="bg-surface-2 focus:border-primary w-full resize-none rounded-md border border-transparent p-2 text-xs focus:outline-none disabled:opacity-60"
+        />
+        <button
+          type="submit"
+          disabled={busy || !prompt.trim()}
+          className="bg-foreground text-background flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+          {busy ? "Working…" : "Ask"}
+          {!busy && <span className="text-[10px] opacity-60">⌘↵</span>}
+        </button>
+      </form>
+    </aside>
+  );
+}

@@ -8,6 +8,8 @@ import { LayerBadge } from "@wadzzo/ui/patterns/layer-icon";
 import { Button } from "@wadzzo/ui/poster/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@wadzzo/ui/poster/popover";
 
+import { DEFAULT_MAP, layerVisibleOnMap } from "@wadzzo/map-style";
+
 import { describeCounts, LayerDialog } from "./layer-dialog";
 import { REGULAR, useBrandLayers, useSelectedLayer, type BrandLayer } from "./selected-layer";
 
@@ -19,10 +21,13 @@ import { REGULAR, useBrandLayers, useSelectedLayer, type BrandLayer } from "./se
 export function LayerSwitcher({
   className,
   creatorId,
+  activeMap = DEFAULT_MAP,
 }: {
   className?: string;
   /** An admin acting for a brand (Admin › All maps): that brand's layers. */
   creatorId?: string;
+  /** The custom map shown (docs/map-editor D6): only layers on it are listed. */
+  activeMap?: string;
 }) {
   const [open, setOpen] = useState(false);
   // undefined: no dialog; null: New layer; a layer: editing it.
@@ -32,7 +37,9 @@ export function LayerSwitcher({
   const shown = useSelectedLayer((s) => s.shown);
   const toggleShown = useSelectedLayer((s) => s.toggleShown);
   const list = useBrandLayers(creatorId);
-  const rows = list.data ?? [];
+  const all = list.data ?? [];
+  const rows = all.filter((l) => layerVisibleOnMap(l.mapIds, activeMap));
+  const elsewhere = all.length - rows.length;
   const current = rows.find((l) => l.id === selected) ?? null;
   // Others on with their eye (not counting the one the brand is in).
   const alsoShown = shown.filter((k) => k !== (selected ?? REGULAR)).length;
@@ -165,6 +172,11 @@ export function LayerSwitcher({
                 </li>
               ))}
             </ul>
+          )}
+          {elsewhere > 0 && (
+            <p className="text-muted-foreground px-2 py-1.5 text-[11px]">
+              {elsewhere} more layer{elsewhere === 1 ? " is" : "s are"} only on other maps.
+            </p>
           )}
 
           <button
