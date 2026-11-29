@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import { Layer, Source, useMap } from "react-map-gl/mapbox";
 
-import { isStandardStyle, useMapBase, useMapMode, useMapTerrain } from "~/lib/ar/theme";
+import {
+  isStandardStyle,
+  useMapBase,
+  useMapMode,
+  useMapTerrain,
+  type MapMode,
+} from "~/lib/ar/theme";
 
 /**
  * Terrain (the Layers panel, docs/trails for Hike): hill shading and contour lines with
@@ -11,9 +17,17 @@ import { isStandardStyle, useMapBase, useMapMode, useMapTerrain } from "~/lib/ar
  * trail). Under roads and labels: Standard's bottom slot, or below the first label layer of the
  * other styles. Render it before the app's own layers so theirs stay on top.
  */
-export function MapTerrain({ force = false }: { force?: boolean }) {
+export function MapTerrain({
+  force = false,
+  mode: shownMode,
+}: {
+  force?: boolean;
+  /** The mode the map is drawn in (2D on a map without 3D). */
+  mode?: MapMode;
+}) {
   const on = useMapTerrain() || force;
-  const mode = useMapMode();
+  const chosenMode = useMapMode();
+  const mode = shownMode ?? chosenMode;
   const base = useMapBase();
   const standard = isStandardStyle(mode, base);
   const { current } = useMap();

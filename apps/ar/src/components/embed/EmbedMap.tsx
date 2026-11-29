@@ -13,7 +13,17 @@ import Supercluster from "supercluster";
 import { MuralMarker, type MapMural } from "~/components/map/MuralMarker";
 import { PinMarker } from "~/components/map/PinMarker";
 import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
-import { mapStyleFor, useMapMode, useResolvedTheme, useThemeRead } from "~/lib/ar/theme";
+import { mapStylePath } from "@wadzzo/map-style";
+import { DrawNotes } from "~/components/map/DrawNotes";
+import { StyleGate } from "~/components/map/StyleGate";
+import {
+  effectiveMode,
+  mapStyleFor,
+  setShownMap3d,
+  useMapMode,
+  useResolvedTheme,
+  useThemeRead,
+} from "~/lib/ar/theme";
 import type { ArPin, Coords } from "@wadzzo/ar-core/ar/types";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_API;
@@ -50,6 +60,8 @@ export const EmbedMap = forwardRef<
   EmbedMapHandle,
   {
     pins: ArPin[];
+    /** A custom map (docs/map-editor §7.3); null = the Default map types. */
+    customMap?: { id: string; version: number; has3d: boolean } | null;
     initial: { center: Coords; zoom: number };
     cooperative: boolean;
     selectedId: string | null;
@@ -64,6 +76,7 @@ export const EmbedMap = forwardRef<
 >(function EmbedMap(
   {
     pins,
+    customMap,
     initial,
     cooperative,
     selectedId,
@@ -79,8 +92,14 @@ export const EmbedMap = forwardRef<
   const mapRef = useRef<MapRef | null>(null);
   const theme = useResolvedTheme();
   const themeRead = useThemeRead();
-  const mapMode = useMapMode();
+  // A custom map without a 3D view stays flat (3D locked); Default has one.
+  const supports3d = customMap ? customMap.has3d : true;
+  const mapMode = effectiveMode(useMapMode(), supports3d);
   const is3d = mapMode === "3d";
+  useEffect(() => {
+    setShownMap3d(supports3d);
+    return () => setShownMap3d(null);
+  }, [supports3d]);
   const [view, setView] = useState<{ bounds: Bounds; zoom: number } | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -182,7 +201,11 @@ export const EmbedMap = forwardRef<
           zoom: initial.zoom,
           pitch: is3d ? 45 : 0,
         }}
-        mapStyle={mapStyleFor(mapMode, theme)}
+        mapStyle={
+          customMap
+            ? window.location.origin + mapStylePath(customMap.id, theme, customMap.version)
+            : mapStyleFor(mapMode, theme)
+        }
         maxPitch={is3d ? 60 : 0}
         cooperativeGestures={cooperative}
         attributionControl={false}
@@ -196,6 +219,11 @@ export const EmbedMap = forwardRef<
         onClick={() => onSelect(null)}
         style={{ width: "100%", height: "100%" }}
       >
+        {customMap && (
+          <StyleGate>
+            <DrawNotes />
+          </StyleGate>
+        )}
         {clusters.map((c) => {
           const [lng, lat] = c.geometry.coordinates as [number, number];
           const props = c.properties as {

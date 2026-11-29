@@ -1,5 +1,7 @@
 "use client";
 
+import { DEFAULT_MAP } from "@wadzzo/map-style";
+
 import { keepPreviousData } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns";
 import {
@@ -22,7 +24,7 @@ import { MapSearch, MapSearchButton } from "~/components/map/MapSearch";
 import { RarityPlate } from "~/components/ui/Badges";
 import { distanceMeters, formatDistance } from "@wadzzo/ar-core/ar/geo";
 import { muralQueryBox } from "~/lib/murals/area";
-import { applyTheme, setMapMode, useMapMode } from "~/lib/ar/theme";
+import { applyTheme, setMapMode, useCan3d, useMapMode } from "~/lib/ar/theme";
 import type { ArPin, ArPinType, Coords, GeoFix } from "@wadzzo/ar-core/ar/types";
 import {
   accentVars,
@@ -95,14 +97,19 @@ function usePreviewBridge(initial: EmbedConfig, origins: string[] | undefined) {
 export function EmbedClient({
   initialConfig,
   previewOrigins,
+  customMap = null,
 }: {
   initialConfig: EmbedConfig;
   previewOrigins?: string[];
+  /** The custom map the embed shows (docs/map-editor §7.3), resolved by the page. */
+  customMap?: { id: string; version: number; has3d: boolean } | null;
 }) {
   const config = usePreviewBridge(initialConfig, previewOrigins);
   useEmbedTheme(config.theme);
   const mapRef = useRef<EmbedMapHandle>(null);
-  const mapMode = useMapMode();
+  const can3d = useCan3d();
+  const chosenMode = useMapMode();
+  const mapMode = can3d ? chosenMode : "2d";
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchPin, setSearchPin] = useState<ArPin | null>(null);
@@ -139,6 +146,8 @@ export function EmbedClient({
       ...(area ?? {}),
       types: config.pinTypes.length ? config.pinTypes : undefined,
       brandId: brandFilter(config),
+      // Layers linked to other maps stay off this one (docs/map-editor D6).
+      map: customMap?.id ?? DEFAULT_MAP,
     },
     {
       enabled: area != null,
@@ -305,6 +314,7 @@ export function EmbedClient({
       <div className="relative flex-1">
         <EmbedMap
           ref={mapRef}
+          customMap={customMap}
           pins={pins}
           initial={{
             center: { lat: config.centerLat, lng: config.centerLng },
@@ -365,7 +375,12 @@ export function EmbedClient({
               </RoundButton>
             )}
             <RoundButton
-              label={`Switch to the ${mapMode === "3d" ? "2D" : "3D"} map`}
+              label={
+                can3d
+                  ? `Switch to the ${mapMode === "3d" ? "2D" : "3D"} map`
+                  : "This map has no 3D view"
+              }
+              disabled={!can3d}
               onClick={() => setMapMode(mapMode === "3d" ? "2d" : "3d")}
             >
               <span className="font-hud text-[10px] font-bold">
@@ -698,19 +713,22 @@ function RoundButton({
   label,
   onClick,
   active,
+  disabled,
 }: {
   children: React.ReactNode;
   label: string;
   onClick: () => void;
   active?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
+      disabled={disabled}
       aria-label={label}
       title={label}
       className={cn(
-        "ar-glass flex h-9 w-9 items-center justify-center rounded-full",
+        "ar-glass flex h-9 w-9 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-40",
         active ? "text-ar-green-hot" : "text-ar-dim hover:text-ar-text",
       )}
     >

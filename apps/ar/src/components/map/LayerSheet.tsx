@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Check, Layers, MapPin } from "lucide-react";
+import { Check, Layers, Map as MapIcon, MapPin } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -11,6 +11,9 @@ import { LayerIcon } from "@wadzzo/ui/patterns/layer-icon";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
 import { BottomSheet } from "~/components/ui/BottomSheet";
+import { DEFAULT_MAP } from "@wadzzo/map-style";
+
+import { setActiveMap, useActiveMap } from "~/lib/ar/active-map";
 import { chipLabels, layersOn, useMapLayer } from "~/lib/ar/layers";
 
 const noSubscribe = () => () => undefined;
@@ -80,6 +83,7 @@ export function LayerSheet({
   onClose: () => void;
 }) {
   const view = useMapLayer((s) => s.view);
+  const active = useActiveMap();
   const { toggleRegular, toggleLayer, setAll } = useMapLayer.getState();
   const ids = layers.map((l) => l.id);
   const allOn = view.regular && ids.every((id) => view.layers.includes(id));
@@ -116,6 +120,8 @@ export function LayerSheet({
         </p>
 
         <ul className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pb-1">
+          <MapsSection heading={heading} />
+          {active.maps.length > 0 && <li className={cn(heading, "px-1 pt-3 pb-0.5")}>Drops</li>}
           <LayerRow
             on={view.regular}
             onToggle={toggleRegular}
@@ -163,6 +169,98 @@ export function LayerSheet({
         )}
       </div>
     </BottomSheet>
+  );
+}
+
+/**
+ * Which map to look at (docs/map-editor §7.2): Default (the map type from Settings) or one of the
+ * platform's or brands' published maps. Hidden when there are none.
+ */
+function MapsSection({ heading }: { heading: string }) {
+  const active = useActiveMap();
+  if (!active.maps.length) return null;
+  const pick = (id: string) => setActiveMap(id);
+  return (
+    <>
+      <li className={cn(heading, "px-1 pb-0.5")}>Maps</li>
+      <li>
+        <div
+          className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1"
+          role="radiogroup"
+          aria-label="Map"
+        >
+          <MapChoice
+            name="Default"
+            on={active.id === DEFAULT_MAP}
+            onPick={() => pick(DEFAULT_MAP)}
+          />
+          {active.maps.map((m) => (
+            <MapChoice
+              key={m.id}
+              name={m.name}
+              by={m.owner.kind === "brand" ? m.owner.name : null}
+              thumb={m.thumbnailUrl}
+              on={active.id === m.id}
+              onPick={() => pick(m.id)}
+            />
+          ))}
+        </div>
+      </li>
+    </>
+  );
+}
+
+function MapChoice({
+  name,
+  by,
+  thumb,
+  on,
+  onPick,
+}: {
+  name: string;
+  by?: string | null;
+  thumb?: string | null;
+  on: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      onClick={onPick}
+      className="w-[104px] shrink-0 snap-start text-left"
+    >
+      <span
+        className={cn(
+          "relative block aspect-[160/104] overflow-hidden rounded-[12px] border-2 bg-white/5",
+          on ? "border-ar-green-hot" : "border-transparent",
+        )}
+      >
+        {thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element -- our own S3 thumbnail
+          <img src={thumb} alt="" loading="lazy" className="size-full object-cover" />
+        ) : (
+          <span className="text-ar-faint flex size-full items-center justify-center">
+            <MapIcon size={18} />
+          </span>
+        )}
+        {on && (
+          <span className="bg-ar-green-hot absolute top-1 right-1 flex size-4 items-center justify-center rounded-full text-black">
+            <Check size={11} strokeWidth={3.5} />
+          </span>
+        )}
+      </span>
+      <span
+        className={cn(
+          "mt-1 block truncate text-[11.5px] font-semibold",
+          on ? "text-ar-green-hot" : "text-ar-dim",
+        )}
+      >
+        {name}
+      </span>
+      {by && <span className="text-ar-faint block truncate text-[10.5px]">by {by}</span>}
+    </button>
   );
 }
 

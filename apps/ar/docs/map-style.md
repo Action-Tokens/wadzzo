@@ -10,6 +10,12 @@ directions, embed, collection mini-map), the mobile app
 | Dark | Wadzzo 3D Dark | `mapbox://styles/wadzzo/cmuwbonsf00rv01sdcun4fhdu` |
 | Light | Wadzzo 3D Light | `mapbox://styles/wadzzo/cmuwc16ut00gz01sd6359b3sw` |
 
+These Studio styles are the **platform default**. Brands (and admins, for the platform) can also
+make **custom maps** in the brand portal's map editor (`docs/map-editor/README.md`). The fan map
+opens on the platform's live custom map when one is set, otherwise on these styles; the Maps
+section of the layers sheet switches between them. A custom map loads from
+`/api/maps/:id/style/:theme`, not from Studio, so changing these styles doesn't change it.
+
 ## What's in it
 
 - **Base:** Mapbox Standard — real 3D buildings, landmarks, trees, sun /

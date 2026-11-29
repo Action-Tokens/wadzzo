@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { signAndSubmitTransaction } from "@wadzzo/wallet";
 
 import { api } from "~/utils/api";
-import { inLayer, useMapLayer } from "./layers";
+import { inLayer, useMapLayer, useMapLayers } from "./layers";
 import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
 import { useSettings } from "./store";
@@ -398,13 +398,19 @@ export function useDiscoveryPinsQuery(): DiscoveryPinsResult {
 
   // Map layers (docs/layers): regular drops plus the layers the fan turned on.
   const layerView = useMapLayer((s) => s.view);
+  // The layers on the map shown (docs/map-editor D6): a custom map hides other maps' layers.
+  const { layers: mapLayers, loaded: layersLoaded } = useMapLayers();
+  const onMap = useMemo(
+    () => (layersLoaded ? new Set(mapLayers.map((l) => l.id)) : undefined),
+    [mapLayers, layersLoaded],
+  );
 
   const discovered = useMemo(() => {
-    const layered = pins.filter((p) => inLayer(p, layerView));
+    const layered = pins.filter((p) => inLayer(p, layerView, onMap));
     if (!followingOnly || brandsLoading) return layered;
     const followed = new Set(brands.filter((b) => b.followed).map((b) => b.id));
     return layered.filter((p) => followed.has(p.brandId));
-  }, [pins, layerView, followingOnly, brands, brandsLoading]);
+  }, [pins, layerView, onMap, followingOnly, brands, brandsLoading]);
 
   return { pins: discovered, isLoading, isError, refetch };
 }

@@ -4,6 +4,8 @@ import type { ArMapLayer, ArPin } from "@wadzzo/ar-core/ar/types";
 
 import { api } from "~/utils/api";
 
+import { useActiveMap } from "./active-map";
+
 /**
  * Which drops the fan map shows (docs/layers): the regular (layer-less) ones, and any brand
  * layers the fan ticked in the Layers sheet; several can be on at once. Regular drops are on
@@ -63,16 +65,26 @@ const NO_LAYERS: ArMapLayer[] = [];
  * first answer (so a picked layer isn't dropped while the row is loading).
  */
 export function useMapLayers(): { layers: ArMapLayer[]; loaded: boolean } {
-  const query = api.pins.layers.useQuery(undefined, {
-    refetchOnWindowFocus: false,
-    staleTime: 5 * 60_000,
-  });
+  // Only the layers on the map shown (docs/map-editor D6): linked to no map, or to this one.
+  const active = useActiveMap();
+  const query = api.pins.layers.useQuery(
+    { map: active.id },
+    { enabled: !active.loading, refetchOnWindowFocus: false, staleTime: 5 * 60_000 },
+  );
   return { layers: query.data ?? NO_LAYERS, loaded: query.data !== undefined };
 }
 
-/** Whether a pin shows on the map for `view`. */
-export function inLayer(pin: Pick<ArPin, "layer">, view: LayerView): boolean {
-  return pin.layer ? view.layers.includes(pin.layer.id) : view.regular;
+/**
+ * Whether a pin shows on the map for `view`. `onMap` (the layer chips for the map shown, when
+ * known) leaves out layers that belong to other custom maps even if they're still turned on.
+ */
+export function inLayer(
+  pin: Pick<ArPin, "layer">,
+  view: LayerView,
+  onMap?: ReadonlySet<string>,
+): boolean {
+  if (!pin.layer) return view.regular;
+  return view.layers.includes(pin.layer.id) && (!onMap || onMap.has(pin.layer.id));
 }
 
 /**

@@ -16,13 +16,21 @@ import {
   mapStyleFor,
   type ResolvedTheme,
   useMapBase,
+  baseSupports3d,
+  effectiveMode,
+  setShownMap3d,
   useMapMode,
   useResolvedTheme,
   useThemeRead,
 } from "~/lib/ar/theme";
 import { cn } from "@wadzzo/ui/lib/cn";
 
+import { mapStylePath, styleSupports3d } from "@wadzzo/map-style";
+import { useActiveMap } from "~/lib/ar/active-map";
+
+import { DrawNotes } from "./DrawNotes";
 import { MapViewProbe } from "./MapLayersSheet";
+import { StyleGate } from "./StyleGate";
 import { MapTerrain } from "./MapTerrain";
 import { ClusterBillboard } from "./ClusterBillboard";
 import { MuralMarker, type MapMural } from "./MuralMarker";
@@ -207,9 +215,25 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   const [view, setView] = useState<View | null>(null);
   const theme = useResolvedTheme();
   const themeRead = useThemeRead();
-  const mapMode = useMapMode();
+  const chosenMode = useMapMode();
   const mapBase = useMapBase();
+  // A custom map (docs/map-editor §7.2) replaces the map type and terrain.
+  const active = useActiveMap();
+  // What the loaded custom style says about 3D, over the template's guess (per map version).
+  const [styled3d, setStyled3d] = useState<{ key: string; has3d: boolean } | null>(null);
+  const activeKey = active.map ? `${active.map.id}@${active.map.publishedVersion}` : null;
+  const supports3d = active.map
+    ? styled3d?.key === activeKey
+      ? styled3d.has3d
+      : active.map.has3d
+    : baseSupports3d(mapBase);
+  // A map without a 3D view is always flat: 3D is locked (the choice is kept for other maps).
+  const mapMode = effectiveMode(chosenMode, supports3d);
   const is3d = mapMode === "3d";
+  useEffect(() => {
+    setShownMap3d(supports3d);
+    return () => setShownMap3d(null);
+  }, [supports3d]);
 
   // Imperative handle rather than prop-driven view state: a controlled
   // viewState re-renders every marker on every frame of a pan.
@@ -367,6 +391,11 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
 
   // Don't create the map until the real theme is known (see useThemeRead).
   if (!themeRead) return <div className="absolute inset-0" />;
+  // Nor until it's known which map to show (so Default doesn't load first).
+  if (active.loading) return <div className="absolute inset-0" />;
+  const mapStyle = active.map
+    ? window.location.origin + mapStylePath(active.map.id, theme, active.map.publishedVersion)
+    : mapStyleFor(mapMode, theme, mapBase);
 
   const mpp = metersPerPixel(fix?.lat ?? center.lat, zoom);
 
@@ -382,10 +411,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           pitch: is3d ? 48 : 0,
           bearing: is3d ? -14 : 0,
         }}
-        mapStyle={mapStyleFor(mapMode, theme, mapBase)}
+        mapStyle={mapStyle}
         attributionControl={false}
-        onLoad={() => {
+        onLoad={(e) => {
           setReady(true);
+          if (activeKey)
+            setStyled3d({ key: activeKey, has3d: styleSupports3d(e.target.getStyle()) });
           reportBounds();
         }}
         onMove={onMove}
@@ -408,9 +439,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         reuseMaps
         style={{ width: "100%", height: "100%" }}
       >
-        <MapTerrain force={terrain} />
+        {(!active.map || terrain) && <MapTerrain force={terrain} mode={mapMode} />}
         <MapViewProbe />
-        {overlay}
+        <StyleGate>
+          {overlay}
+          {active.map && <DrawNotes />}
+        </StyleGate>
 
         {muralLayer.groups.map((g) => (
           <Marker

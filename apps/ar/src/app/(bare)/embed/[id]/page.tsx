@@ -7,6 +7,7 @@ import {
   brandOrigins,
   type EmbedConfig,
 } from "@wadzzo/ar-core/embed/config";
+import { embedMap } from "@wadzzo/api/ar/routers/maps";
 import { db } from "@wadzzo/db/server";
 
 import { EmbedClient } from "./EmbedClient";
@@ -24,17 +25,22 @@ import { platformBranding } from "@wadzzo/platform/branding";
  * reliably (Safari drops the cookies), so gated drops show locked, and every
  * action hands off to the AR app in a new tab.
  */
-type Loaded = { config: EmbedConfig; previewOrigins?: string[] } | null;
+type Loaded = {
+  config: EmbedConfig;
+  previewOrigins?: string[];
+  /** The custom map to show (null = Default), resolved here from the config. */
+  customMap: { id: string; version: number; has3d: boolean } | null;
+} | null;
 
 const load = cache(async (id: string, c: string | undefined): Promise<Loaded> => {
   if (id === "preview") {
-    return {
-      config: normalizeConfig(decodePreview(c) ?? {}, "preview"),
-      previewOrigins: brandOrigins(),
-    };
+    const config = normalizeConfig(decodePreview(c) ?? {}, "preview");
+    return { config, previewOrigins: brandOrigins(), customMap: await embedMap(db, config) };
   }
   const row = id ? await db.mapEmbed.findUnique({ where: { id } }) : null;
-  return row?.enabled ? { config: normalizeConfig(row, row.id) } : null;
+  if (!row?.enabled) return null;
+  const config = normalizeConfig(row, row.id);
+  return { config, customMap: await embedMap(db, config) };
 });
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
@@ -66,5 +72,11 @@ export default async function EmbedPage({ params, searchParams }: PageProps<"/em
       </div>
     );
   }
-  return <EmbedClient initialConfig={loaded.config} previewOrigins={loaded.previewOrigins} />;
+  return (
+    <EmbedClient
+      initialConfig={loaded.config}
+      previewOrigins={loaded.previewOrigins}
+      customMap={loaded.customMap}
+    />
+  );
 }

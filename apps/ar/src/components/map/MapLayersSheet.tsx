@@ -16,6 +16,7 @@ import {
   setMapMode,
   setMapTerrain,
   useMapBase,
+  useCan3d,
   useMapMode,
   useMapTerrain,
   useResolvedTheme,
@@ -141,7 +142,9 @@ export function lastMapView(): PreviewView {
  */
 export function MapStyleOptions({ view }: { view: PreviewView }) {
   const base = useMapBase();
-  const mode = useMapMode();
+  const can3d = useCan3d();
+  const chosenMode = useMapMode();
+  const mode = can3d ? chosenMode : "2d";
   const terrain = useMapTerrain();
   const theme = useResolvedTheme();
   const label = "font-hud text-ar-faint text-[10px] font-semibold tracking-[0.2em] uppercase";
@@ -198,10 +201,7 @@ export function MapStyleOptions({ view }: { view: PreviewView }) {
         <div>
           <p className={label}>View</p>
           <p className="text-ar-dim mt-0.5 text-[11.5px]">
-            3D tilts the map
-            {base === "default" || base === "streets" || base === "satellite"
-              ? " and raises buildings"
-              : ""}
+            {can3d ? "3D tilts the map and raises buildings" : "This map type has no 3D view"}
           </p>
         </div>
         <div className="ar-bevel flex rounded-full p-0.5" role="radiogroup" aria-label="View">
@@ -211,9 +211,11 @@ export function MapStyleOptions({ view }: { view: PreviewView }) {
               type="button"
               role="radio"
               aria-checked={mode === m}
+              disabled={m === "3d" && !can3d}
+              title={m === "3d" && !can3d ? "This map type has no 3D view" : undefined}
               onClick={() => setMapMode(m)}
               className={cn(
-                "font-hud h-8 w-12 rounded-full text-[12px] font-bold",
+                "font-hud h-8 w-12 rounded-full text-[12px] font-bold disabled:cursor-not-allowed disabled:opacity-35",
                 mode === m ? "bg-ar-green-hot text-black" : "text-ar-dim",
               )}
             >

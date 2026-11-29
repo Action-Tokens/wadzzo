@@ -114,6 +114,46 @@ export function mapStyleFor(
   return (mode === "3d" ? MAPBOX_3D[base] : undefined) ?? MAPBOX_2D[base];
 }
 
+/** Whether a map type has a 3D version (Default, Streets, Satellite); the others stay flat. */
+export const baseSupports3d = (base: MapBase) => base === "default" || Boolean(MAPBOX_3D[base]);
+
+/** The mode a map is drawn in: the viewer's choice, but always 2D on a map without 3D. */
+export const effectiveMode = (mode: MapMode, supports3d: boolean): MapMode =>
+  supports3d ? mode : "2d";
+
+// Whether the main map (or an embed) on screen has a 3D view, for controls outside it (the
+// rail's 2D / 3D button, Settings). Set by the map; null when no map is shown.
+const shownListeners = new Set<() => void>();
+let shown3d: boolean | null = null;
+export function setShownMap3d(v: boolean | null) {
+  if (shown3d === v) return;
+  shown3d = v;
+  shownListeners.forEach((l) => l());
+}
+const subscribeShown = (l: () => void) => {
+  shownListeners.add(l);
+  return () => void shownListeners.delete(l);
+};
+
+/**
+ * Whether 3D can be switched on: the map on screen has a 3D view, or (with no map on screen,
+ * as in Settings) the chosen map type has one.
+ */
+export function useCan3d(): boolean {
+  const base = useMapBase();
+  const shown = useSyncExternalStore(
+    subscribeShown,
+    () => shown3d,
+    () => null,
+  );
+  return shown ?? baseSupports3d(base);
+}
+
+/** The 2D / 3D mode a map of this type is drawn in (2D for types without 3D). */
+export function useMapModeFor(base: MapBase): MapMode {
+  return effectiveMode(useMapMode(), baseSupports3d(base));
+}
+
 /** Whether that style is Mapbox Standard (it has slots: extra layers go in "bottom"). */
 export function isStandardStyle(mode: MapMode, base: MapBase): boolean {
   return mode === "3d" && (base === "default" || Boolean(MAPBOX_3D[base]));

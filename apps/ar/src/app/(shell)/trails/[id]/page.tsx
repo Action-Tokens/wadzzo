@@ -31,7 +31,7 @@ import { ArButton } from "~/components/ui/ArButton";
 import { Skeleton } from "~/components/ui/Skeleton";
 import { shareLink } from "~/lib/ar/share-link";
 import { useAuth } from "~/lib/ar/store";
-import { mapStyleFor, useMapBase, useMapMode, useResolvedTheme } from "~/lib/ar/theme";
+import { mapStyleFor, useMapBase, useMapModeFor, useResolvedTheme } from "~/lib/ar/theme";
 import {
   distanceLabel,
   MODE_VERB,
@@ -87,8 +87,10 @@ export default function TrailScreen() {
 function TrailView({ trail: t }: { trail: FanTrail }) {
   const router = useRouter();
   const theme = useResolvedTheme();
-  const mapMode = useMapMode();
-  const styleUrl = mapStyleFor(mapMode, theme, useMapBase());
+  const mapBase = useMapBase();
+  // Map types without a 3D view stay flat.
+  const mapMode = useMapModeFor(mapBase);
+  const styleUrl = mapStyleFor(mapMode, theme, mapBase);
   const requireAuth = useAuth((s) => s.requireAuth);
   const follow = useFollowTrail((s) => s.follow);
   const followingId = useFollowTrail((s) => s.trailId);

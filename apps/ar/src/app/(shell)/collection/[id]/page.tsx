@@ -40,7 +40,7 @@ import { pinStatus, RARITY_META, timeRemaining } from "@wadzzo/ar-core/ar/rarity
 import {
   mapStyleFor,
   useMapBase,
-  useMapMode,
+  useMapModeFor,
   useResolvedTheme,
   useThemeRead,
 } from "~/lib/ar/theme";
@@ -83,8 +83,9 @@ export default function CollectionDetail() {
   const { query: urlQuery, ready: urlReady } = useQueryParams();
   const theme = useResolvedTheme();
   const themeRead = useThemeRead();
-  const mapMode = useMapMode();
   const mapBase = useMapBase();
+  // Map types without a 3D view stay flat.
+  const mapMode = useMapModeFor(mapBase);
   const id = typeof urlQuery.id === "string" ? urlQuery.id : null;
 
   const { pins, isLoading: pinsLoading } = usePinsQuery();

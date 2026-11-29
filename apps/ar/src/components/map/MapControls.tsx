@@ -4,7 +4,7 @@ import { Compass, Crosshair } from "lucide-react";
 
 import { cn } from "@wadzzo/ui/lib/cn";
 
-import { setMapMode, useMapMode } from "~/lib/ar/theme";
+import { setMapMode, useCan3d, useMapMode as useMapModeValue } from "~/lib/ar/theme";
 
 /**
  * ── MapControls ────────────────────────────────────────────────────────────
@@ -39,7 +39,9 @@ export function MapControls({
   const key = "relative flex h-11 w-11 items-center justify-center transition-colors";
   const lit = "text-ar-green-hot drop-shadow-[0_0_8px_hsl(var(--ar-green)/0.9)]";
   const idle = "text-ar-dim hover:text-ar-text";
-  const mode = useMapMode();
+  const can3d = useCan3d();
+  const chosenMode = useMapModeValue();
+  const mode = can3d ? chosenMode : "2d";
   const next = mode === "3d" ? "2D" : "3D";
   return (
     <div className="pointer-events-none absolute top-1/2 right-3.5 z-30 -translate-y-1/2">
@@ -97,9 +99,14 @@ export function MapControls({
         <motion.button
           whileTap={{ scale: 0.9 }}
           onClick={() => setMapMode(mode === "3d" ? "2d" : "3d")}
-          aria-label={`Switch to the ${next} map`}
-          title={`${next} map`}
-          className={cn(key, idle, "font-hud text-[12px] font-bold tracking-wide")}
+          disabled={!can3d}
+          aria-label={can3d ? `Switch to the ${next} map` : "3D isn't available on this map"}
+          title={can3d ? `${next} map` : "This map has no 3D view"}
+          className={cn(
+            key,
+            idle,
+            "font-hud text-[12px] font-bold tracking-wide disabled:cursor-not-allowed disabled:opacity-35",
+          )}
         >
           {next}
         </motion.button>

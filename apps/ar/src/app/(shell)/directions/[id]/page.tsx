@@ -58,7 +58,7 @@ import { formatDuration, formatNavDistance } from "~/lib/ar/navigation";
 import { RARITY_META } from "@wadzzo/ar-core/ar/rarity";
 import { MapLayersButton, MapViewProbe } from "~/components/map/MapLayersSheet";
 import { MapTerrain } from "~/components/map/MapTerrain";
-import { mapStyleFor, useMapBase, useMapMode, useResolvedTheme } from "~/lib/ar/theme";
+import { mapStyleFor, useMapBase, useMapModeFor, useResolvedTheme } from "~/lib/ar/theme";
 import type { TravelMode } from "@wadzzo/ar-core/ar/types";
 import {
   firstText,
@@ -179,13 +179,15 @@ export default function DirectionsScreen() {
   const router = useRouter();
   const { query: urlQuery, ready: urlReady } = useQueryParams();
   const theme = useResolvedTheme();
-  const mapMode = useMapMode();
+  const mapBase = useMapBase();
+  // Map types without a 3D view stay flat.
+  const mapMode = useMapModeFor(mapBase);
   const is3d = mapMode === "3d";
   // Our style imports Mapbox Standard; the root style says "loaded" before that import is,
   // and adding a layer then throws "Style is not done loading" (mapbox validates the whole
   // style, imports included). So the route layers mount only once `style.load` has fired
   // for the current style URL.
-  const styleUrl = mapStyleFor(mapMode, theme, useMapBase());
+  const styleUrl = mapStyleFor(mapMode, theme, mapBase);
   const styleUrlRef = useRef(styleUrl);
   styleUrlRef.current = styleUrl;
   const [loadedStyle, setLoadedStyle] = useState<string | null>(null);
