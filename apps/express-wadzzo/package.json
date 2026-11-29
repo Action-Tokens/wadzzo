@@ -24,6 +24,7 @@
     "@wadzzo/errors": "workspace:*",
     "@wadzzo/geo": "workspace:*",
     "@wadzzo/jobs": "workspace:*",
+    "@wadzzo/map-style": "workspace:*",
     "@wadzzo/schemas": "workspace:*",
     "@wadzzo/storage": "workspace:*",
     "dotenv": "catalog:",

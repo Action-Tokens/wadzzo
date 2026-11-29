@@ -44,6 +44,7 @@
     "@wadzzo/db": "workspace:*",
     "@wadzzo/errors": "workspace:*",
     "@wadzzo/geo": "workspace:*",
+    "@wadzzo/map-style": "workspace:*",
     "@wadzzo/platform": "workspace:*",
     "@wadzzo/stellar": "workspace:*",
     "@wadzzo/storage": "workspace:*",

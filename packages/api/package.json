@@ -28,6 +28,7 @@
     "@wadzzo/errors": "workspace:*",
     "@wadzzo/geo": "workspace:*",
     "@wadzzo/jobs": "workspace:*",
+    "@wadzzo/map-style": "workspace:*",
     "@wadzzo/platform": "workspace:*",
     "@wadzzo/schemas": "workspace:*",
     "@wadzzo/stellar": "workspace:*",
