@@ -1,3 +1,4 @@
+import { DEFAULT_MAP } from "@wadzzo/map-style";
 import type { Db, Prisma } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import type { PinLayerRef } from "@wadzzo/schemas/layer";
@@ -51,6 +52,25 @@ export function layerFilterWhere(layer: string | undefined): Prisma.LocationGrou
     .filter(Boolean)
     .slice(0, 50);
   return ids.length ? { layerId: { in: ids } } : { layerId: null };
+}
+
+/**
+ * Which drops show on a map (docs/map-editor D6, §6.2): regular ones always; a layer's only when
+ * the layer is linked to no map, or to this one. "default" (no custom map) shows unlinked layers
+ * only. `undefined` (older app builds that don't send a map) filters nothing, as before.
+ *
+ * Works for any model with `layerId` + `layer` (pins' location groups, hotspots, trails).
+ */
+export function layerMapWhere(map: string | undefined) {
+  if (map === undefined) return {};
+  const unlinked = { layer: { maps: { none: {} } } };
+  return {
+    OR: [
+      { layerId: null },
+      unlinked,
+      ...(map === DEFAULT_MAP ? [] : [{ layer: { maps: { some: { mapId: map } } } }]),
+    ],
+  };
 }
 
 /** A fan-map chip: one brand's layer, with its brand's name and how many live drops it has. */

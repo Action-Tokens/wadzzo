@@ -69,6 +69,7 @@ describe("poll", () => {
     const steps = [{ id: "s1", label: "Searching", status: "done" }];
     expect(await poll("SUCCEEDED", { result: { messageId: "m1" }, steps, progress: 100 })).toEqual({
       jobId: "job-1",
+      type: "agent_run",
       creatorId: "BRAND_A",
       status: "completed",
       result: { messageId: "m1" },

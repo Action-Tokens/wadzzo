@@ -192,6 +192,8 @@ export const ROUTES: Route[] = [
         lng: num(query.lng),
         radiusKm: num(query.radiusKm),
         layer: query.layer ? query.layer : undefined,
+        // `?map=<id>|default` (docs/map-editor §6.2); without it, no map filtering.
+        map: query.map ? query.map : undefined,
       }),
   },
   // The map's layer chips: layers with live pins (in the circle, when given).
@@ -204,6 +206,7 @@ export const ROUTES: Route[] = [
         lat: num(query.lat),
         lng: num(query.lng),
         radiusKm: num(query.radiusKm),
+        map: query.map ? query.map : undefined,
       }),
   },
   // Before /pins/:id — both are two segments and the first match wins.
@@ -258,6 +261,7 @@ export const ROUTES: Route[] = [
         lng: num(query.lng),
         radiusKm: num(query.radiusKm),
         brandId: query.brandId || undefined,
+        map: query.map || undefined,
       }),
   },
   // Before /trails/:id — both are two segments and the first match wins.

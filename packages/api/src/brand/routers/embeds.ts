@@ -32,6 +32,8 @@ export function normalizeDomain(input: string): string | null {
 }
 
 export const EmbedInput = z.object({
+  /** A custom map (docs/map-editor §7.3); null = the brand's live map. Checked by `checkEmbedMap`. */
+  mapId: z.string().min(1).max(64).nullable().default(null),
   name: z.string().trim().min(1, "Name the embed").max(80),
   enabled: z.boolean().default(true),
   centerLat: z.number().min(-85).max(85),
@@ -86,6 +88,27 @@ async function own(db: Db, creatorId: string, id: string) {
   const row = await db.mapEmbed.findFirst({ where: { id, creatorId } });
   if (!row) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Embed not found" });
   return row;
+}
+
+/** An embed can show the brand's own published maps and its platform's (docs/map-editor §7.3). */
+async function checkEmbedMap(db: Db, creatorId: string, mapId: string | null) {
+  if (!mapId) return;
+  const [map, brand] = await Promise.all([
+    db.customMap.findUnique({
+      where: { id: mapId },
+      select: { creatorId: true, platformId: true, publishedBy: true },
+    }),
+    db.creator.findUnique({ where: { id: creatorId }, select: { platformId: true } }),
+  ]);
+  const ok =
+    map &&
+    map.publishedBy !== null &&
+    map.platformId === brand?.platformId &&
+    (map.creatorId === creatorId || map.creatorId === null);
+  if (!ok)
+    throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+      message: "Pick one of your published maps or a platform map.",
+    });
 }
 
 const utcDay = (daysAgo: number) => {
@@ -179,6 +202,7 @@ export const embedsRouter = createTRPCRouter({
 
   create: creatorProcedure.input(EmbedInput).mutation(async ({ ctx, input }) => {
     const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
+    await checkEmbedMap(ctx.db, creatorId, input.mapId);
     return ctx.db.mapEmbed.create({
       data: { ...input, creatorId, platformId: ctx.platform.id },
       select: { id: true },
@@ -190,6 +214,7 @@ export const embedsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
       await own(ctx.db, creatorId, input.id);
+      await checkEmbedMap(ctx.db, creatorId, input.data.mapId);
       return ctx.db.mapEmbed.update({
         where: { id: input.id },
         data: input.data,

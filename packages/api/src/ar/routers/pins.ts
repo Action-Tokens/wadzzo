@@ -13,7 +13,12 @@ import { notifyBrand } from "@wadzzo/platform/server";
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
 import { platformBranding } from "@wadzzo/platform/branding";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
-import { LAYER_REF_SELECT, layerFilterWhere, mapLayerChips } from "../../shared/layers";
+import {
+  LAYER_REF_SELECT,
+  layerFilterWhere,
+  layerMapWhere,
+  mapLayerChips,
+} from "../../shared/layers";
 
 import {
   assertTrailOrder,
@@ -195,6 +200,11 @@ const areaInput = z.object({
    * getting layer pins (its contract doesn't change).
    */
   layer: z.string().min(1).max(1000).optional(),
+  /**
+   * The map shown (docs/map-editor §6.2): a custom map's id or "default". Layers linked to other
+   * maps are left out. Left out = no map filtering (older app builds), as before.
+   */
+  map: z.string().min(1).max(64).optional(),
 });
 
 /**
@@ -611,6 +621,7 @@ export const pinsRouter = createTRPCRouter({
           ...(input?.types?.length ? { type: { in: input.types } } : {}),
           ...(input?.brandId ? { creatorId: input.brandId } : {}),
           ...layerFilterWhere(input?.layer),
+          ...layerMapWhere(input?.map),
           locations: { some: locationWhere },
         },
         include: box
@@ -640,7 +651,7 @@ export const pinsRouter = createTRPCRouter({
    * chip's `id` back to `list` as `layer`. Empty when no layer is in use.
    */
   layers: publicProcedure
-    .input(areaInput.pick({ lat: true, lng: true, radiusKm: true }).optional())
+    .input(areaInput.pick({ lat: true, lng: true, radiusKm: true, map: true }).optional())
     .query(async ({ ctx, input }): Promise<ArMapLayer[]> => {
       const area =
         input?.lat != null && input.lng != null && input.radiusKm != null
@@ -649,6 +660,7 @@ export const pinsRouter = createTRPCRouter({
       const box = area ? boundingBox(area) : null;
       return mapLayerChips(ctx.db, {
         ...liveGroupWhere(ctx),
+        ...layerMapWhere(input?.map),
         locations: { some: { hidden: false, ...(box ?? {}) } },
       });
     }),

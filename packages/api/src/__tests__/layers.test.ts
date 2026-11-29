@@ -4,7 +4,7 @@ vi.mock("@wadzzo/auth", () => ({ getServerAuthSession: vi.fn() }));
 vi.mock("@wadzzo/db/server", () => ({ db: {} }));
 vi.mock("../env", () => ({ env: { PLATFORM_SLUG: "wadzzo" } }));
 
-import { checkLayer, layerFilterWhere, mapLayerChips } from "../shared/layers";
+import { checkLayer, layerFilterWhere, layerMapWhere, mapLayerChips } from "../shared/layers";
 import { matchRoute } from "../ar/mobile/routes";
 
 describe("layerFilterWhere", () => {
@@ -22,6 +22,28 @@ describe("layerFilterWhere", () => {
   });
 });
 
+describe("layerMapWhere", () => {
+  it("filters nothing when no map is sent (older app builds)", () => {
+    expect(layerMapWhere(undefined)).toEqual({});
+  });
+
+  it("on Default: regular drops and layers linked to no map", () => {
+    expect(layerMapWhere("default")).toEqual({
+      OR: [{ layerId: null }, { layer: { maps: { none: {} } } }],
+    });
+  });
+
+  it("on a custom map: also layers linked to that map", () => {
+    expect(layerMapWhere("M1")).toEqual({
+      OR: [
+        { layerId: null },
+        { layer: { maps: { none: {} } } },
+        { layer: { maps: { some: { mapId: "M1" } } } },
+      ],
+    });
+  });
+});
+
 describe("mapLayerChips", () => {
   it("gives each brand's layer its own chip, by name then brand", async () => {
     const db = {
@@ -34,7 +56,13 @@ describe("mapLayerChips", () => {
       },
       pinLayer: {
         findMany: vi.fn(async () => [
-          { id: "s1", name: "School", icon: "School", color: "#0090FF", creator: { name: "Acme", profileUrl: "acme.png" } },
+          {
+            id: "s1",
+            name: "School",
+            icon: "School",
+            color: "#0090FF",
+            creator: { name: "Acme", profileUrl: "acme.png" },
+          },
           {
             id: "h2",
             name: "Hospital",
@@ -62,8 +90,24 @@ describe("mapLayerChips", () => {
         brandImage: "acme.png",
         pinCount: 2,
       },
-      { id: "h2", name: "Hospital", icon: "Hospital", color: "#E5484D", brand: "Zed", brandImage: null, pinCount: 3 },
-      { id: "s1", name: "School", icon: "School", color: "#0090FF", brand: "Acme", brandImage: "acme.png", pinCount: 1 },
+      {
+        id: "h2",
+        name: "Hospital",
+        icon: "Hospital",
+        color: "#E5484D",
+        brand: "Zed",
+        brandImage: null,
+        pinCount: 3,
+      },
+      {
+        id: "s1",
+        name: "School",
+        icon: "School",
+        color: "#0090FF",
+        brand: "Acme",
+        brandImage: "acme.png",
+        pinCount: 1,
+      },
     ]);
   });
 
@@ -111,8 +155,19 @@ describe("maps.layer router", () => {
   const BRAND = "GBRAND";
   const WADZZO = { id: "wadzzo", name: "Wadzzo", isRoot: true };
 
+  /** The links a nested `maps: { create }` would make. */
+  const linked = (data: Record<string, unknown>) =>
+    ((data.maps as { create?: { mapId: string }[] } | undefined)?.create ?? []).map((m) => ({
+      mapId: m.mapId,
+    }));
+
   /** A brand's session with a stand-in database. */
-  function ctxFor(opts: { layerOwner?: string } = {}) {
+  function ctxFor(
+    opts: {
+      layerOwner?: string;
+      maps?: { id: string; platformId: string; creatorId: string | null }[];
+    } = {},
+  ) {
     const db = {
       creator: {
         findUnique: vi.fn(async () => ({
@@ -130,6 +185,7 @@ describe("maps.layer router", () => {
             name: "Hospitals",
             icon: "Hospital",
             color: "#E5484D",
+            maps: [],
             _count: { locationGroups: 3, hotspots: 1, trails: 2 },
           },
         ]),
@@ -141,14 +197,21 @@ describe("maps.layer router", () => {
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
           id: "L-new",
           ...data,
+          maps: linked(data),
         })),
         update: vi.fn(
           async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => ({
             id: where.id,
             ...data,
+            maps: linked(data),
           }),
         ),
         delete: vi.fn(),
+      },
+      customMap: {
+        findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          (opts.maps ?? []).filter((m) => where.id.in.includes(m.id)),
+        ),
       },
     };
     return { ctx: { session: { user: { id: BRAND } }, platform: WADZZO, db }, db };
@@ -173,7 +236,7 @@ describe("maps.layer router", () => {
   it("lists the brand's layers with what's in each", async () => {
     const { ctx, db } = ctxFor();
     await expect(caller(ctx).list()).resolves.toEqual([
-      { id: "L1", ...fields, pins: 3, hotspots: 1, trails: 2 },
+      { id: "L1", ...fields, mapIds: [], pins: 3, hotspots: 1, trails: 2 },
     ]);
     expect(db.pinLayer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { creatorId: BRAND } }),
@@ -220,6 +283,55 @@ describe("maps.layer router", () => {
     expect(db.pinLayer.delete).not.toHaveBeenCalled();
   });
 
+  describe("show on maps (docs/map-editor D6, P2)", () => {
+    const maps = [
+      { id: "M-own", platformId: "wadzzo", creatorId: BRAND },
+      { id: "M-platform", platformId: "wadzzo", creatorId: null },
+      { id: "M-other", platformId: "wadzzo", creatorId: "GOTHER" },
+      { id: "M-elsewhere", platformId: "other", creatorId: null },
+    ];
+
+    it("links a new layer to the brand's own and the platform's maps", async () => {
+      const { ctx, db } = ctxFor({ maps });
+      await expect(
+        caller(ctx).create({ ...fields, mapIds: ["M-own", "M-platform"] }),
+      ).resolves.toMatchObject({
+        mapIds: ["M-own", "M-platform"],
+      });
+      expect(db.pinLayer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            maps: { create: [{ mapId: "M-own" }, { mapId: "M-platform" }] },
+          }) as unknown,
+        }),
+      );
+    });
+
+    it("refuses another brand's map or another platform's", async () => {
+      const { ctx, db } = ctxFor({ maps });
+      await expect(caller(ctx).create({ ...fields, mapIds: ["M-other"] })).rejects.toThrow(
+        /own maps/,
+      );
+      await expect(
+        caller(ctx).update({ ...fields, id: "L1", mapIds: ["M-elsewhere"] }),
+      ).rejects.toThrow(/own maps/);
+      expect(db.pinLayer.create).not.toHaveBeenCalled();
+      expect(db.pinLayer.update).not.toHaveBeenCalled();
+    });
+
+    it("replaces the links on update; [] = all maps; left out = unchanged", async () => {
+      const { ctx, db } = ctxFor({ maps });
+      await caller(ctx).update({ ...fields, id: "L1", mapIds: [] });
+      expect(db.pinLayer.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { ...fields, maps: { deleteMany: {}, create: [] } } }),
+      );
+      await caller(ctx).update({ ...fields, id: "L1" });
+      expect(db.pinLayer.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: fields }),
+      );
+    });
+  });
+
   it("deletes the brand's own layer", async () => {
     const { ctx, db } = ctxFor();
     await expect(caller(ctx).delete({ id: "L1" })).resolves.toEqual({ id: "L1" });
@@ -252,6 +364,16 @@ describe("mobile /pins contract", () => {
   it("passes ?layer= through for newer app builds", async () => {
     expect((await call({ layer: "none" })).layer).toBe("none");
     expect((await call({ layer: "h1,h2" })).layer).toBe("h1,h2");
+  });
+
+  it("without ?map= sends no map, so nothing is filtered by map (older app builds)", async () => {
+    const input = await call({ lat: "41.8", lng: "-90.2", radiusKm: "50" });
+    expect(input.map).toBeUndefined();
+  });
+
+  it("passes ?map= through (docs/map-editor §6.2)", async () => {
+    expect((await call({ map: "default" })).map).toBe("default");
+    expect((await call({ map: "M1" })).map).toBe("M1");
   });
 
   it("has a /layers route", () => {

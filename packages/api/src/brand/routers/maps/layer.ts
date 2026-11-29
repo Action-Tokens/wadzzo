@@ -6,6 +6,7 @@ import { assertInPlatformScope } from "@wadzzo/platform/server";
 import { createLayerSchema, MAX_LAYERS_PER_BRAND, updateLayerSchema } from "@wadzzo/schemas/layer";
 
 import { assertOwnerOrAdmin, resolveActingBrand } from "../../access";
+import { checkLayerMaps } from "../../lib/custom-map-access";
 import { createTRPCRouter, protectedProcedure } from "../../trpc";
 
 /**
@@ -32,8 +33,23 @@ const LAYER_SELECT = {
   name: true,
   icon: true,
   color: true,
+  maps: { select: { mapId: true } },
   _count: { select: { locationGroups: true, hotspots: true, trails: true } },
 } as const;
+
+const OUT_SELECT = {
+  id: true,
+  name: true,
+  icon: true,
+  color: true,
+  maps: { select: { mapId: true } },
+} as const;
+
+const present = <T extends { maps: { mapId: string }[] }>({ maps, ...l }: T) => ({
+  ...l,
+  /** Custom maps it shows on; empty = all maps. */
+  mapIds: maps.map((m) => m.mapId),
+});
 
 export const layerRouter = createTRPCRouter({
   /** The brand's layers, by name, with how many pins, hotspots and trails are in each. */
@@ -47,7 +63,7 @@ export const layerRouter = createTRPCRouter({
         select: LAYER_SELECT,
       });
       return layers.map(({ _count, ...l }) => ({
-        ...l,
+        ...present(l),
         pins: _count.locationGroups,
         hotspots: _count.hotspots,
         trails: _count.trails,
@@ -62,20 +78,37 @@ export const layerRouter = createTRPCRouter({
       throw new AppError(ErrorCodes.VALIDATION_FAILED, {
         message: `A brand can have ${MAX_LAYERS_PER_BRAND} layers. Delete one first.`,
       });
-    return ctx.db.pinLayer.create({
-      data: { name: input.name, icon: input.icon, color: input.color, creatorId, platformId },
-      select: { id: true, name: true, icon: true, color: true },
+    const mapIds = await checkLayerMaps(ctx.db, { creatorId, platformId }, input.mapIds ?? []);
+    const layer = await ctx.db.pinLayer.create({
+      data: {
+        name: input.name,
+        icon: input.icon,
+        color: input.color,
+        creatorId,
+        platformId,
+        ...(mapIds.length ? { maps: { create: mapIds.map((mapId) => ({ mapId })) } } : {}),
+      },
+      select: OUT_SELECT,
     });
+    return present(layer);
   }),
 
   /** Renames a layer or changes its icon or colour. */
   update: protectedProcedure.input(updateLayerSchema).mutation(async ({ ctx, input }) => {
     const layer = await ownedLayer(ctx, input.id);
-    return ctx.db.pinLayer.update({
+    const mapIds = input.mapIds && (await checkLayerMaps(ctx.db, layer, input.mapIds));
+    const updated = await ctx.db.pinLayer.update({
       where: { id: layer.id },
-      data: { name: input.name, icon: input.icon, color: input.color },
-      select: { id: true, name: true, icon: true, color: true },
+      data: {
+        name: input.name,
+        icon: input.icon,
+        color: input.color,
+        // Replace the links (an empty list = all maps again).
+        ...(mapIds ? { maps: { deleteMany: {}, create: mapIds.map((mapId) => ({ mapId })) } } : {}),
+      },
+      select: OUT_SELECT,
     });
+    return present(updated);
   }),
 
   /** Deletes a layer: its pins, hotspots and trails become regular ones again. */

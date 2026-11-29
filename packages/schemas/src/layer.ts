@@ -80,11 +80,21 @@ export const layerFieldsSchema = z.object({
 });
 export type LayerFields = z.infer<typeof layerFieldsSchema>;
 
+/**
+ * The custom maps a layer shows on (docs/map-editor D6): empty = all maps. Left out on an update
+ * = no change.
+ */
+export const layerMapIds = z.array(z.string().min(1).max(64)).max(50).optional();
+
 /** A new layer: an admin working on a brand's map passes the brand; brands leave it out. */
 export const createLayerSchema = layerFieldsSchema.extend({
   creatorId: z.string().min(1).optional(),
+  mapIds: layerMapIds,
 });
-export const updateLayerSchema = layerFieldsSchema.extend({ id: z.string().min(1) });
+export const updateLayerSchema = layerFieldsSchema.extend({
+  id: z.string().min(1),
+  mapIds: layerMapIds,
+});
 
 /**
  * The layer a new or edited pin, hotspot or trail goes in: an id, or null for "No layer" (a

@@ -32,6 +32,8 @@ export interface EmbedDraft {
   bountiesLabel: string;
   bountiesUrl: string | null;
   allowedDomains: string[];
+  /** A custom map to show (docs/map-editor §7.3); null = the brand's live map. */
+  mapId: string | null;
 }
 
 export const DEFAULT_DRAFT: EmbedDraft = {
@@ -55,6 +57,7 @@ export const DEFAULT_DRAFT: EmbedDraft = {
   bountiesLabel: "View Bounties",
   bountiesUrl: `${WADZZO_AR_URL}/bounty`,
   allowedDomains: [],
+  mapId: null,
 };
 
 /**

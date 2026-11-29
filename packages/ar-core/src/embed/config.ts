@@ -34,6 +34,11 @@ export interface EmbedConfig {
   eventsUrl: string | null;
   bountiesLabel: string;
   bountiesUrl: string | null;
+  /**
+   * The custom map the brand picked (docs/map-editor §7.3); null = the brand's live map (or its
+   * platform's, or Default). Resolved on the server: a URL can't point an embed at another map.
+   */
+  mapId: string | null;
 }
 
 export const PIN_TYPE_LABEL: Record<ArPinType, string> = {
@@ -96,6 +101,7 @@ export function normalizeConfig(raw: Record<string, unknown>, id: string): Embed
     eventsUrl: httpUrl(raw.eventsUrl),
     bountiesLabel: text(raw.bountiesLabel, "View Bounties"),
     bountiesUrl: httpUrl(raw.bountiesUrl),
+    mapId: typeof raw.mapId === "string" && raw.mapId ? raw.mapId.slice(0, 64) : null,
   };
 }
 

@@ -11,6 +11,7 @@ export type JobStatus = "pending" | "processing" | "completed" | "failed" | "can
 
 export interface PollResult {
   jobId: string;
+  type: string;
   /** The brand the job runs for — check the caller may see it before returning anything. */
   creatorId: string;
   status: JobStatus;
@@ -48,6 +49,7 @@ export function jobQueue(db: SqlDb) {
         throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Job not found" });
       return {
         jobId: job.id,
+        type: job.type,
         creatorId: job.creatorId,
         status: STATUS[job.status],
         result: job.result ?? undefined,

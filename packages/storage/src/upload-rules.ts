@@ -78,6 +78,8 @@ export const CREATOR_FILE_TYPES: readonly string[] = [
   "text/tab-separated-values",
   "application/pdf",
   "application/vnd.oasis.opendocument.spreadsheet",
+  // map data (the map editor's GeoJSON sources)
+  "application/geo+json",
 ];
 
 /** A profile picture or cover image. */

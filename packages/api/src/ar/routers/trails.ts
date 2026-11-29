@@ -8,6 +8,7 @@ import { orderLockReason, trailProgress } from "@wadzzo/schemas/trail";
 
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
 import { fanVisible, readPath } from "../../brand/server/trails";
+import { layerMapWhere } from "../../shared/layers";
 import { progressStops, recordTrailCollect } from "../server/trails";
 import { writeClaimRow, WADZZO_ICON } from "./pins";
 
@@ -182,6 +183,8 @@ export const trailsRouter = createTRPCRouter({
           // Up to half the world round (20 000 km): every trail, nearest first.
           radiusKm: z.number().positive().max(20_000).default(50),
           brandId: z.string().optional(),
+          /** The map shown (docs/map-editor §6.2); left out = no map filtering. */
+          map: z.string().min(1).max(64).optional(),
         })
         .optional(),
     )
@@ -197,6 +200,7 @@ export const trailsRouter = createTRPCRouter({
           ...fanVisible(),
           ...platformScope(ctx),
           ...(input?.brandId ? { creatorId: input.brandId } : {}),
+          ...layerMapWhere(input?.map),
           ...(at
             ? {
                 minLat: { lte: at.lat + dLat },
@@ -238,6 +242,8 @@ export const trailsRouter = createTRPCRouter({
         south: z.number().min(-90).max(90),
         east: z.number().min(-180).max(180),
         west: z.number().min(-180).max(180),
+        /** The map shown (docs/map-editor §6.2); left out = no map filtering. */
+        map: z.string().min(1).max(64).optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -245,6 +251,7 @@ export const trailsRouter = createTRPCRouter({
         where: {
           ...fanVisible(),
           ...platformScope(ctx),
+          ...layerMapWhere(input.map),
           minLat: { lte: input.north },
           maxLat: { gte: input.south },
           ...(input.west <= input.east
