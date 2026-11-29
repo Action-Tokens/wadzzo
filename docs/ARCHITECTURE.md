@@ -57,6 +57,10 @@ Known gap: Albedo login signs a token the _client_ chooses, so a captured signat
 
 Every deliberate failure is an `AppError` with a code from `@wadzzo/errors` (`ErrorCodes.WALLET_SIGNING_REJECTED`, `STELLAR_TRUSTLINE_MISSING`, ...). Each code fixes its HTTP status, tRPC code and a safe default message. The tRPC base procedure converts `AppError` to the matching `TRPCError` and adds `data.appCode` to the response, so clients can branch on a stable string. The mobile API keeps its wire contract (`{ error: { code, message } }` with tRPC code names); server-side failures there stay generic.
 
+## Custom maps
+
+`packages/map-style` holds everything about a brand's own map styles: the saved document (`MapDoc`: a Mapbox style per theme plus drawings), `buildStyle` (what viewers load), checks (`validateStyle`, `sanitizeDoc`: only Mapbox and our S3 bucket may be loaded), templates, data sources and the AI edit format. It has no React and no server code, so the brand editor, the API and the worker all use it. The editor is `apps/brand/src/features/map-editor` (lazy-loaded on `/pins/editor/[id]`); the API is `maps.custom` plus the public style endpoint `packages/api/src/ar/rest/map-style.ts` (ETag + 304). Ask AI runs as a `map_style` job in the worker (`apps/express-wadzzo/src/map-style`). The full plan and progress are in [map-editor/README.md](map-editor/README.md).
+
 ## White-label
 
 See [PLATFORMS.md](PLATFORMS.md). `PLATFORM_SLUG` selects branding, theme and assets at build time and the `Platform` row at run time; rows are scoped by `@wadzzo/platform/scope`.

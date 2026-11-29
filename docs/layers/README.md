@@ -29,6 +29,10 @@ A map layer groups a brand's drops by kind (Hospitals, Schools, Sports…) so fa
 - **Edit forms keep a "Map layer" field** (shown once the brand has a layer), to move something to another layer: edit pin, edit hotspot, and the trail builder's Details tab for a saved trail. A hotspot's drop has no field; it follows its hotspot.
 - The Pins list shows each pin's layer.
 
+## Show on maps (custom maps)
+
+Brands can design their own maps in the map editor (`docs/map-editor/README.md`). A layer's dialog has **Show on maps**: **All maps** (the default: the layer shows on every map, as before) or **Some maps**, which picks custom maps. A layer linked to maps shows only while one of them is the active map (and the layer is switched on). Regular pins show on every map. The link is `PinLayerMap`; the brand map's queries filter with `layerMapWhere`, and the fan web passes the active map as `map` to `pins.list` / `pins.layers` (left out, nothing changes).
+
 ## Data
 
 | Model | Field | Notes |
