@@ -210,9 +210,7 @@ export async function appVersionInfo(input: {
   const platform = asPlatform(input.platform);
   const { store, beta } = await releasesFor(platform);
   const version = parseVersion(input.version);
-  const installed: Installed | null = version
-    ? { version, build: parseBuild(input.build) }
-    : null;
+  const installed: Installed | null = version ? { version, build: parseBuild(input.build) } : null;
   const picked = installed
     ? pickRelease(installed, store, beta)
     : store

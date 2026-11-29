@@ -122,12 +122,7 @@ export async function executeAction(
       return { message: `Updated hotspot “${action.hotspot.title}”.` };
     }
     case "create_hotspot":
-      return createHotspot(
-        db,
-        brand,
-        { ...action.hotspot, ...(edits.draft as object) },
-        layerId,
-      );
+      return createHotspot(db, brand, { ...action.hotspot, ...(edits.draft as object) }, layerId);
     case "create_event":
       return createEvent(db, brand, {
         ...action.event,

@@ -286,10 +286,7 @@ function Profile({ data }: { data: Overview }) {
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="mt-8">
-        <TabsList
-          variant="line"
-          className="h-auto w-full flex-wrap justify-start"
-        >
+        <TabsList variant="line" className="h-auto w-full flex-wrap justify-start">
           {visible.map((t) => (
             // Nine tabs: the smaller line-tab size keeps them on one row on a desktop; narrower, they wrap.
             <TabsTrigger

@@ -42,15 +42,18 @@ export const appReleasesRouter = createTRPCRouter({
   }),
 
   /** Removes a release; the one before it (if any) counts again. */
-  remove: superAdminProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
-    const gone = await ctx.db.appRelease.delete({ where: { id: input.id } }).catch(() => null);
-    if (!gone) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Release not found" });
-    await logAudit(ctx, {
-      action: "app_release.remove",
-      entityType: "AppRelease",
-      entityId: input.id,
-      meta: { platform: gone.platform, channel: gone.channel, version: gone.version },
-    });
-    return { ok: true };
-  }),
+  remove: superAdminProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const gone = await ctx.db.appRelease.delete({ where: { id: input.id } }).catch(() => null);
+      if (!gone)
+        throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Release not found" });
+      await logAudit(ctx, {
+        action: "app_release.remove",
+        entityType: "AppRelease",
+        entityId: input.id,
+        meta: { platform: gone.platform, channel: gone.channel, version: gone.version },
+      });
+      return { ok: true };
+    }),
 });
