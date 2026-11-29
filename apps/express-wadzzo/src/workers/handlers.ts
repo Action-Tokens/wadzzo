@@ -8,6 +8,7 @@ import { dropDueHotspots } from "../lib/hotspot-drop";
 import type { Job } from "../types/index";
 import { runAgentJob } from "./agent-worker";
 import { failPinJob, runCreatePinsJob } from "./create-pins-worker";
+import { runMapStyleJob } from "../map-style/run";
 
 /** The agent and the pin maker only ever work for one brand; a job without one is a mistake. */
 function forBrand(job: QueueJob): Job {
@@ -19,6 +20,9 @@ function forBrand(job: QueueJob): Job {
 export const handlers: Handlers = {
   // The map agent answering one message (steps are written to the job as it works).
   agent_run: async (job) => runAgentJob(forBrand(job)),
+  // The map editor's "Ask AI": proposed style edits for the person to review (saves nothing).
+  // creatorId is the person who asked (platform maps have no brand).
+  map_style: async (job) => runMapStyleJob(forBrand(job)),
   // A bulk pin creation the person confirmed. Never retried: a retry would double the pins.
   create_pins: async (job) => runCreatePinsJob(forBrand(job)),
   // Releases and drops whatever is due, and closes hotspots that have ended.

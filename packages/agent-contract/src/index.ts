@@ -340,3 +340,48 @@ export type AgentRunPayload = {
 
 /** A finished run: the assistant message the task server saved. */
 export type AgentRunResult = { messageId: string };
+
+// ─── Map style helper (the editor's "Ask AI", one job on the task server) ───
+
+/**
+ * One change the AI proposes to a map's style. The editor shows them to the person, who picks
+ * which to apply (as one undo step). `@wadzzo/map-style` checks and applies them.
+ */
+export type StyleEdit =
+  /** A paint or layout property of a style layer (a value or a Mapbox expression; null clears it). */
+  | {
+      op: "setProperty";
+      layer: string;
+      kind: "paint" | "layout";
+      name: string;
+      value: unknown;
+    }
+  | { op: "setVisibility"; layer: string; visible: boolean }
+  /** A layer's filter (an expression; null removes it). */
+  | { op: "setFilter"; layer: string; filter: unknown }
+  | { op: "setZoomRange"; layer: string; minzoom?: number; maxzoom?: number }
+  /** An option of an imported basemap (Mapbox Standard): lightPreset, colorWater…; null = default. */
+  | { op: "setConfig"; importId: string; key: string; value: string | number | boolean | null }
+  /** A whole-map setting; null turns it off. */
+  | {
+      op: "setRoot";
+      key: "fog" | "lights" | "terrain" | "projection" | "snow" | "rain";
+      value: unknown;
+    }
+  /** Swaps one font stack for another on every label layer. */
+  | { op: "replaceFont"; from: string[]; to: string[] };
+
+/** What the brand app queues: the map and which of its styles to change. The draft is read from the database. */
+export type MapStylePayload = {
+  mapId: string;
+  theme: "light" | "dark";
+  prompt: string;
+};
+
+/** A finished run: a short summary and the edits that passed the checks. */
+export type MapStyleResult = {
+  summary: string;
+  edits: { id: string; label: string; edit: StyleEdit }[];
+  /** Edits the model proposed that didn't pass (unknown layer, invalid value…), with why. */
+  skipped: { label: string; reason: string }[];
+};

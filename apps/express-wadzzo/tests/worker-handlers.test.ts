@@ -15,6 +15,8 @@ const failPinJob = vi.fn(async (_job: unknown, _reason: string): Promise<void> =
 vi.mock("../src/workers/create-pins-worker", () => ({ runCreatePinsJob, failPinJob }));
 const dropDueHotspots = vi.fn();
 vi.mock("../src/lib/hotspot-drop", () => ({ dropDueHotspots }));
+const runMapStyleJob = vi.fn(async (_job: unknown): Promise<unknown> => ({ summary: "ok" }));
+vi.mock("../src/map-style/run", () => ({ runMapStyleJob }));
 
 const { handlers, onGaveUp } = await import("../src/workers/handlers");
 
@@ -41,8 +43,21 @@ const job = (over: Partial<Job> = {}): Job => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("which kinds of job the worker knows", () => {
-  it("agent_run, create_pins and hotspot_drop, and nothing else", () => {
-    expect(Object.keys(handlers).sort()).toEqual(["agent_run", "create_pins", "hotspot_drop"]);
+  it("agent_run, create_pins, hotspot_drop and map_style, and nothing else", () => {
+    expect(Object.keys(handlers).sort()).toEqual([
+      "agent_run",
+      "create_pins",
+      "hotspot_drop",
+      "map_style",
+    ]);
+  });
+
+  it("hands map_style to the map editor's AI helper", async () => {
+    const j = job({ type: "map_style", payload: { mapId: "m", theme: "light", prompt: "x" } });
+    expect(await handlers.map_style!(j)).toEqual({ summary: "ok" });
+    expect(runMapStyleJob).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "j1", creatorId: "BRAND_A" }),
+    );
   });
 });
 

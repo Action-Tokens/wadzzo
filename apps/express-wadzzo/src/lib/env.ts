@@ -8,6 +8,8 @@ const envSchema = z.object({
   PORT: positiveInt(4000),
   /** Required by the database client (checked where it connects, so tests can import without it). */
   DATABASE_URL: z.string().optional(),
+  /** Most connections the worker opens (poolers and the local one-connection database need few). */
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().optional(),
   /** How long one job may run before it is cancelled. */
   JOB_TIMEOUT_MS: positiveInt(300_000),
   WORKER_CONCURRENCY: positiveInt(5),

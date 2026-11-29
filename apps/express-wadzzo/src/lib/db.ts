@@ -18,6 +18,7 @@ export const db =
     adapter: new PrismaPg({
       connectionString,
       connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
+      ...(env.DATABASE_POOL_MAX ? { max: env.DATABASE_POOL_MAX } : {}),
     }),
     log: env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
   });
