@@ -112,7 +112,7 @@ export function LeftPanel({
       <div
         role="tablist"
         aria-label="Sidebar"
-        className="flex shrink-0 gap-3 border-b px-3 pt-2.5"
+        className="flex shrink-0 border-b px-1 pt-2.5"
         data-tour="sidebar"
       >
         {TABS.map((t) => (
@@ -123,13 +123,14 @@ export function LeftPanel({
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              "flex items-center gap-1.5 border-b-2 pb-2 text-[13px] transition",
+              "flex min-w-0 flex-1 items-center justify-center gap-1 border-b-2 pb-2 text-[12px] transition",
               tab === t.id
                 ? "border-foreground font-bold"
                 : "text-muted-foreground hover:text-foreground border-transparent font-medium",
             )}
           >
-            <t.icon className="size-3.5" /> {t.label}
+            <t.icon className="size-3.5 shrink-0" />
+            <span className="truncate">{t.label}</span>
           </button>
         ))}
       </div>
