@@ -32,7 +32,8 @@ const DEFAULT_VIEW = {
 
 /** Applies the doc to the map: at most once per frame, and only after the doc or theme changed. */
 function useStyleSync(map: mapboxgl.Map | null, skipDrawLayers: readonly string[]) {
-  const doc = useEditor((s) => s.doc);
+  // A preview (changes under review) wins over the doc until it's accepted or dropped.
+  const doc = useEditor((s) => s.preview ?? s.doc);
   const theme = useEditor((s) => s.theme);
   const frame = useRef<number | null>(null);
   // What the map shows now. The map was created with the doc and theme it loaded with, so the

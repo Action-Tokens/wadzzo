@@ -1,8 +1,10 @@
 "use client";
 
 import type mapboxgl from "mapbox-gl";
+import { produce } from "immer";
 import { Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
 import type { AgentStep, MapStyleResult } from "@wadzzo/agent-contract";
@@ -84,18 +86,75 @@ function Steps({ steps }: { steps: AgentStep[] }) {
  * "Ask AI" in the map editor: describe a change in words; the worker proposes style edits
  * (checked against the map), and the person picks which to apply, as one undo step.
  */
+/**
+ * Floating on the map while AI changes are under review: says the map shows a preview and flips
+ * between the map as it is (Before) and with the ticked changes (After).
+ */
+function PreviewPill({
+  map,
+  count,
+  before,
+  onBefore,
+}: {
+  map: mapboxgl.Map;
+  count: number;
+  before: boolean;
+  onBefore: (before: boolean) => void;
+}) {
+  return createPortal(
+    <div
+      role="group"
+      aria-label="AI preview"
+      className="bg-card/95 absolute bottom-10 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg backdrop-blur"
+    >
+      <Sparkles className="text-primary size-3.5" />
+      <span className="font-semibold">
+        {before ? "The map as it is" : `Previewing ${count} change${count === 1 ? "" : "s"}`}
+      </span>
+      <span className="text-muted-foreground">· not applied yet</span>
+      <div role="radiogroup" aria-label="Compare" className="bg-surface-2 flex rounded-full p-0.5">
+        {(
+          [
+            ["Before", true],
+            ["After", false],
+          ] as const
+        ).map(([label, value]) => (
+          <button
+            key={label}
+            type="button"
+            role="radio"
+            aria-checked={before === value}
+            onClick={() => onBefore(value)}
+            className={cn(
+              "rounded-full px-2.5 py-0.5 font-semibold",
+              before === value ? "bg-foreground text-background" : "text-muted-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>,
+    map.getContainer(),
+  );
+}
+
 export function AiPanel({
   mapId,
   mapInstance,
+  open,
   saveNow,
   onClose,
 }: {
   mapId: string;
   mapInstance: mapboxgl.Map | null;
+  /** The panel stays mounted while closed; the preview only shows while it's open. */
+  open: boolean;
   saveNow: () => Promise<void>;
   onClose: () => void;
 }) {
   const theme = useEditor((s) => s.theme);
+  const doc = useEditor((s) => s.doc);
   const [prompt, setPrompt] = useState("");
   // The editor renders only in the browser (ssr: false), so storage can be read here.
   const [run, setRunState] = useState<Run | null>(() => loadRun(mapId));
@@ -112,6 +171,7 @@ export function AiPanel({
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [showSkipped, setShowSkipped] = useState(false);
+  const [before, setBefore] = useState(false);
   const utils = api.useUtils();
   const ask = api.maps.custom.aiEdit.useMutation();
 
@@ -128,6 +188,9 @@ export function AiPanel({
         if (data.status === "completed" && data.result) {
           setResult({ ...data.result, theme: run.theme });
           setKeep(new Set(data.result.edits.map((e) => e.id)));
+          setBefore(false);
+          // Show the preview on the theme it was made for.
+          if (useEditor.getState().theme !== run.theme) useEditor.getState().setTheme(run.theme);
           setRun(null);
           return;
         }
@@ -160,6 +223,25 @@ export function AiPanel({
   }, [run, utils, setRun]);
 
   const busy = preparing || Boolean(run);
+  const chosen = result ? result.edits.filter((e) => keep.has(e.id)) : [];
+
+  // The map shows the ticked changes (on top of the current doc) until they're applied or
+  // dropped. Recomputed when the doc changes too, so edits made meanwhile stay visible.
+  useEffect(() => {
+    const { setPreview } = useEditor.getState();
+    if (!result || !open || before || !doc || !chosen.length) {
+      setPreview(null);
+      return;
+    }
+    setPreview(
+      produce(doc, (d) => {
+        for (const { edit } of chosen) applyStyleEdit(d.styles[result.theme], edit);
+      }),
+    );
+    // `chosen` follows result + keep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, keep, open, before, doc]);
+  useEffect(() => () => useEditor.getState().setPreview(null), []);
 
   const send = async (text = prompt) => {
     const q = text.trim();
@@ -185,9 +267,7 @@ export function AiPanel({
   };
 
   const apply = () => {
-    if (!result) return;
-    const chosen = result.edits.filter((e) => keep.has(e.id));
-    if (!chosen.length) return;
+    if (!result || !chosen.length) return;
     let failed = 0;
     useEditor.getState().apply((d) => {
       for (const { edit } of chosen) if (applyStyleEdit(d.styles[result.theme], edit)) failed++;
@@ -263,7 +343,12 @@ export function AiPanel({
         {result && (
           <div className="space-y-3">
             {result.edits.length > 0 ? (
-              <p className="text-sm leading-relaxed">{result.summary}</p>
+              <div className="space-y-1.5">
+                <p className="text-sm leading-relaxed">{result.summary}</p>
+                <p className="text-muted-foreground text-[11px] leading-snug">
+                  The map shows the ticked changes. Untick any you don&apos;t want, then Apply.
+                </p>
+              </div>
             ) : result.skipped.length > 0 ? (
               // The summary describes changes that all failed the checks: don't claim them.
               <p role="alert" className="text-sm leading-relaxed">
@@ -415,6 +500,9 @@ export function AiPanel({
           {!busy && <span className="text-[10px] opacity-60">⌘↵</span>}
         </button>
       </form>
+      {mapInstance && open && result && chosen.length > 0 && (
+        <PreviewPill map={mapInstance} count={chosen.length} before={before} onBefore={setBefore} />
+      )}
     </aside>
   );
 }

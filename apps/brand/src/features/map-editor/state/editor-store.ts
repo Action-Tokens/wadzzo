@@ -60,6 +60,11 @@ export type EditorState = {
   linkThemes: boolean;
   /** The draw layer the drawing tools edit (shown by terra-draw instead of the style). */
   drawLayerId: string | null;
+  /**
+   * What the map shows instead of `doc` while someone reviews changes they haven't accepted yet
+   * (Ask AI). Never saved and not in undo history.
+   */
+  preview: MapDoc | null;
 
   init: (input: { mapId: string; doc: MapDoc; rev: number }) => void;
   apply: (recipe: (doc: Draft<MapDoc>) => void, opts?: { coalesceKey?: string }) => void;
@@ -77,6 +82,7 @@ export type EditorState = {
   setErrors: (errors: DocError[]) => void;
   setLinkThemes: (linked: boolean) => void;
   setDrawLayer: (id: string | null) => void;
+  setPreview: (doc: MapDoc | null) => void;
 };
 
 export const isDirty = (s: Pick<EditorState, "version" | "savedVersion">) =>
@@ -100,6 +106,7 @@ export const useEditor = create<EditorState>()((set, get) => ({
   errors: [],
   linkThemes: false,
   drawLayerId: null,
+  preview: null,
 
   init: ({ mapId, doc, rev }) =>
     set({
@@ -109,6 +116,7 @@ export const useEditor = create<EditorState>()((set, get) => ({
       selection: { kind: null },
       tool: "select",
       drawLayerId: null,
+      preview: null,
       past: [],
       future: [],
       version: 0,
@@ -198,4 +206,5 @@ export const useEditor = create<EditorState>()((set, get) => ({
   setErrors: (errors) => set({ errors }),
   setLinkThemes: (linkThemes) => set({ linkThemes }),
   setDrawLayer: (drawLayerId) => set({ drawLayerId }),
+  setPreview: (preview) => set({ preview }),
 }));

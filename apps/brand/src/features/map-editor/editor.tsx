@@ -131,6 +131,7 @@ export function Editor({ map }: { map: EditorMap }) {
               <AiPanel
                 mapId={map.id}
                 mapInstance={mapInstance}
+                open={aiOpen}
                 saveNow={saveNow}
                 onClose={() => setAiOpen(false)}
               />
