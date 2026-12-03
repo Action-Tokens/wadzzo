@@ -2,6 +2,7 @@ import { AppError, ErrorCodes } from "@wadzzo/errors";
 import {
   cleanImportedStyle,
   MAP_TEMPLATES,
+  MAX_PLAN_PARTS,
   newMapDoc,
   templateById,
   type MapDoc,
@@ -65,6 +66,74 @@ async function auditIfAdmin(
     targetPlatformId: map.platformId,
     meta,
   });
+}
+
+const aiRequestInput = z.object({
+  id: z.string().min(1),
+  theme: z.enum(["light", "dark"]),
+  prompt: z.string().trim().min(1).max(2000),
+});
+
+const planInput = z.object({
+  summary: z.string().max(600),
+  parts: z
+    .array(
+      z.object({
+        id: z.string().max(20),
+        title: z.string().trim().min(1).max(80),
+        instruction: z.string().trim().min(1).max(600),
+        groups: z.array(z.string().max(120)).max(40),
+      }),
+    )
+    .min(1)
+    .max(MAX_PLAN_PARTS),
+});
+
+/** A plan made in the last hour, by this person, for this map and theme. */
+const PLAN_TTL_MS = 60 * 60_000;
+
+/**
+ * Checks a plan job may be run without using another generation: the caller's own finished
+ * plan for the same map and theme, recent, and not run before. Returns the request it planned.
+ */
+async function usablePlan(
+  ctx: MapCtx,
+  userId: string,
+  planJobId: string,
+  mapId: string,
+  theme: "light" | "dark",
+): Promise<string> {
+  const job = await ctx.db.job.findUnique({
+    where: { id: planJobId },
+    select: { type: true, creatorId: true, status: true, payload: true, createdAt: true },
+  });
+  const payload = job?.payload as MapStylePayload | undefined;
+  if (
+    !job ||
+    job.type !== "map_style" ||
+    job.creatorId !== userId ||
+    job.status !== "SUCCEEDED" ||
+    payload?.mode !== "plan" ||
+    payload.mapId !== mapId ||
+    payload.theme !== theme ||
+    Date.now() - job.createdAt.getTime() > PLAN_TTL_MS
+  )
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, {
+      message: "That plan has expired. Ask again.",
+    });
+  const used = await ctx.db.job.findFirst({
+    where: {
+      type: "map_style",
+      creatorId: userId,
+      payload: { path: ["planJobId"], equals: planJobId },
+    },
+    select: { id: true },
+  });
+  if (used)
+    throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
+      message: "That plan has already been run. Ask again.",
+    });
+  return payload.prompt;
 }
 
 export const customMapRouter = createTRPCRouter({
@@ -233,24 +302,57 @@ export const customMapRouter = createTRPCRouter({
    * style edits for the light or dark style. Nothing is saved; the editor applies what the
    * person keeps. One of the person's daily AI generations.
    */
+  /**
+   * Ask AI, step one for a request: plan it (the parts it splits into), for the person to review.
+   * Uses one AI generation; running the plan (aiEdit with planJobId) doesn't use another.
+   */
+  aiPlan: protectedProcedure.input(aiRequestInput).mutation(async ({ ctx, input }) => {
+    const map = await loadMapForEdit(ctx, input.id);
+    return withAiQuota(ctx.session.user.id, "text", async () => {
+      const payload: MapStylePayload = {
+        mapId: map.id,
+        theme: input.theme,
+        prompt: input.prompt,
+        mode: "plan",
+      };
+      return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
+    });
+  }),
+
+  /**
+   * Ask AI's edits: for a request on its own (one generation), or for a plan the person made with
+   * aiPlan and reviewed (`planJobId` + the plan as they left it; free, once per plan).
+   */
   aiEdit: protectedProcedure
     .input(
-      z.object({
-        id: z.string().min(1),
-        theme: z.enum(["light", "dark"]),
-        prompt: z.string().trim().min(1).max(2000),
+      aiRequestInput.extend({
+        planJobId: z.string().min(1).optional(),
+        plan: planInput.optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const map = await loadMapForEdit(ctx, input.id);
-      return withAiQuota(ctx.session.user.id, "text", async () => {
+      const userId = ctx.session.user.id;
+      if (input.planJobId && input.plan) {
+        const prompt = await usablePlan(ctx, userId, input.planJobId, map.id, input.theme);
+        const payload: MapStylePayload = {
+          mapId: map.id,
+          theme: input.theme,
+          prompt,
+          mode: "edit",
+          plan: input.plan,
+          planJobId: input.planJobId,
+        };
+        return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
+      }
+      return withAiQuota(userId, "text", async () => {
         const payload: MapStylePayload = {
           mapId: map.id,
           theme: input.theme,
           prompt: input.prompt,
         };
         // The job is the asker's (platform maps have no brand); only they can read it back.
-        return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
+        return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
       });
     }),
 

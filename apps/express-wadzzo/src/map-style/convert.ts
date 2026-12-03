@@ -188,3 +188,21 @@ export function toStyleEdit(m: ModelEdit): { edit: StyleEdit } | { reason: strin
       return { edit: { op: "replaceFont", from: m.fromFont, to: m.toFont } };
   }
 }
+
+/** What an edit changes, to tell whether a second try covered a failed one. */
+export const targetOf = (e: object) => {
+  const x = e as { op?: string; layer?: string | null; name?: string | null; key?: string | null };
+  return [x.op, x.layer, x.name ?? x.key].filter(Boolean).join("|");
+};
+
+/** Edits to the same thing from different parts: the later part wins. */
+export function mergeParts(outcomes: StyleEdit[][]): StyleEdit[] {
+  const byTarget = new Map<string, StyleEdit>();
+  for (const edits of outcomes)
+    for (const e of edits) {
+      const t = targetOf(e);
+      byTarget.delete(t);
+      byTarget.set(t, e);
+    }
+  return [...byTarget.values()];
+}

@@ -371,11 +371,29 @@ export type StyleEdit =
   /** Swaps one font stack for another on every label layer. */
   | { op: "replaceFont"; from: string[]; to: string[] };
 
-/** What the brand app queues: the map and which of its styles to change. The draft is read from the database. */
+/**
+ * One part of a large Ask AI request (Water & land, Roads, Labels…), done by its own model call
+ * that sees only these layer groups in full. `groups` are layer group names from the map, plus
+ * "Basemap options" and "Map settings"; empty means the whole map.
+ */
+export type MapStylePlanPart = { id: string; title: string; instruction: string; groups: string[] };
+
+/** How the AI means to do a request, shown to the person before any edits are made. */
+export type MapStylePlan = { summary: string; parts: MapStylePlanPart[] };
+
+/**
+ * What the brand app queues: the map and which of its styles to change. The draft is read from
+ * the database. mode "plan" only plans; mode "edit" (the default) makes the edits, part by part
+ * when a plan is given.
+ */
 export type MapStylePayload = {
   mapId: string;
   theme: "light" | "dark";
   prompt: string;
+  mode?: "plan" | "edit";
+  plan?: MapStylePlan;
+  /** The plan job the plan came from (each plan runs once, without using another generation). */
+  planJobId?: string;
 };
 
 /** A finished run: a short summary and the edits that passed the checks. */
@@ -384,4 +402,6 @@ export type MapStyleResult = {
   edits: { id: string; label: string; edit: StyleEdit }[];
   /** Edits the model proposed that didn't pass (unknown layer, invalid value…), with why. */
   skipped: { label: string; reason: string }[];
+  /** Planning runs: the plan to show (no edits yet). */
+  plan?: MapStylePlan;
 };

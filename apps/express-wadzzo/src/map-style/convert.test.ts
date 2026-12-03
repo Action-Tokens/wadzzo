@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_EDITS, modelAnswer, splitModelEdit, toStyleEdit, type ModelEdit } from "./convert";
+import {
+  MAX_EDITS,
+  mergeParts,
+  modelAnswer,
+  splitModelEdit,
+  toStyleEdit,
+  type ModelEdit,
+} from "./convert";
 
 const blank: ModelEdit = {
   op: "setProperty",
@@ -219,5 +226,26 @@ describe("model answer → style edits", () => {
     expect(
       modelAnswer.safeParse({ summary: "", edits: Array(MAX_EDITS + 1).fill(blank) }).success,
     ).toBe(false);
+  });
+});
+
+describe("mergeParts", () => {
+  it("keeps one edit per target, the later part's, in the later position", () => {
+    const water1 = {
+      op: "setProperty",
+      layer: "water",
+      kind: "paint",
+      name: "fill-color",
+      value: "#111",
+    } as const;
+    const water2 = { ...water1, value: "#222" };
+    const road = { op: "setVisibility", layer: "road", visible: false } as const;
+    const fog = { op: "setRoot", key: "fog", value: null } as const;
+    expect(
+      mergeParts([
+        [water1, road],
+        [fog, water2],
+      ]),
+    ).toEqual([road, fog, water2]);
   });
 });

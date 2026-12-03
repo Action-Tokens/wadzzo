@@ -1,6 +1,10 @@
 // src/map-style/run.ts — one "Ask AI" run in the map editor: read the map's saved draft, ask the
 // model for edits, keep the ones that pass the style checks, and return them for the person to
 // review (nothing is saved here; the editor applies what they keep).
+//
+// Large requests go in two jobs: a plan (mode "plan": the request split into parts by layer
+// group, which the person reviews), then the edits, one model call per part in parallel, each
+// seeing only its part's layers in full, merged and checked together at the end.
 
 import { randomUUID } from "crypto";
 import { ChatOpenAI } from "@langchain/openai";
@@ -11,8 +15,13 @@ import type { AgentStep, MapStyleResult, StyleEdit } from "@wadzzo/agent-contrac
 import { setJobProgress } from "@wadzzo/jobs";
 import {
   checkStyleEdits,
+  cleanPlan,
   editLabel,
+  MAX_PLAN_PARTS,
+  planContextForAi,
+  planGroupNames,
   styleContextForAi,
+  styleForPart,
   type MapDoc,
   type StyleSpecification,
 } from "@wadzzo/map-style";
@@ -21,20 +30,32 @@ import { AGENT_MODEL } from "../agent/model";
 import { db } from "../lib/db";
 import { logger } from "../lib/logger";
 import type { Job } from "../types/index";
-import { modelAnswer, splitModelEdit, toStyleEdit, type ModelEdit } from "./convert";
-import { mapStylePrompt, repairPrompt } from "./prompt";
+import {
+  mergeParts,
+  modelAnswer,
+  splitModelEdit,
+  targetOf,
+  toStyleEdit,
+  type ModelEdit,
+} from "./convert";
+import { mapStylePrompt, partRequest, planPrompt, repairPrompt } from "./prompt";
+
+const partSchema = z.object({
+  id: z.string(),
+  title: z.string().max(80),
+  instruction: z.string().max(600),
+  groups: z.array(z.string()).max(40),
+});
 
 const payloadSchema = z.object({
   mapId: z.string().min(1),
   theme: z.enum(["light", "dark"]),
   prompt: z.string().trim().min(1).max(2000),
+  mode: z.enum(["plan", "edit"]).optional(),
+  plan: z
+    .object({ summary: z.string().max(600), parts: z.array(partSchema).max(MAX_PLAN_PARTS) })
+    .optional(),
 });
-
-/** What an edit changes, to tell whether a second try covered a failed one. */
-const targetOf = (e: object) => {
-  const x = e as { op?: string; layer?: string | null; name?: string | null; key?: string | null };
-  return [x.op, x.layer, x.name ?? x.key].filter(Boolean).join("|");
-};
 
 /**
  * One answer's edits against a style: those that pass (and the style with them applied), those
@@ -100,6 +121,90 @@ function progress(jobId: string) {
   };
 }
 
+/** The edit model: thinks first (without it, it often stops after the first of many edits). */
+const editModel = () =>
+  new ChatOpenAI({
+    model: AGENT_MODEL,
+    // The output limit covers the thinking too.
+    maxTokens: 32000,
+    reasoning: { effort: "medium" },
+  }).withStructuredOutput(modelAnswer, { name: "map_edits", strict: true });
+
+const planAnswer = z.object({
+  summary: z.string().describe("One sentence on the overall result, for the person"),
+  parts: z
+    .array(
+      z.object({
+        title: z.string().describe("1–3 words, e.g. Water & land"),
+        instruction: z.string().describe("The complete task for this part"),
+        groups: z.array(z.string()).describe("Group names this part edits, exactly as listed"),
+      }),
+    )
+    .max(MAX_PLAN_PARTS),
+});
+
+type Outcome = {
+  summary: string;
+  ok: StyleEdit[];
+  skipped: MapStyleResult["skipped"];
+  unchanged: number;
+};
+
+/**
+ * One model call for edits (plus one retry for what fails the checks). `seen` is the style the
+ * model is shown (the whole map, or one part's layers); edits are always checked on `style`.
+ */
+async function editOnce(
+  jobId: string,
+  style: StyleSpecification,
+  seen: StyleSpecification,
+  theme: string,
+  request: string,
+  report: (stage: "proposed" | "fixing", n: number) => void,
+): Promise<Outcome> {
+  const model = editModel();
+  const messages = [
+    new SystemMessage(mapStylePrompt(styleContextForAi(seen), theme)),
+    new HumanMessage(request),
+  ];
+  const answer = await model.invoke(messages);
+  report("proposed", answer.edits.length);
+  const first = checkAnswer(jobId, style, answer.edits);
+  let { summary } = answer;
+  let { ok, skipped } = first;
+
+  // One more try for what failed. If it goes wrong, the person still gets what passed.
+  if (first.failed.length) {
+    report("fixing", first.failed.length);
+    try {
+      const retry = await model.invoke([
+        ...messages,
+        new AIMessage(JSON.stringify(answer)),
+        new HumanMessage(repairPrompt(first.failed.slice(0, 40))),
+      ]);
+      // Checked on top of what already passed.
+      const second = checkAnswer(jobId, first.style, retry.edits);
+      ok = [...first.ok, ...second.ok];
+      // Whatever the retry didn't put right stays listed. (first.skipped and first.failed
+      // are in the same order.)
+      const covered = new Set([...second.ok.map(targetOf), ...second.failed.map((f) => f.target)]);
+      skipped = [
+        ...second.skipped,
+        ...first.skipped.filter((_, i) => !covered.has(first.failed[i]!.target)),
+      ];
+      // The first summary describes the whole request; the retry's is only about the repair,
+      // so it's used when there was nothing else (it then says why it couldn't be done).
+      if (!first.ok.length) summary = retry.summary;
+    } catch (error) {
+      logger.warn(`[map-style] ${jobId} couldn't fix the left-out edits: ${String(error)}`);
+    }
+  }
+  return { summary, ok, skipped, unchanged: first.unchanged.length };
+}
+
+const NOTHING_CHANGES =
+  "Nothing on this map would change for that. It may not have the layers it needs (a blank map has no roads, water or labels).";
+
 export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
   const payload = payloadSchema.parse(job.payload);
   const p = progress(job.id);
@@ -117,70 +222,126 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
       message: `map_style: map ${payload.mapId} not found`,
     });
   }
-  const context = styleContextForAi(style);
-  reading("done", `${context.layers.length} layers`);
+  reading("done", `${style.layers.length} layers`);
 
-  const thinking = p.step("Working out the changes");
-  // With no thinking, the model often stops after the first of the many edits a request needs.
-  // (The output limit covers the thinking too.)
-  const model = new ChatOpenAI({
-    model: AGENT_MODEL,
-    maxTokens: 32000,
-    reasoning: { effort: "medium" },
-  }).withStructuredOutput(modelAnswer, { name: "map_edits", strict: true });
-  const messages = [
-    new SystemMessage(mapStylePrompt(context, payload.theme)),
-    new HumanMessage(payload.prompt),
-  ];
-  const answer = await model.invoke(messages);
-  thinking("done", `${answer.edits.length} proposed`);
+  /* ---- Planning: what the parts are (the person reviews them before edits are made). ---- */
+  if (payload.mode === "plan") {
+    const planning = p.step("Planning the changes");
+    const answer = await new ChatOpenAI({
+      model: AGENT_MODEL,
+      maxTokens: 8000,
+      reasoning: { effort: "low" },
+    })
+      .withStructuredOutput(planAnswer, { name: "map_plan", strict: true })
+      .invoke([
+        new SystemMessage(
+          planPrompt(planContextForAi(style), payload.theme, planGroupNames(style)),
+        ),
+        new HumanMessage(payload.prompt),
+      ]);
+    const plan = cleanPlan(answer, style, payload.prompt);
+    planning("done", `${plan.parts.length} part${plan.parts.length === 1 ? "" : "s"}`);
+    await p.flush();
+    return { summary: plan.summary, edits: [], skipped: [], plan };
+  }
 
-  const checking = p.step("Checking them against the map");
-  const first = checkAnswer(job.id, style, answer.edits);
-  let { summary } = answer;
-  let { ok, skipped } = first;
-  checking(
-    "done",
-    skipped.length ? `${ok.length} ok, ${skipped.length} to fix` : `${ok.length} ok`,
+  /* ---- One call for the whole request (small requests, or no plan). ---- */
+  // The person may have edited the plan: cleaned again (known groups only, sizes capped).
+  const parts = payload.plan ? cleanPlan(payload.plan, style, payload.prompt).parts : [];
+  if (parts.length <= 1) {
+    const part = parts[0];
+    const thinking = p.step("Working out the changes");
+    let checking: ReturnType<typeof p.step> | null = null;
+    const out = await editOnce(
+      job.id,
+      style,
+      part ? styleForPart(style, part.groups) : style,
+      payload.theme,
+      part ? partRequest(payload.prompt, part, []) : payload.prompt,
+      (stage, n) => {
+        if (stage === "proposed") {
+          thinking("done", `${n} proposed`);
+          checking = p.step("Checking them against the map");
+        } else {
+          checking?.("done", `${n} to fix`);
+          checking = p.step("Fixing what didn't fit");
+        }
+      },
+    );
+    (checking as ReturnType<typeof p.step> | null)?.("done", `${out.ok.length} ok`);
+    await p.flush();
+    return {
+      summary:
+        !out.ok.length && !out.skipped.length && out.unchanged ? NOTHING_CHANGES : out.summary,
+      edits: out.ok.map((edit) => ({ id: randomUUID().slice(0, 8), label: editLabel(edit), edit })),
+      skipped: out.skipped,
+    };
+  }
+
+  /* ---- Part by part, in parallel: each sees only its own layers, in full. ---- */
+  const outcomes = await Promise.all(
+    parts.map(async (part) => {
+      const done = p.step(part.title);
+      try {
+        const out = await editOnce(
+          job.id,
+          style,
+          styleForPart(style, part.groups),
+          payload.theme,
+          partRequest(
+            payload.prompt,
+            part,
+            parts.filter((o) => o !== part),
+          ),
+          () => undefined,
+        );
+        done(
+          "done",
+          out.ok.length
+            ? `${out.ok.length} change${out.ok.length === 1 ? "" : "s"}`
+            : "Nothing to change",
+        );
+        return { part, out };
+      } catch (error) {
+        logger.warn(`[map-style] ${job.id} part "${part.title}" failed: ${String(error)}`);
+        done("error", "Couldn't do this part");
+        return { part, out: null };
+      }
+    }),
   );
 
-  // One more try for what failed. If it goes wrong, the person still gets what passed.
-  if (first.failed.length) {
-    const fixing = p.step("Fixing what didn't fit");
-    try {
-      const retry = await model.invoke([
-        ...messages,
-        new AIMessage(JSON.stringify(answer)),
-        new HumanMessage(repairPrompt(first.failed.slice(0, 40))),
-      ]);
-      // Checked on top of what already passed.
-      const second = checkAnswer(job.id, first.style, retry.edits);
-      ok = [...first.ok, ...second.ok];
-      // Whatever the retry didn't put right stays listed. (first.skipped and first.failed
-      // are in the same order.)
-      const covered = new Set([...second.ok.map(targetOf), ...second.failed.map((f) => f.target)]);
-      skipped = [
-        ...second.skipped,
-        ...first.skipped.filter((_, i) => !covered.has(first.failed[i]!.target)),
-      ];
-      // The first summary describes the whole request; the retry's is only about the repair,
-      // so it's used when there was nothing else (it then says why it couldn't be done).
-      if (!first.ok.length) summary = retry.summary;
-      fixing("done", `${second.ok.length} fixed`);
-    } catch (error) {
-      logger.warn(`[map-style] ${job.id} couldn't fix the left-out edits: ${String(error)}`);
-      fixing("error", "Couldn't fix them");
-    }
-  }
-  // Only edits that change nothing: the summary may claim a change that isn't there.
-  if (!ok.length && !skipped.length && first.unchanged.length)
-    summary =
-      "Nothing on this map would change for that. It may not have the layers it needs (a blank map has no roads, water or labels).";
+  // Together: later parts win on the same thing, and the whole set must still pass.
+  const together = p.step("Checking it all together");
+  const merged = checkStyleEdits(style, mergeParts(outcomes.map((o) => o.out?.ok ?? [])));
+  const skipped = [
+    ...outcomes.flatMap((o) => o.out?.skipped ?? []),
+    ...merged.skipped.map((s) => ({ label: editLabel(s.edit), reason: s.reason })),
+  ];
+  together("done", `${merged.ok.length} changes`);
   await p.flush();
 
+  // The plan's summary covers the whole look; when a part did nothing, its own words say why.
+  const missed = outcomes.filter((o) => !o.out?.ok.length);
+  const summary = missed.length
+    ? [
+        payload.plan?.summary,
+        ...missed.map((o) =>
+          o.out
+            ? `${o.part.title}: ${o.out.summary}`
+            : `${o.part.title}: couldn't be done this time.`,
+        ),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : (payload.plan?.summary ?? outcomes.map((o) => o.out?.summary).join(" "));
+
   return {
-    summary,
-    edits: ok.map((edit) => ({ id: randomUUID().slice(0, 8), label: editLabel(edit), edit })),
+    summary: merged.ok.length || skipped.length ? summary : NOTHING_CHANGES,
+    edits: merged.ok.map((edit) => ({
+      id: randomUUID().slice(0, 8),
+      label: editLabel(edit),
+      edit,
+    })),
     skipped,
   };
 }

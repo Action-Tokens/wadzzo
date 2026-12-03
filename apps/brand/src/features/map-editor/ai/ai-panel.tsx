@@ -3,11 +3,11 @@
 import type mapboxgl from "mapbox-gl";
 import { produce } from "immer";
 import { Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
-import type { AgentStep, MapStyleResult } from "@wadzzo/agent-contract";
+import type { AgentStep, MapStylePlan, MapStyleResult } from "@wadzzo/agent-contract";
 import { applyStyleEdit, groupEditsForReview, type Theme } from "@wadzzo/map-style";
 import { cn } from "@wadzzo/ui/lib/cn";
 
@@ -16,6 +16,7 @@ import { api } from "~/utils/api";
 import { isTerrainBlocked, TERRAIN_BLOCKED_NOTE } from "../map-canvas";
 import { isDirty, useEditor } from "../state/editor-store";
 import { EditReview } from "./edit-review";
+import { PlanCard } from "./plan-card";
 
 const EXAMPLES = [
   "Make the water a deep navy blue",
@@ -31,7 +32,19 @@ const POLL_MS = 700;
 /** Give up after this long (the worker may be down or busy); the job itself may still finish. */
 const GIVE_UP_MS = 3 * 60_000;
 
-type Run = { jobId: string; theme: Theme; prompt: string; startedAt: number };
+/** A plan this small runs straight away; bigger ones are shown for review first. */
+const AUTO_RUN_PARTS = 2;
+
+/** "plan": working out the parts; "edit" (or unset, from before plans): making the edits. */
+type Run = {
+  jobId: string;
+  theme: Theme;
+  prompt: string;
+  startedAt: number;
+  kind?: "plan" | "edit";
+};
+
+type Planned = { jobId: string; theme: Theme; prompt: string; plan: MapStylePlan; auto: boolean };
 
 /** The running request, kept for this tab so a reload picks it back up (it used a generation). */
 const runKey = (mapId: string) => `wadzzo-map-ai:${mapId}`;
@@ -172,8 +185,96 @@ export function AiPanel({
   const [preparing, setPreparing] = useState(false);
   const [showSkipped, setShowSkipped] = useState(false);
   const [before, setBefore] = useState(false);
+  const [planned, setPlanned] = useState<Planned | null>(null);
   const utils = api.useUtils();
   const ask = api.maps.custom.aiEdit.useMutation();
+  const askPlan = api.maps.custom.aiPlan.useMutation();
+
+  const busy = preparing || Boolean(run);
+  const chosen = result ? result.edits.filter((e) => keep.has(e.id)) : [];
+  // Grouped against the map as it is (not the preview), so "before" is what's there now.
+  const reviewGroups = useMemo(
+    () => (result && doc ? groupEditsForReview(doc.styles[result.theme], result.edits) : []),
+    [result, doc],
+  );
+
+  // The map shows the ticked changes (on top of the current doc) until they're applied or
+  // dropped. Recomputed when the doc changes too, so edits made meanwhile stay visible.
+  useEffect(() => {
+    const { setPreview } = useEditor.getState();
+    if (!result || !open || before || !doc || !chosen.length) {
+      setPreview(null);
+      return;
+    }
+    setPreview(
+      produce(doc, (d) => {
+        for (const { edit } of chosen) applyStyleEdit(d.styles[result.theme], edit);
+      }),
+    );
+    // `chosen` follows result + keep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, keep, open, before, doc]);
+  useEffect(() => () => useEditor.getState().setPreview(null), []);
+
+  /** The worker reads the saved draft: save what's on screen first. False when that failed. */
+  const saved = async () => {
+    await saveNow();
+    if (!isDirty(useEditor.getState())) return true;
+    setError("Couldn't save the map first, so the AI would see an old version. Try again.");
+    return false;
+  };
+
+  /** Step one: plan the request (its parts), shown for review unless it's small. */
+  const send = async (text = prompt) => {
+    const q = text.trim();
+    if (!q || busy) return;
+    setError(null);
+    setResult(null);
+    setPlanned(null);
+    setSteps([]);
+    setPreparing(true);
+    try {
+      if (!(await saved())) return;
+      const { jobId } = await askPlan.mutateAsync({ id: mapId, theme, prompt: q });
+      setRun({ jobId, theme, prompt: q, startedAt: Date.now(), kind: "plan" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  /** Step two: make the edits for the plan (as the person left it), part by part. */
+  const runPlan = async (from: Planned, plan: MapStylePlan) => {
+    setPlanned(null);
+    setError(null);
+    setSteps([]);
+    setPreparing(true);
+    try {
+      if (!(await saved())) return;
+      const { jobId } = await ask.mutateAsync({
+        id: mapId,
+        theme: from.theme,
+        prompt: from.prompt,
+        planJobId: from.jobId,
+        plan,
+      });
+      setRun({
+        jobId,
+        theme: from.theme,
+        prompt: from.prompt,
+        startedAt: Date.now(),
+        kind: "edit",
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  // The poll starts small plans (an effect event: always the latest runPlan).
+  const startPlan = useEffectEvent((next: Planned, plan: MapStylePlan) => void runPlan(next, plan));
 
   // Follow a running request until it finishes.
   useEffect(() => {
@@ -185,6 +286,21 @@ export function AiPanel({
         const data = await utils.client.maps.custom.aiPoll.query({ jobId: run.jobId });
         if (stopped) return;
         setSteps(data.steps);
+        if (data.status === "completed" && data.result?.plan && run.kind === "plan") {
+          const { plan } = data.result;
+          const next: Planned = {
+            jobId: run.jobId,
+            theme: run.theme,
+            prompt: run.prompt,
+            plan,
+            auto: plan.parts.length <= AUTO_RUN_PARTS,
+          };
+          setRun(null);
+          // Small plans don't need a review.
+          if (next.auto) startPlan(next, plan);
+          else setPlanned(next);
+          return;
+        }
         if (data.status === "completed" && data.result) {
           setResult({ ...data.result, theme: run.theme });
           setKeep(new Set(data.result.edits.map((e) => e.id)));
@@ -222,55 +338,6 @@ export function AiPanel({
     };
   }, [run, utils, setRun]);
 
-  const busy = preparing || Boolean(run);
-  const chosen = result ? result.edits.filter((e) => keep.has(e.id)) : [];
-  // Grouped against the map as it is (not the preview), so "before" is what's there now.
-  const reviewGroups = useMemo(
-    () => (result && doc ? groupEditsForReview(doc.styles[result.theme], result.edits) : []),
-    [result, doc],
-  );
-
-  // The map shows the ticked changes (on top of the current doc) until they're applied or
-  // dropped. Recomputed when the doc changes too, so edits made meanwhile stay visible.
-  useEffect(() => {
-    const { setPreview } = useEditor.getState();
-    if (!result || !open || before || !doc || !chosen.length) {
-      setPreview(null);
-      return;
-    }
-    setPreview(
-      produce(doc, (d) => {
-        for (const { edit } of chosen) applyStyleEdit(d.styles[result.theme], edit);
-      }),
-    );
-    // `chosen` follows result + keep.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, keep, open, before, doc]);
-  useEffect(() => () => useEditor.getState().setPreview(null), []);
-
-  const send = async (text = prompt) => {
-    const q = text.trim();
-    if (!q || busy) return;
-    setError(null);
-    setResult(null);
-    setSteps([]);
-    setPreparing(true);
-    try {
-      // The worker reads the saved draft: save what's on screen first.
-      await saveNow();
-      if (isDirty(useEditor.getState())) {
-        setError("Couldn't save the map first, so the AI would see an old version. Try again.");
-        return;
-      }
-      const { jobId } = await ask.mutateAsync({ id: mapId, theme, prompt: q });
-      setRun({ jobId, theme, prompt: q, startedAt: Date.now() });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
-    } finally {
-      setPreparing(false);
-    }
-  };
-
   const apply = () => {
     if (!result || !chosen.length) return;
     let failed = 0;
@@ -304,7 +371,17 @@ export function AiPanel({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
-        {!result && !busy && (
+        {planned && !planned.auto && !busy && (
+          <PlanCard
+            key={planned.jobId}
+            prompt={planned.prompt}
+            plan={planned.plan}
+            onRun={(plan) => void runPlan(planned, plan)}
+            onCancel={() => setPlanned(null)}
+          />
+        )}
+
+        {!result && !busy && !planned && (
           <div className="space-y-2">
             <p className="text-muted-foreground text-xs leading-relaxed">
               Say how the <b className="text-foreground">{theme}</b> map should look. You&apos;ll

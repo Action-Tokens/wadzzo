@@ -19,8 +19,25 @@ const MAPS: Record<string, { id: string; platformId: string; creatorId: string |
   other: { id: "other", platformId: "clintoncounty", creatorId: "OTHER_BRAND" },
 };
 
+type PlanJob = {
+  type: string;
+  creatorId: string;
+  status: string;
+  payload: Record<string, unknown>;
+  createdAt: Date;
+};
+const JOBS: Record<string, PlanJob> = {};
+/** planJobIds some edit job already ran. */
+const USED = new Set<string>();
+
 function ctxFor(callerId: string) {
   const db = {
+    job: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => JOBS[where.id] ?? null),
+      findFirst: vi.fn(async ({ where }: { where: { payload: { equals: string } } }) =>
+        USED.has(where.payload.equals) ? { id: "edit-job" } : null,
+      ),
+    },
     customMap: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => MAPS[where.id] ?? null),
     },
@@ -40,7 +57,7 @@ function ctxFor(callerId: string) {
 }
 
 type Proc = (input: unknown) => Promise<Record<string, unknown>>;
-type Caller = { aiEdit: Proc; aiPoll: Proc };
+type Caller = { aiEdit: Proc; aiPoll: Proc; aiPlan: Proc };
 let caller: (ctx: ReturnType<typeof ctxFor>) => Caller;
 
 beforeAll(async () => {
@@ -54,6 +71,8 @@ beforeEach(() => {
   queue.enqueue.mockReset().mockResolvedValue({ jobId: "job-1" });
   queue.poll.mockReset();
   withAiQuota.mockClear();
+  for (const k of Object.keys(JOBS)) delete JOBS[k];
+  USED.clear();
 });
 
 describe("Ask AI (maps.custom.aiEdit / aiPoll)", () => {
@@ -117,5 +136,94 @@ describe("Ask AI (maps.custom.aiEdit / aiPoll)", () => {
     await expect(caller(ctxFor("BRAND")).aiPoll({ jobId: "job-2" })).rejects.toMatchObject({
       message: "Job not found",
     });
+  });
+});
+
+describe("Ask AI plans (maps.custom.aiPlan / aiEdit with a plan)", () => {
+  const plan = {
+    summary: "A night look",
+    parts: [
+      { id: "p1", title: "Water", instruction: "navy water", groups: ["Water"] },
+      { id: "p2", title: "Roads", instruction: "muted roads", groups: ["Major roads"] },
+    ],
+  };
+  const planJob = (over: Partial<PlanJob> = {}): PlanJob => ({
+    type: "map_style",
+    creatorId: "BRAND",
+    status: "SUCCEEDED",
+    payload: { mapId: "own", theme: "light", prompt: "night look", mode: "plan" },
+    createdAt: new Date(),
+    ...over,
+  });
+
+  it("queues a planning job, counting the quota", async () => {
+    await caller(ctxFor("BRAND")).aiPlan({ id: "own", theme: "light", prompt: "night look" });
+    expect(withAiQuota).toHaveBeenCalledTimes(1);
+    expect(queue.enqueue).toHaveBeenCalledWith(
+      "map_style",
+      "BRAND",
+      { mapId: "own", theme: "light", prompt: "night look", mode: "plan" },
+      1,
+    );
+  });
+
+  it("runs the person's own plan without another generation, with the planned request", async () => {
+    JOBS["plan-1"] = planJob();
+    await caller(ctxFor("BRAND")).aiEdit({
+      id: "own",
+      theme: "light",
+      prompt: "something else",
+      planJobId: "plan-1",
+      plan,
+    });
+    expect(withAiQuota).not.toHaveBeenCalled();
+    expect(queue.enqueue).toHaveBeenCalledWith(
+      "map_style",
+      "BRAND",
+      {
+        mapId: "own",
+        theme: "light",
+        prompt: "night look",
+        mode: "edit",
+        plan,
+        planJobId: "plan-1",
+      },
+      1,
+    );
+  });
+
+  it.each([
+    ["someone else's", { creatorId: "OTHER_BRAND" }],
+    ["an unfinished", { status: "RUNNING" }],
+    ["another map's", { payload: { mapId: "x", theme: "light", prompt: "p", mode: "plan" } }],
+    ["the other theme's", { payload: { mapId: "own", theme: "dark", prompt: "p", mode: "plan" } }],
+    ["an edit job as a", { payload: { mapId: "own", theme: "light", prompt: "p" } }],
+    ["an old", { createdAt: new Date(Date.now() - 2 * 60 * 60_000) }],
+  ])("refuses %s plan", async (_name, over) => {
+    JOBS["plan-1"] = planJob(over as Partial<PlanJob>);
+    await expect(
+      caller(ctxFor("BRAND")).aiEdit({
+        id: "own",
+        theme: "light",
+        prompt: "x",
+        planJobId: "plan-1",
+        plan,
+      }),
+    ).rejects.toMatchObject({ message: "That plan has expired. Ask again." });
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("runs each plan once", async () => {
+    JOBS["plan-1"] = planJob();
+    USED.add("plan-1");
+    await expect(
+      caller(ctxFor("BRAND")).aiEdit({
+        id: "own",
+        theme: "light",
+        prompt: "x",
+        planJobId: "plan-1",
+        plan,
+      }),
+    ).rejects.toMatchObject({ message: "That plan has already been run. Ask again." });
   });
 });
