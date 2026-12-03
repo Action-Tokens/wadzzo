@@ -3,19 +3,19 @@
 import type mapboxgl from "mapbox-gl";
 import { produce } from "immer";
 import { Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
 import type { AgentStep, MapStyleResult } from "@wadzzo/agent-contract";
-import { applyStyleEdit, type Theme } from "@wadzzo/map-style";
-import { Checkbox } from "@wadzzo/ui/components/checkbox";
+import { applyStyleEdit, groupEditsForReview, type Theme } from "@wadzzo/map-style";
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { api } from "~/utils/api";
 
 import { isTerrainBlocked, TERRAIN_BLOCKED_NOTE } from "../map-canvas";
 import { isDirty, useEditor } from "../state/editor-store";
+import { EditReview } from "./edit-review";
 
 const EXAMPLES = [
   "Make the water a deep navy blue",
@@ -224,6 +224,11 @@ export function AiPanel({
 
   const busy = preparing || Boolean(run);
   const chosen = result ? result.edits.filter((e) => keep.has(e.id)) : [];
+  // Grouped against the map as it is (not the preview), so "before" is what's there now.
+  const reviewGroups = useMemo(
+    () => (result && doc ? groupEditsForReview(doc.styles[result.theme], result.edits) : []),
+    [result, doc],
+  );
 
   // The map shows the ticked changes (on top of the current doc) until they're applied or
   // dropped. Recomputed when the doc changes too, so edits made meanwhile stay visible.
@@ -381,27 +386,13 @@ export function AiPanel({
                     {keep.size === result.edits.length ? "None" : "All"}
                   </button>
                 </div>
-                <ul className="space-y-1">
-                  {result.edits.map((e) => (
-                    <li key={e.id}>
-                      <label className="hover:bg-foreground/5 flex cursor-pointer items-start gap-2 rounded-md p-1.5 text-xs">
-                        <Checkbox
-                          className="mt-0.5"
-                          checked={keep.has(e.id)}
-                          onCheckedChange={() =>
-                            setKeep((k) => {
-                              const next = new Set(k);
-                              if (next.has(e.id)) next.delete(e.id);
-                              else next.add(e.id);
-                              return next;
-                            })
-                          }
-                        />
-                        <span className="min-w-0 font-mono break-words">{e.label}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
+                <EditReview
+                  key={result.edits.map((e) => e.id).join()}
+                  groups={reviewGroups}
+                  keep={keep}
+                  onKeep={setKeep}
+                  onSelectLayer={(id) => useEditor.getState().select({ kind: "layer", id })}
+                />
                 {isTerrainBlocked(mapInstance) &&
                   result.edits.some(
                     (e) => e.edit.op === "setRoot" && e.edit.key === "terrain" && e.edit.value,
