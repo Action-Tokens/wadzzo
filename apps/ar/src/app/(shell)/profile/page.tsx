@@ -28,7 +28,7 @@ import { Skeleton } from "~/components/ui/Skeleton";
 import { AppShell, BackButton, ScreenHeader } from "~/components/shell/AppShell";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
 import { StatBlock } from "~/components/ui/Badges";
-import { formatDistance } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance } from "@wadzzo/platform/units";
 import { CHIME_NOTE_MS, useFeedback, type FeedbackReport } from "~/lib/ar/feedback";
 import { RARITY_META, RARITY_ORDER } from "@wadzzo/ar-core/ar/rarity";
 import { useAuth, useMuralLayer, useSettings, type MuralLayer } from "~/lib/ar/store";

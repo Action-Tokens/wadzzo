@@ -12,6 +12,7 @@ import { isInPlatformScope, platformScope, type PlatformContext } from "@wadzzo/
 import { notifyBrand } from "@wadzzo/platform/server";
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
 import { platformBranding } from "@wadzzo/platform/branding";
+import { formatDistance } from "@wadzzo/platform/units";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import {
   LAYER_REF_SELECT,
@@ -1079,7 +1080,7 @@ export const pinsRouter = createTRPCRouter({
       );
       if (distance > AR_CAPTURE_RADIUS + GEOFENCE_SLACK_M) {
         throw new AppError(ErrorCodes.PRECONDITION_NOT_MET, {
-          message: `You're ${Math.round(distance)} m away — get within ${AR_CAPTURE_RADIUS} m to capture this.`,
+          message: `You're ${formatDistance(distance)} away — get within ${formatDistance(AR_CAPTURE_RADIUS)} to capture this.`,
         });
       }
 

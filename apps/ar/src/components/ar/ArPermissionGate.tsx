@@ -8,6 +8,8 @@ import { useMemo } from "react";
 import { ArButton } from "~/components/ui/ArButton";
 import { detectPlatform, LOCATION_STEPS } from "~/lib/ar/locationHelp";
 import { cn } from "@wadzzo/ui/lib/cn";
+import { AR_CAPTURE_RADIUS } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance } from "@wadzzo/platform/units";
 
 export type PermState = "pending" | "granted" | "denied" | "unsupported" | "insecure";
 
@@ -32,7 +34,7 @@ const ITEMS = [
     key: "location" as const,
     icon: MapPin,
     title: "Location",
-    why: "Works out which drops are within 75 m of you, and where to place them.",
+    why: `Works out which drops are within ${formatDistance(AR_CAPTURE_RADIUS)} of you, and where to place them.`,
   },
   {
     key: "motion" as const,

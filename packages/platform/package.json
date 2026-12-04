@@ -9,6 +9,7 @@
     "./scope": "./src/scope.ts",
     "./server": "./src/server.ts",
     "./branding": "./src/branding/index.ts",
+    "./units": "./src/units.ts",
     "./notifications": "./src/notifications/index.ts",
     "./stellar-toml": "./src/stellar-toml.ts"
   },

@@ -10,6 +10,7 @@ import { Location } from "@wadzzo/schemas/game-location";
 import { findNearestLocation } from "@wadzzo/geo/distance";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { platformBranding } from "@wadzzo/platform/branding";
+import { formatDistance } from "@wadzzo/platform/units";
 
 const openai = new OpenAI({
   apiKey: env.OPENAI_API_KEY,
@@ -333,7 +334,7 @@ ${
 
 ${
   nearestLocation
-    ? `Based on the user's location, the nearest location is "${nearestLocation.location.groupTitle}" by ${nearestLocation.location.brandName}, which is approximately ${nearestLocation.distance.toFixed(2)} kilometers away.`
+    ? `Based on the user's location, the nearest location is "${nearestLocation.location.groupTitle}" by ${nearestLocation.location.brandName}, which is approximately ${formatDistance(nearestLocation.distance * 1000, { style: "fine" })} away.`
     : ""
 }
 

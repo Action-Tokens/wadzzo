@@ -11,6 +11,7 @@ import type { PinOnMap } from "~/store/map-stores";
 import type { RouterOutputs } from "~/utils/api";
 
 import { previewPath, sectionKey, type DrawingSection, type TrailDraft } from "./builder-store";
+import { formatDistance } from "@wadzzo/platform/units";
 
 export type TrailView = RouterOutputs["maps"]["trail"]["list"][number];
 
@@ -26,8 +27,7 @@ export const STATUS_TONE: Record<TrailStatus, Tone> = {
 
 export const trailColor = (t: { color?: string | null }) => t.color ?? TRAIL_COLORS[0];
 
-export const distanceLabel = (m: number) =>
-  m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+export const distanceLabel = (m: number) => formatDistance(m);
 
 /** A saved trail as a line on the map (dashed until it is live). */
 export function lineOf(t: TrailView): TrailLine {

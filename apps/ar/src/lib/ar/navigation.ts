@@ -1,3 +1,5 @@
+import { formatDistance } from "@wadzzo/platform/units";
+
 import type { Route, RouteStep, VoiceCue } from "./useDirections";
 
 /**
@@ -186,11 +188,9 @@ export function dueCue(route: Route, progress: Progress, spoken: Set<string>): V
   return due;
 }
 
-/** "150 m", "1.2 km" — rounded the way a driver reads it. */
+/** "150 m", "1.2 km" (or "500 ft", "1.2 mi") — rounded the way a driver reads it. */
 export function formatNavDistance(m: number) {
-  if (m >= 1000) return `${(m / 1000).toFixed(m >= 10_000 ? 0 : 1)} km`;
-  if (m >= 100) return `${Math.round(m / 50) * 50} m`;
-  return `${Math.max(5, Math.round(m / 5) * 5)} m`;
+  return formatDistance(m, { style: "nav" });
 }
 
 export function formatDuration(s: number) {

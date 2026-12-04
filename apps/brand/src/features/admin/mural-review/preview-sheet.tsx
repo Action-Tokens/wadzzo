@@ -32,6 +32,7 @@ import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { api } from "~/utils/api";
 
 import { mapsLink, plural, REJECT_LABEL, type MuralDetail } from "./model";
+import { formatDistance } from "@wadzzo/platform/units";
 
 export type MuralActions = {
   approve: (id: string) => void;
@@ -310,7 +311,7 @@ function Body({
                       anchor="center"
                     >
                       <span
-                        title={`${s.user.name ?? "Scan"} · ±${Math.round(s.accuracyM)} m`}
+                        title={`${s.user.name ?? "Scan"} · ±${formatDistance(s.accuracyM)}`}
                         className="bg-foreground/70 block size-2.5 rounded-full border border-white"
                       />
                     </Marker>
@@ -321,8 +322,8 @@ function Body({
               {m.duplicates.length > 0 && (
                 <div>
                   <h3 className="label-caps mb-2 flex items-center gap-1.5">
-                    <AlertTriangle className="text-warning size-3.5" /> Possible duplicates within
-                    50 m
+                    <AlertTriangle className="text-warning size-3.5" /> Possible duplicates within{" "}
+                    {formatDistance(50)}
                   </h3>
                   <ul className="space-y-2">
                     {m.duplicates.map((d) => (
@@ -336,7 +337,7 @@ function Body({
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{d.title}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {d.distanceM} m away · {plural(d.scanCount, "scan")} ·{" "}
+                            {formatDistance(d.distanceM)} away · {plural(d.scanCount, "scan")} ·{" "}
                             {d.status.toLowerCase()}
                           </span>
                         </span>
@@ -368,7 +369,7 @@ function Body({
                           name={s.user.name}
                           image={s.user.image}
                           size="sm"
-                          sub={`${formatDistanceToNow(new Date(s.createdAt), { addSuffix: true })} · ±${Math.round(s.accuracyM)} m`}
+                          sub={`${formatDistanceToNow(new Date(s.createdAt), { addSuffix: true })} · ±${formatDistance(s.accuracyM)}`}
                         />
                         <div className="ml-auto flex flex-wrap justify-end gap-1">
                           {s.discoveryRank && (

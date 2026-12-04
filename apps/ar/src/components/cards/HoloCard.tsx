@@ -20,6 +20,7 @@ import { nonBlank } from "@wadzzo/utils/blank";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
 import { platformBranding } from "@wadzzo/platform/branding";
+import { formatDistance } from "@wadzzo/platform/units";
 
 const compact = (n: number) =>
   n >= 1_000 ? `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n);
@@ -767,7 +768,7 @@ function PokemonTcgFront({
         <TcgArtChip align="end" bg="hsl(var(--ar-void))" fg={`hsl(${meta.hsl})`}>
           <DetectionIcon className="h-[3.4cqw] w-[3.4cqw] shrink-0" strokeWidth={2.8} />
           <span className="min-w-0 truncate">
-            {pin.autoCollect ? "Auto" : `${AR_CAPTURE_RADIUS}m`}
+            {pin.autoCollect ? "Auto" : formatDistance(AR_CAPTURE_RADIUS).replace(" ", "")}
           </span>
         </TcgArtChip>
       </div>

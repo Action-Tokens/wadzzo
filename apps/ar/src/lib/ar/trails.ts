@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { formatDistance } from "@wadzzo/platform/units";
+
 import type { RouterOutputs } from "~/utils/api";
 
 /** A trail as the fan app gets it (`trails.get` / `trails.nearby`): stops, path, my progress. */
@@ -34,8 +36,7 @@ export const useFollowTrail = create<{
 
 export const trailColor = (t: { color: string | null }) => t.color ?? "#16a34a";
 
-export const distanceLabel = (m: number) =>
-  m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+export const distanceLabel = (m: number) => formatDistance(m);
 
 /** The stop to go to next: the first not done that isn't locked (or the first not done). */
 export const nextStop = (t: FanTrail) =>

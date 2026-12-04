@@ -51,6 +51,7 @@ export const wadzzoBranding: PlatformBranding = {
     orgEmail: "support@wadzzo.com",
     principals: [{ name: "Arnob Dey", twitter: "ArnobDey_Dev", github: "arnob016" }],
   },
+  units: "metric",
   auth: { requireEmailVerification: true, signInLabel: "Connect wallet" },
   calendar: { productId: "Wadzzo", uidDomain: "wadzzo.com" },
 };

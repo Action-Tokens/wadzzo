@@ -24,6 +24,7 @@ import {
   DeviceOrientationControls,
   LocationBased,
 } from "~/lib/augmented-reality/locationbased-ar";
+import { formatDistance } from "@wadzzo/platform/units";
 
 /** Eye height the camera sits at, metres — a phone held up to look through. */
 const CAMERA_HEIGHT_M = 1.6;
@@ -668,7 +669,7 @@ export function ArSceneWebGL({
               </p>
               <p className="text-ar-dim mt-1 text-[11.5px] leading-relaxed">
                 {pinObjectsRef.current.size === 0
-                  ? `Walk within ${AR_CAPTURE_RADIUS} m of a pin and it'll appear here.`
+                  ? `Walk within ${formatDistance(AR_CAPTURE_RADIUS)} of a pin and it'll appear here.`
                   : "Turn until a pin sits in the crosshair."}
               </p>
             </motion.div>

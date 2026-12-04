@@ -89,6 +89,8 @@ export interface PlatformBranding {
     readonly principals: readonly { name: string; twitter?: string; github?: string }[];
   };
   readonly calendar: { readonly productId: string; readonly uidDomain: string };
+  /** Units distances are shown in: metres/kilometres, or feet/miles. Stored values stay metres. */
+  readonly units: "metric" | "imperial";
   /** How people sign in on this platform. */
   readonly auth: {
     /**

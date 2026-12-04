@@ -1,6 +1,7 @@
 import turfArea from "@turf/area";
 import turfLength from "@turf/length";
 import type { Geometry } from "geojson";
+import { formatArea as formatPlatformArea, formatDistance } from "@wadzzo/platform/units";
 
 type Bounds = [[number, number], [number, number]];
 
@@ -29,16 +30,14 @@ export function featureBounds(geometry: Geometry): Bounds | null {
     : null;
 }
 
-/** "1.2 km", "350 m". */
+/** "1.2 km", "350 m" (or "1.2 mi", "350 ft"). */
 export function formatLength(km: number) {
-  return km >= 1 ? `${km.toFixed(km >= 10 ? 0 : 1)} km` : `${Math.round(km * 1000)} m`;
+  return formatDistance(km * 1000);
 }
 
-/** "2.4 km²", "1,200 m²", "3.1 ha". */
+/** "2.4 km²", "1,200 m²", "3.1 ha" (or "1.2 sq mi", "2.5 acres", "9,000 sq ft"). */
 export function formatArea(m2: number) {
-  if (m2 >= 1_000_000) return `${(m2 / 1_000_000).toFixed(m2 >= 10_000_000 ? 0 : 1)} km²`;
-  if (m2 >= 10_000) return `${(m2 / 10_000).toFixed(1)} ha`;
-  return `${Math.round(m2).toLocaleString()} m²`;
+  return formatPlatformArea(m2);
 }
 
 /** The measurement shown for a feature: length for lines, area + perimeter for areas. */

@@ -48,6 +48,7 @@ import { AiImageButton } from "~/ui/ai/ai-image";
 import { Switch } from "@wadzzo/ui/components/switch";
 import { LocationAddressDisplay } from "~/components/map/address-display";
 import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
+import { RadiusInput, radiusUnit } from "./radius-input";
 
 export { UNLIMITED_COLLECTIONS };
 /** The collection limit as people read it ("Unlimited" for the platform's no-cap value). */
@@ -292,15 +293,13 @@ export function CollectionInputs({
   const radiusField = (
     <div className="space-y-2">
       <Label htmlFor="radius" className="text-sm font-medium">
-        Radius (meters)
+        Radius ({radiusUnit() === "ft" ? "feet" : "meters"})
       </Label>
-      <Input
-        type="number"
-        id="radius"
+      <RadiusInput
+        control={control}
         min={0}
-        {...register("radius", { valueAsNumber: true })}
         className="bg-card border-border focus:ring-ring"
-        placeholder="50"
+        placeholder={radiusUnit() === "ft" ? "165" : "50"}
       />
       {errors.radius && <p className="text-destructive text-sm">{errors.radius.message}</p>}
     </div>

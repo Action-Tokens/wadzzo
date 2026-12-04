@@ -48,6 +48,8 @@ export const clintonCountyBranding: PlatformBranding = {
     orgUrl: "https://www.clintoncounty-ia.gov/",
     principals: [],
   },
+  // US readers: feet and miles.
+  units: "imperial",
   // For now Clinton County accounts are created and signed in without confirming the email.
   auth: { requireEmailVerification: false, signInLabel: "Login" },
   calendar: { productId: "Clinton County", uidDomain: "clintoncounty-ia.gov" },

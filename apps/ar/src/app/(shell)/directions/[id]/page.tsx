@@ -53,7 +53,8 @@ import { AppShell } from "~/components/shell/AppShell";
 import { LocationGate } from "~/components/shell/LocationGate";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
 import { Skeleton } from "~/components/ui/Skeleton";
-import { distanceMeters, formatDistance } from "@wadzzo/ar-core/ar/geo";
+import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance, formatSpeed } from "@wadzzo/platform/units";
 import { formatDuration, formatNavDistance } from "~/lib/ar/navigation";
 import { RARITY_META } from "@wadzzo/ar-core/ar/rarity";
 import { MapLayersButton, MapViewProbe } from "~/components/map/MapLayersSheet";
@@ -560,7 +561,7 @@ export default function DirectionsScreen() {
     distanceMeters({ lng: routeStart[0], lat: routeStart[1] }, fix) > 6
   )
     connectors.push([[fix.lng, fix.lat], routeStart]);
-  const kmh = fix.speed != null && fix.speed >= 0 ? Math.round(fix.speed * 3.6) : null;
+  const speed = formatSpeed(fix.speed != null && fix.speed >= 0 ? fix.speed : NaN);
   const leftMin = progress ? Math.max(1, Math.round(progress.remainingTime / 60)) : 0;
 
   const stepsList = (steps: RouteStep[]) => (
@@ -941,7 +942,11 @@ export default function DirectionsScreen() {
               className="pointer-events-none absolute inset-x-5 z-10 flex justify-between"
               style={{ top: "calc(var(--ar-top-inset) + 14px)" }}
             >
-              <HudStat value={kmh ?? "—"} unit="km/h" label="Speed" />
+              <HudStat
+                value={Number.isFinite(speed.value) ? speed.value : "—"}
+                unit={speed.unit}
+                label="Speed"
+              />
               <HudStat
                 value={
                   leftMin < 60
@@ -991,12 +996,8 @@ export default function DirectionsScreen() {
               style={{ bottom: "calc(env(safe-area-inset-bottom) + 96px)" }}
             >
               <HudStat
-                value={
-                  progress.remaining >= 1000
-                    ? (progress.remaining / 1000).toFixed(1)
-                    : Math.round(progress.remaining / 10) * 10
-                }
-                unit={progress.remaining >= 1000 ? "km" : "m"}
+                value={formatNavDistance(progress.remaining).split(" ")[0]!}
+                unit={formatNavDistance(progress.remaining).split(" ")[1]}
                 label="Distance"
               />
               <HudStat value={arrivalTime(progress.remainingTime)} label="Arrive" align="right" />
@@ -1333,7 +1334,7 @@ export default function DirectionsScreen() {
             )}
             <p className="text-ar-faint mt-3 px-1 text-[11px] leading-relaxed">
               {isMural
-                ? `Get within ${MURAL_SCAN_FROM_M} m and scan it with the Murals camera to earn ${platformBranding.coinName}.`
+                ? `Get within ${formatDistance(MURAL_SCAN_FROM_M)} and scan it with the Murals camera to earn ${platformBranding.coinName}.`
                 : "Get close and this drop becomes collectible in AR."}
             </p>
           </DragSheet>

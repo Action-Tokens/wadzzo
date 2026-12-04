@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Coords, TravelMode } from "@wadzzo/ar-core/ar/types";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
+import { units } from "@wadzzo/platform/units";
 
 /**
  * ── Mapbox Directions ──────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ async function fetchProfile(
     `${DIRECTIONS_URL}/${profile}/` +
     `${from.lng},${from.lat};${to.lng},${to.lat}` +
     `?alternatives=true&geometries=geojson&steps=true&overview=full` +
-    `&voice_instructions=true&voice_units=metric&banner_instructions=true&language=en` +
+    `&voice_instructions=true&voice_units=${units()}&banner_instructions=true&language=en` +
     `&access_token=${token}`;
 
   const res = await fetch(url, { signal });

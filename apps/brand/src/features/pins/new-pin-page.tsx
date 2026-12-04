@@ -73,6 +73,7 @@ import {
 import { pinFormToTemplate, templateToPinForm, type PinFormLike } from "./templates/mapping";
 import { SaveTemplateDialog } from "./templates/save-template-dialog";
 import { TemplatePicker, type PinTemplateRow, type TemplateRow } from "./templates/template-picker";
+import { RadiusInput, radiusUnit } from "~/components/pins/radius-input";
 
 const toInput = (d?: Date) => {
   if (!d) return "";
@@ -502,12 +503,12 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         </>
       )}
       <Field
-        label="Collection radius (m)"
+        label={`Collection radius (${radiusUnit()})`}
         htmlFor="radius"
         error={errors.radius?.message}
         hint="How close fans must be to collect it."
       >
-        <Input id="radius" type="number" min={1} {...register("radius", { valueAsNumber: true })} />
+        <RadiusInput control={control} min={1} />
       </Field>
     </FormSection>
   );
@@ -764,13 +765,12 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
             </Field>
             {card ? (
               // In a card the radius sits beside the type (the page has it by its map).
-              <Field label="Radius (m)" htmlFor="radius" error={errors.radius?.message}>
-                <Input
-                  id="radius"
-                  type="number"
-                  min={1}
-                  {...register("radius", { valueAsNumber: true })}
-                />
+              <Field
+                label={`Radius (${radiusUnit()})`}
+                htmlFor="radius"
+                error={errors.radius?.message}
+              >
+                <RadiusInput control={control} min={1} />
               </Field>
             ) : (
               linkField

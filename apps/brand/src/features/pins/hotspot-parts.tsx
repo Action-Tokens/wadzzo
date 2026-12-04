@@ -10,6 +10,7 @@ import {
   toMapboxFeature,
   type StoredFeature,
 } from "@wadzzo/geo/map-geometry";
+import { formatDistance } from "@wadzzo/platform/units";
 
 /** Shared by the new and edit hotspot pages. */
 
@@ -94,8 +95,7 @@ export function AreaSize({
   shape: "circle" | "rectangle" | "polygon";
 }) {
   const r = feature.properties?.radiusMetres;
-  if (shape === "circle" && r)
-    return <>Circle · {r >= 1000 ? `${(r / 1000).toFixed(2)} km` : `${Math.round(r)} m`} radius</>;
+  if (shape === "circle" && r) return <>Circle · {formatDistance(r, { style: "fine" })} radius</>;
   // Rough extent: the ring's widest span.
   const ring = feature.geometry.coordinates[0] ?? [];
   let max = 0;
@@ -105,8 +105,7 @@ export function AreaSize({
   const label = shape === "rectangle" ? "Rectangle" : "Polygon";
   return (
     <>
-      {label} · about {max >= 1000 ? `${(max / 1000).toFixed(2)} km` : `${Math.round(max)} m`}{" "}
-      across
+      {label} · about {formatDistance(max, { style: "fine" })} across
     </>
   );
 }

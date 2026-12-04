@@ -52,6 +52,7 @@ import { useCoinBalance, useNearbyMurals, useSubmitMuralScan } from "~/lib/mural
 import { useMuralSweep, type SweepSlot } from "~/lib/murals/useMuralSweep";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { platformBranding } from "@wadzzo/platform/branding";
+import { formatDistance } from "@wadzzo/platform/units";
 
 /**
  * ── /murals ────────────────────────────────────────────────────────────────
@@ -534,7 +535,7 @@ export default function MuralsScreen() {
                 className={roughGps ? "text-warning" : "text-rarity-epic"}
               />
               {roughGps
-                ? `Location rough · ±${Math.round(fix.accuracy)} m`
+                ? `Location rough · ±${formatDistance(fix.accuracy)}`
                 : `${nearbyCount} mural${nearbyCount === 1 ? "" : "s"} nearby`}
             </span>
           </div>

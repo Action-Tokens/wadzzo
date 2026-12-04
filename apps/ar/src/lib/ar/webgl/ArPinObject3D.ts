@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
 import type { ArPin } from "@wadzzo/ar-core/ar/types";
+import { formatDistance } from "@wadzzo/platform/units";
 
 import { RARITY_HSL } from "./rarityColor";
 
@@ -432,7 +433,7 @@ export class ArPinObject3D {
     if (this.distanceM != null) {
       ctx.font = "700 42px ui-sans-serif, system-ui, sans-serif";
       ctx.fillStyle = rarity;
-      ctx.fillText(`${formatMetres(this.distanceM)} away`, padX, y);
+      ctx.fillText(`${formatDistance(this.distanceM)} away`, padX, y);
     }
     ctx.font = "600 26px ui-sans-serif, system-ui, sans-serif";
     ctx.fillStyle = "rgba(198, 224, 208, 0.6)";
@@ -665,11 +666,6 @@ function truncate(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
     out = out.slice(0, -1);
   }
   return `${out}…`;
-}
-
-/** Metres for a card that has to stay readable at a glance. */
-function formatMetres(m: number): string {
-  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
 function animateOpacity(

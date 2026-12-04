@@ -19,6 +19,7 @@ import {
   type LatLng,
   type StoredFeature,
 } from "@wadzzo/geo/map-geometry";
+import { formatDistance } from "@wadzzo/platform/units";
 
 /** Smaller than this is almost certainly a mis-click, not a hotspot. */
 const MIN_SPAN_M = 10;
@@ -422,9 +423,9 @@ export function DrawTool({
             )}
           >
             {tooSmall
-              ? `That's under ${MIN_SPAN_M} m across — make the area bigger.`
+              ? `That's under ${formatDistance(MIN_SPAN_M)} across — make the area bigger.`
               : large
-                ? `That's about ${Math.round(extent / 1000)} km across — pins will be spread very thin. Sure?`
+                ? `That's about ${formatDistance(extent)} across — pins will be spread very thin. Sure?`
                 : info.hint[points.length === 0 ? 0 : 1]}
           </p>
         )}

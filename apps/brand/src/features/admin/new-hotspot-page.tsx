@@ -54,6 +54,7 @@ import {
 import { toastFormErrors } from "~/utils/form-errors";
 import { api } from "~/utils/api";
 import { BrandPicker } from "~/features/admin/brand-picker";
+import { formatDistance } from "@wadzzo/platform/units";
 
 type HotspotForm = z.infer<typeof createHotspotFormSchema>;
 
@@ -709,8 +710,7 @@ function AreaSize({
   shape: HotspotForm["hotspotShape"];
 }) {
   const r = feature.properties?.radiusMetres;
-  if (shape === "circle" && r)
-    return <>Circle · {r >= 1000 ? `${(r / 1000).toFixed(2)} km` : `${Math.round(r)} m`} radius</>;
+  if (shape === "circle" && r) return <>Circle · {formatDistance(r, { style: "fine" })} radius</>;
   // Rough extent: the ring's widest span.
   const ring = feature.geometry.coordinates[0] ?? [];
   let max = 0;
@@ -720,8 +720,7 @@ function AreaSize({
   const label = shape === "rectangle" ? "Rectangle" : "Polygon";
   return (
     <>
-      {label} · about {max >= 1000 ? `${(max / 1000).toFixed(2)} km` : `${Math.round(max)} m`}{" "}
-      across
+      {label} · about {formatDistance(max, { style: "fine" })} across
     </>
   );
 }

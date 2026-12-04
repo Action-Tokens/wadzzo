@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Loader2, MapPin, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { distanceMeters, formatDistance } from "@wadzzo/ar-core/ar/geo";
+import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance } from "@wadzzo/platform/units";
 import type { ArPin, Coords, GeoFix } from "@wadzzo/ar-core/ar/types";
 import { api } from "~/utils/api";
 

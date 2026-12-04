@@ -22,7 +22,8 @@ import { EmbedMap, type EmbedMapHandle, type Viewport } from "~/components/embed
 import type { MapMural } from "~/components/map/MuralMarker";
 import { MapSearch, MapSearchButton } from "~/components/map/MapSearch";
 import { RarityPlate } from "~/components/ui/Badges";
-import { distanceMeters, formatDistance } from "@wadzzo/ar-core/ar/geo";
+import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance } from "@wadzzo/platform/units";
 import { muralQueryBox } from "~/lib/murals/area";
 import { applyTheme, setMapMode, useCan3d, useMapMode } from "~/lib/ar/theme";
 import type { ArPin, ArPinType, Coords, GeoFix } from "@wadzzo/ar-core/ar/types";

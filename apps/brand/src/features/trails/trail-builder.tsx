@@ -74,6 +74,7 @@ import {
   type TrailDraft,
 } from "./builder-store";
 import { distanceLabel, STATUS_TONE, type TrailView } from "./trail-lines";
+import { formatDistance } from "@wadzzo/platform/units";
 
 const toInput = (d: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -260,7 +261,7 @@ export function TrailBuilder({
       );
     else
       toast(
-        `${r.followed} of ${r.tried} sections follow your track. Sections with a stop more than 150 m from it are kept as they were: move the stop closer or draw them.`,
+        `${r.followed} of ${r.tried} sections follow your track. Sections with a stop more than ${formatDistance(150)} from it are kept as they were: move the stop closer or draw them.`,
       );
   };
   const routed = Object.keys(draft.routes).length > 0;

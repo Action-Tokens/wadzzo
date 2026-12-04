@@ -7,9 +7,9 @@ import {
   compassPoint,
   bearingDegrees,
   distanceMeters,
-  formatDistance,
   travelMinutes,
 } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance } from "@wadzzo/platform/units";
 import { pinStatus, timeRemaining } from "@wadzzo/ar-core/ar/rarity";
 import type { ArPin, GeoFix, TravelMode } from "@wadzzo/ar-core/ar/types";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -233,7 +233,7 @@ function PinSheetBody({
               Directions &middot; {formatDistance(distance ?? 0)}
             </ArButton>
             <p className="text-ar-faint text-center text-[11px]">
-              Get within {AR_CAPTURE_RADIUS} m to capture this one.
+              Get within {formatDistance(AR_CAPTURE_RADIUS)} to capture this one.
             </p>
           </>
         ) : (

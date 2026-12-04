@@ -11,6 +11,7 @@ import { env } from "~/env";
 
 import { TERRA_PREFIX } from "./draw/terra";
 import { useEditor } from "./state/editor-store";
+import { units } from "@wadzzo/platform/units";
 
 /**
  * The editor's map: plain mapbox-gl (the drawing tools need the raw map), showing the draft as
@@ -186,7 +187,7 @@ export function MapCanvas({
     });
     markLoaded(m, doc, theme);
     // Zoom and compass are our own (MapControls, top right).
-    m.addControl(new mapboxgl.ScaleControl(), "bottom-left");
+    m.addControl(new mapboxgl.ScaleControl({ unit: units() }), "bottom-left");
     const ro = new ResizeObserver(() => m.resize());
     ro.observe(container.current);
     m.on("load", () => {

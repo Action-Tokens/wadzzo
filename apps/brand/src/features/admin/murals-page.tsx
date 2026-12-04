@@ -37,6 +37,7 @@ import { InsightsPanel } from "./mural-review/insights-panel";
 import { MuralPreviewSheet } from "./mural-review/preview-sheet";
 import { RejectDialog } from "./mural-review/reject-dialog";
 import { SettingsPanel } from "./mural-review/settings-panel";
+import { formatDistance } from "@wadzzo/platform/units";
 
 const VIEWS: View[] = ["pending", "gathering", "approved", "rejected", "insights", "settings"];
 const LISTS = new Set<View>(["pending", "gathering", "approved", "rejected"]);
@@ -328,7 +329,7 @@ function Flags({ m }: { m: MuralRow }) {
     items.push({
       icon: Copy,
       label: "Possible duplicate",
-      title: `${plural(m.flags.duplicates, "other mural")} within 50 m`,
+      title: `${plural(m.flags.duplicates, "other mural")} within ${formatDistance(50)}`,
     });
   if (!items.length) return null;
   return (

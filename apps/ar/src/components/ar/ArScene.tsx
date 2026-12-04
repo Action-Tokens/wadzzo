@@ -3,12 +3,8 @@ import { ChevronLeft, Navigation, ScanLine, Zap } from "lucide-react";
 import { useRouter } from "~/lib/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import {
-  AR_CAPTURE_RADIUS,
-  bearingDegrees,
-  distanceMeters,
-  formatDistance,
-} from "@wadzzo/ar-core/ar/geo";
+import { AR_CAPTURE_RADIUS, bearingDegrees, distanceMeters } from "@wadzzo/ar-core/ar/geo";
+import { formatDistance } from "@wadzzo/platform/units";
 import { angleDelta } from "~/lib/ar/heading";
 import { pinStatus, RARITY_META } from "@wadzzo/ar-core/ar/rarity";
 import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
@@ -328,7 +324,7 @@ export function ArScene({
               </p>
               <p className="text-ar-dim mt-1 text-[11.5px] leading-relaxed">
                 {placed.length === 0
-                  ? `Walk within ${AR_CAPTURE_RADIUS} m of a pin and it'll appear here.`
+                  ? `Walk within ${formatDistance(AR_CAPTURE_RADIUS)} of a pin and it'll appear here.`
                   : manual
                     ? "Drag to look around. Line a pin up with the crosshair."
                     : "Turn until a pin sits in the crosshair."}
