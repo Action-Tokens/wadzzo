@@ -11,19 +11,21 @@ import {
 } from "../units";
 
 describe("units", () => {
-  it("Clinton County reads feet and miles, Wadzzo metres", () => {
+  it("Clinton County and Wadzzo read feet and miles", () => {
     expect(getPlatformBranding("clintoncounty").units).toBe("imperial");
-    expect(getPlatformBranding("wadzzo").units).toBe("metric");
-    expect(units()).toBe("metric");
+    expect(getPlatformBranding("wadzzo").units).toBe("imperial");
+    expect(units()).toBe("imperial");
+    expect(formatDistance(75)).toBe("246 ft");
   });
 
-  it("formats metric distances as before", () => {
-    expect(formatDistance(84.3)).toBe("84 m");
-    expect(formatDistance(1234)).toBe("1.2 km");
-    expect(formatDistance(147, { style: "nav" })).toBe("150 m");
-    expect(formatDistance(23, { style: "nav" })).toBe("25 m");
-    expect(formatDistance(12_400, { style: "nav" })).toBe("12 km");
-    expect(formatDistance(1234, { style: "fine" })).toBe("1.23 km");
+  it("formats metric distances", () => {
+    const metric = { units: "metric" } as const;
+    expect(formatDistance(84.3, metric)).toBe("84 m");
+    expect(formatDistance(1234, metric)).toBe("1.2 km");
+    expect(formatDistance(147, { ...metric, style: "nav" })).toBe("150 m");
+    expect(formatDistance(23, { ...metric, style: "nav" })).toBe("25 m");
+    expect(formatDistance(12_400, { ...metric, style: "nav" })).toBe("12 km");
+    expect(formatDistance(1234, { ...metric, style: "fine" })).toBe("1.23 km");
     expect(formatDistance(Number.NaN)).toBe("—");
   });
 
@@ -39,17 +41,17 @@ describe("units", () => {
   });
 
   it("formats areas and speeds", () => {
-    expect(formatArea(1200)).toBe("1,200 m²");
-    expect(formatArea(30_000)).toBe("3.0 ha");
+    expect(formatArea(1200, { units: "metric" })).toBe("1,200 m²");
+    expect(formatArea(30_000, { units: "metric" })).toBe("3.0 ha");
     expect(formatArea(10_000, { units: "imperial" })).toBe("2.5 acres");
     expect(formatArea(100, { units: "imperial" })).toBe("1,076 sq ft");
-    expect(formatSpeed(10)).toEqual({ value: 36, unit: "km/h" });
+    expect(formatSpeed(10, { units: "metric" })).toEqual({ value: 36, unit: "km/h" });
     expect(formatSpeed(10, { units: "imperial" })).toEqual({ value: 22, unit: "mph" });
   });
 
   it("round-trips the radius input unit", () => {
     expect(metresToShort(30.48, { units: "imperial" })).toBeCloseTo(100);
     expect(shortToMetres(100, { units: "imperial" })).toBeCloseTo(30.48);
-    expect(shortToMetres(50)).toBe(50);
+    expect(shortToMetres(50, { units: "metric" })).toBe(50);
   });
 });

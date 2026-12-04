@@ -104,8 +104,8 @@ describe("navigation", () => {
   });
 
   it("rounds distances like a driver reads them", () => {
-    expect(formatNavDistance(147)).toBe("150 m");
-    expect(formatNavDistance(23)).toBe("25 m");
-    expect(formatNavDistance(1234)).toBe("1.2 km");
+    expect(formatNavDistance(147)).toBe("480 ft");
+    expect(formatNavDistance(23)).toBe("80 ft");
+    expect(formatNavDistance(1234)).toBe("0.8 mi");
   });
 });
