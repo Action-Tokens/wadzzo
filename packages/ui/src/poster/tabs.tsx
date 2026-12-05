@@ -24,6 +24,9 @@ export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof
     <BaseTrigger
       className={cn(
         "font-hud tracking-wide uppercase",
+        // No focus box around a tab when it's picked: the underline / fill already shows which one
+        // is open. Keyboard focus still darkens the label.
+        "focus-visible:text-foreground focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none",
         "group-data-[variant=default]/tabs-list:blob group-data-[variant=default]/tabs-list:data-[state=active]:bg-primary group-data-[variant=default]/tabs-list:data-[state=active]:text-primary-foreground group-data-[variant=default]/tabs-list:px-4 group-data-[variant=default]/tabs-list:text-base group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none",
         "group-data-[variant=line]/tabs-list:after:bg-primary group-data-[variant=line]/tabs-list:px-3.5 group-data-[variant=line]/tabs-list:py-3 group-data-[variant=line]/tabs-list:text-xl group-data-[variant=line]/tabs-list:after:h-[3px]",
         className,
