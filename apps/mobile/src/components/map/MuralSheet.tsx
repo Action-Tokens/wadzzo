@@ -10,6 +10,7 @@ import { distanceMeters, formatDistance } from "~/lib/ar/geo";
 import type { GeoFix } from "~/lib/ar/types";
 import { useMural, type AreaMural } from "~/lib/murals/api";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 const SCAN_FROM_M = 100;
 
@@ -18,6 +19,8 @@ const SCAN_FROM_M = 100;
  * scan photos), distance, your numbers, and "Scan this mural" when close.
  */
 export function MuralSheet({ mural, dailyLimit, fix, onClose }: { mural: AreaMural | null; dailyLimit: number; fix: GeoFix | null; onClose: () => void }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c } = useColors();
   const detail = useMural(mural?.id ?? "");
   const mine = detail.data?.mine;

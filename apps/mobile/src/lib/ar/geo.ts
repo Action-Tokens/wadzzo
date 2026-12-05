@@ -1,4 +1,5 @@
 // Ported verbatim from wadzzoAR/src/lib/ar/geo.ts @ 3437383 — keep in sync with the web.
+import { formatDistance as formatUnits } from "~/lib/units";
 import type { Coords } from "./types";
 
 /** Mean Earth radius, metres. */
@@ -78,9 +79,7 @@ export const AR_CAPTURE_RADIUS = 75;
  * 84.3 metres — and kilometres keep one decimal so the number still moves.
  */
 export function formatDistance(meters: number): string {
-  if (!Number.isFinite(meters)) return "—";
-  if (meters < 1000) return `${Math.round(meters)} m`;
-  return `${(meters / 1000).toFixed(1)} km`;
+  return formatUnits(meters);
 }
 
 /** Compass point for a bearing — "NE", "SSW". Eight points is plenty. */

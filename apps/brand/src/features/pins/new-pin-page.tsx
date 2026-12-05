@@ -73,7 +73,7 @@ import {
 import { pinFormToTemplate, templateToPinForm, type PinFormLike } from "./templates/mapping";
 import { SaveTemplateDialog } from "./templates/save-template-dialog";
 import { TemplatePicker, type PinTemplateRow, type TemplateRow } from "./templates/template-picker";
-import { RadiusInput, radiusUnit } from "~/components/pins/radius-input";
+import { RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
 
 const toInput = (d?: Date) => {
   if (!d) return "";
@@ -503,7 +503,11 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         </>
       )}
       <Field
-        label={`Collection radius (${radiusUnit()})`}
+        label={
+          <>
+            Collection radius (<RadiusUnit />)
+          </>
+        }
         htmlFor="radius"
         error={errors.radius?.message}
         hint="How close fans must be to collect it."
@@ -766,7 +770,11 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
             {card ? (
               // In a card the radius sits beside the type (the page has it by its map).
               <Field
-                label={`Radius (${radiusUnit()})`}
+                label={
+                  <>
+                    Radius (<RadiusUnit />)
+                  </>
+                }
                 htmlFor="radius"
                 error={errors.radius?.message}
               >

@@ -14,6 +14,7 @@ import {
   MapPinned,
   Package,
   Pencil,
+  SlidersHorizontal,
   Sparkles,
   Target,
   UserRound,
@@ -59,6 +60,7 @@ import { abbreviateAddress } from "@wadzzo/utils/address";
 
 import { AiConnectionsTab } from "./ai-connections-tab";
 import { PageAssetTab } from "./page-asset-tab";
+import { PreferencesTab } from "./preferences-tab";
 import { VANITY_HOST, VanityUrlTab } from "./vanity-url-tab";
 
 type Overview = NonNullable<RouterOutputs["fan"]["creator"]["profileOverview"]>;
@@ -71,7 +73,8 @@ type Tab =
   | "membership"
   | "vanity"
   | "home-area"
-  | "ai";
+  | "ai"
+  | "preferences";
 const BIO_MAX = 100;
 
 /**
@@ -143,6 +146,7 @@ function Profile({ data }: { data: Overview }) {
     { id: "vanity", label: "Vanity URL", icon: Link2 },
     { id: "home-area", label: "Home area", icon: MapPinned },
     { id: "ai", label: "AI connections", icon: Sparkles },
+    { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   ];
   const visible = tabs.filter((t) => !t.gated || navPermission);
   const param = search?.get("tab") as Tab | null;
@@ -288,7 +292,7 @@ function Profile({ data }: { data: Overview }) {
       <Tabs value={tab} onValueChange={setTab} className="mt-8">
         <TabsList variant="line" className="h-auto w-full flex-wrap justify-start">
           {visible.map((t) => (
-            // Nine tabs: the smaller line-tab size keeps them on one row on a desktop; narrower, they wrap.
+            // Ten tabs: the smaller line-tab size keeps them on one row on a desktop; narrower, they wrap.
             <TabsTrigger
               key={t.id}
               value={t.id}
@@ -330,6 +334,9 @@ function Profile({ data }: { data: Overview }) {
         </TabsContent>
         <TabsContent value="ai" className="mt-5">
           <AiConnectionsTab />
+        </TabsContent>
+        <TabsContent value="preferences" className="mt-5">
+          <PreferencesTab />
         </TabsContent>
         <TabsContent value="vanity" className="mt-5">
           <VanityUrlTab

@@ -47,6 +47,7 @@ import { Skeleton } from "~/components/ui/Skeleton";
 import { Text } from "~/components/ui/Text";
 import { usePinQuery } from "~/lib/api/queries";
 import { distanceMeters, formatDistance } from "~/lib/ar/geo";
+import { formatSpeed, useDistanceUnits } from "~/lib/units";
 import { useGeolocation, useHeading } from "~/lib/ar/location";
 import { formatDuration, formatNavDistance } from "~/lib/ar/navigation";
 import type { TravelMode } from "~/lib/ar/types";
@@ -187,6 +188,8 @@ function HudStat({ value, unit, label, right }: { value: ReactNode; unit?: strin
  * releases follow and shows Re-centre.
  */
 export default function DirectionsScreen() {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c, rarity: rc } = useColors();
   const theme = useResolvedTheme();
   const { mode: mapMode, is3d, toggle: toggleMapMode } = useMapMode();
@@ -355,7 +358,7 @@ export default function DirectionsScreen() {
   if (routeEnd && distanceMeters({ lng: routeEnd[0], lat: routeEnd[1] }, target) > 6) connectors.push([routeEnd, [target.lng, target.lat]]);
   const routeStart = route?.coordinates[0];
   if (!navigating && routeStart && distanceMeters({ lng: routeStart[0], lat: routeStart[1] }, fix) > 6) connectors.push([[fix.lng, fix.lat], routeStart]);
-  const kmh = fix.speed != null && fix.speed >= 0 ? Math.round(fix.speed * 3.6) : null;
+  const speed = fix.speed != null && fix.speed >= 0 ? formatSpeed(fix.speed) : null;
   const leftMin = progress ? Math.max(1, Math.round(progress.remainingTime / 60)) : 0;
   const dialSize = Math.min(300, Math.round(winH * 0.38));
   const previewSnaps = [0, Math.round(winH * 0.5), Math.round(winH * 0.86)];
@@ -625,7 +628,7 @@ export default function DirectionsScreen() {
       {navigating && hud && progress && !nav?.arrived && (
         <>
           <View pointerEvents="none" style={{ position: "absolute", left: 20, right: 20, top: insets.top + 12, flexDirection: "row", justifyContent: "space-between" }}>
-            <HudStat value={kmh ?? "—"} unit="km/h" label="Speed" />
+            <HudStat value={speed?.value ?? "—"} unit={speed?.unit ?? formatSpeed(0).unit} label="Speed" />
             <HudStat value={leftMin < 60 ? leftMin : `${Math.floor(leftMin / 60)}:${String(leftMin % 60).padStart(2, "0")}`} unit={leftMin < 60 ? "min" : "h"} label="Time left" right />
           </View>
           <View style={{ position: "absolute", left: 10, right: 10, top: insets.top + 92, flexDirection: "row", justifyContent: "space-between" }}>
@@ -646,7 +649,7 @@ export default function DirectionsScreen() {
             {street || turnText}
           </Text>
           <View pointerEvents="none" style={{ position: "absolute", left: 20, right: 20, bottom: insets.bottom + 96, flexDirection: "row", justifyContent: "space-between" }}>
-            <HudStat value={progress.remaining >= 1000 ? (progress.remaining / 1000).toFixed(1) : Math.round(progress.remaining / 10) * 10} unit={progress.remaining >= 1000 ? "km" : "m"} label="Distance" />
+            <HudStat value={formatNavDistance(progress.remaining).split(" ")[0]} unit={formatNavDistance(progress.remaining).split(" ")[1]} label="Distance" />
             <HudStat value={<ArrivalTime seconds={progress.remainingTime} />} label="Arrive" right />
           </View>
           <View style={{ position: "absolute", left: 0, right: 0, bottom: insets.bottom + 22, flexDirection: "row", justifyContent: "center", gap: 12 }}>
@@ -882,7 +885,7 @@ export default function DirectionsScreen() {
             </>
           )}
           <Text className="mt-3 px-1 text-[11px] leading-5 text-ar-faint">
-            {isMural ? `Get within ${MURAL_SCAN_FROM_M} m and scan it with the Murals camera to earn Wadzzo Coins.` : "Get close and this drop becomes collectible in AR."}
+            {isMural ? `Get within ${formatDistance(MURAL_SCAN_FROM_M)} and scan it with the Murals camera to earn Wadzzo Coins.` : "Get close and this drop becomes collectible in AR."}
           </Text>
         </DragSheet>
       )}

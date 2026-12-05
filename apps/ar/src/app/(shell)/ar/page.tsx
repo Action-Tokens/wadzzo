@@ -15,6 +15,7 @@ import { useCamera } from "~/lib/ar/useCamera";
 import { useDeviceHeading } from "~/lib/ar/useDeviceHeading";
 import { useGeolocation } from "~/lib/ar/useGeolocation";
 import { useCollectPin, useDiscoveryPins } from "~/lib/ar/usePins";
+import { units } from "@wadzzo/platform/units";
 
 /**
  * ── /ar ────────────────────────────────────────────────────────────────────
@@ -214,7 +215,7 @@ export default function ArScreen() {
       }
       setCaptureError(null);
       collectPin.mutate(
-        { locationId: pin.id, lat: fix.lat, lng: fix.lng },
+        { locationId: pin.id, lat: fix.lat, lng: fix.lng, units: units() },
         {
           onSuccess: () => {
             feedback.captured(pin.rarity);

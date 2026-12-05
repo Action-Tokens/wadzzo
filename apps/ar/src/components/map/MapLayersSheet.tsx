@@ -131,14 +131,9 @@ export function MapLayersSheet({
   );
 }
 
-/** Where the map was last looked at, for the map type previews (Settings has no map). */
-export function lastMapView(): PreviewView {
-  return lastView;
-}
-
 /**
  * The map type (with a preview of each at `view`), 2D / 3D and Terrain. In the map style sheet
- * (trail and directions maps) and under Map in Settings; every map in the app shares the choice.
+ * (trail and directions maps); every map in the app shares the choice.
  */
 export function MapStyleOptions({ view }: { view: PreviewView }) {
   const base = useMapBase();

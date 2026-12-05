@@ -10,6 +10,7 @@ import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
 import { pinStatus } from "~/lib/ar/rarity";
 import type { ArPin } from "~/lib/ar/types";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 export interface NearbyPin {
   pin: ArPin;
@@ -27,6 +28,8 @@ const GAP = 10;
 // Memoized: the map screen re-renders on every GPS/compass update, and each
 // re-render handed the FlatList a new renderItem, re-rendering every card.
 export const NearbyStrip = memo(function NearbyStrip({ items, selectedId, onSelect, loading = false }: { items: NearbyPin[]; selectedId: string | null; onSelect: (id: string) => void; loading?: boolean }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c, rarity: rc } = useColors();
   const list = useRef<FlatList<NearbyPin>>(null);
 

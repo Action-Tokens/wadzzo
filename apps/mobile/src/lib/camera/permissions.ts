@@ -1,6 +1,8 @@
 import { Camera as ExpoCamera } from "expo-camera";
 import * as Location from "expo-location";
 
+import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
+
 /**
  * ── Camera permissions ─────────────────────────────────────────────────────
  *
@@ -18,7 +20,13 @@ export type PermStates = Partial<Record<PermKey, PermState>>;
 
 export const PERMISSION_INFO: Record<PermKey, { title: string; why: string }> = {
   camera: { title: "Camera", why: "The live view drops are drawn over. Nothing is recorded or uploaded." },
-  location: { title: "Location", why: "Works out which drops are within 75 m of you, and where to place them." },
+  location: {
+    title: "Location",
+    // A getter: the text follows the person's distance units.
+    get why() {
+      return `Works out which drops are within ${formatDistance(AR_CAPTURE_RADIUS)} of you, and where to place them.`;
+    },
+  },
   motion: { title: "Motion & compass", why: "Tells us which way you're facing so a pin stays put when you turn." },
 };
 

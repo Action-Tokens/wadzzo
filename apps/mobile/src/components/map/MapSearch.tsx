@@ -12,6 +12,7 @@ import { usePinSearch } from "~/lib/api/queries";
 import { distanceMeters, formatDistance } from "~/lib/ar/geo";
 import type { ArPin, Coords, GeoFix } from "~/lib/ar/types";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 const MAX_PINS = 8;
 const MAX_PLACES = 5;
@@ -54,6 +55,8 @@ export function MapSearch({
   onPickPin: (pin: ArPin) => void;
   onPickPlace: (coords: Coords) => void;
 }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c } = useColors();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");

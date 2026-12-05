@@ -41,6 +41,7 @@ import {
 } from "~/lib/ar/usePins";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
+import { units } from "@wadzzo/platform/units";
 
 /**
  * ── Map ────────────────────────────────────────────────────────────────────
@@ -241,7 +242,7 @@ export default function MapScreen() {
     pending.current = true;
     const id = setTimeout(() => {
       collectPin.mutate(
-        { locationId: next.id, lat: fix.lat, lng: fix.lng },
+        { locationId: next.id, lat: fix.lat, lng: fix.lng, units: units() },
         {
           onSuccess: () => {
             setToast(`Auto-collected ${next.title}`);

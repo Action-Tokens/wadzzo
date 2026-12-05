@@ -8,6 +8,7 @@ import { Text } from "~/components/ui/Text";
 import { formatDistance } from "~/lib/ar/geo";
 import { useDecorativeMotion } from "~/lib/motion";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 /**
  * HUD pieces over the Viro scene — ports of the web AR scene's DOM chrome
@@ -113,6 +114,8 @@ export function EdgeArrows({ items }: { items: { id: string; yaw: number; distan
 }
 
 function Edge({ side, color, distance }: { side: "left" | "right"; color: string; distance: number }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const liveX = useDecorativeMotion();
   const x = useSharedValue(0);
   useEffect(() => {

@@ -3,19 +3,29 @@
 import { useState } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 
-import { metresToShort, shortToMetres, shortUnit } from "@wadzzo/platform/units";
+import {
+  metresToShort,
+  shortToMetres,
+  shortUnit,
+  type DistanceUnits,
+} from "@wadzzo/platform/units";
 import { Input } from "@wadzzo/ui/poster/input";
 
-/** "Collection radius (ft)": the unit the radius input is typed in on this platform. */
-export const radiusUnit = shortUnit;
+import { useDistanceUnits } from "~/lib/use-distance-units";
 
-const toText = (m: unknown) =>
+/** "ft" or "m": the unit the radius is typed in, as text for a label ("Collection radius (ft)"). */
+export function RadiusUnit({ long = false }: { long?: boolean }) {
+  const unit = shortUnit({ units: useDistanceUnits() });
+  return <>{long ? (unit === "ft" ? "feet" : "meters") : unit}</>;
+}
+
+const toText = (m: unknown, units: DistanceUnits) =>
   typeof m === "number" && Number.isFinite(m)
-    ? String(Math.round(metresToShort(m) * 100) / 100)
+    ? String(Math.round(metresToShort(m, { units }) * 100) / 100)
     : "";
 
 /**
- * A pin radius typed in the platform's units (metres, or feet on US platforms). The form value
+ * A pin radius typed in the person's units (feet or metres). The form value
  * stays metres either way, so saving, previews and templates don't change.
  */
 export function RadiusInput<T extends FieldValues>({
@@ -35,14 +45,16 @@ export function RadiusInput<T extends FieldValues>({
   placeholder?: string;
 }) {
   const { field } = useController({ control, name });
-  // What the box shows, and the metres it stands for. A value set from outside (a template,
-  // Ask AI) differs from those metres, so the box is refilled from it.
+  const units = useDistanceUnits();
+  // What the box shows, the metres it stands for and its units. A value set from outside (a
+  // template, Ask AI), or the units settling after the first render, refills the box.
   const [shown, setShown] = useState(() => ({
     metres: field.value as unknown,
-    text: toText(field.value),
+    units,
+    text: toText(field.value, units),
   }));
-  if (!Object.is(field.value, shown.metres))
-    setShown({ metres: field.value, text: toText(field.value) });
+  if (!Object.is(field.value, shown.metres) || units !== shown.units)
+    setShown({ metres: field.value, units, text: toText(field.value, units) });
 
   return (
     <Input
@@ -51,15 +63,15 @@ export function RadiusInput<T extends FieldValues>({
       ref={field.ref}
       type="number"
       step="any"
-      min={min === undefined ? undefined : Math.ceil(metresToShort(min))}
+      min={min === undefined ? undefined : Math.ceil(metresToShort(min, { units }))}
       className={className}
       placeholder={placeholder}
       value={shown.text}
       onBlur={field.onBlur}
       onChange={(e) => {
         const n = e.target.valueAsNumber;
-        const metres = Number.isFinite(n) ? shortToMetres(n) : NaN;
-        setShown({ metres, text: e.target.value });
+        const metres = Number.isFinite(n) ? shortToMetres(n, { units }) : NaN;
+        setShown({ metres, units, text: e.target.value });
         field.onChange(metres);
       }}
     />

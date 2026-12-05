@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { Box, Camera, Coins, Footprints, Frame, LogOut, MonitorSmartphone, Moon, Pencil, Sun, Trash2, Users, Vibrate, Volume2, Wallet, Zap, type LucideIcon } from "lucide-react-native";
+import { Box, Camera, Coins, Footprints, Frame, LogOut, MonitorSmartphone, Moon, Pencil, Ruler, Sun, Trash2, Users, Vibrate, Volume2, Wallet, Zap, type LucideIcon } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ import { RARITY_META, RARITY_ORDER } from "~/lib/ar/rarity";
 import type { ArSettings } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
 import { pickFromLibrary } from "~/lib/media";
+import { useDistanceUnits, useUnitsPreference, type DistanceUnits } from "~/lib/units";
 import { useColors, useMapMode, useResolvedTheme, useThemePreference, type ThemePreference } from "~/theme/theme";
 
 const AVATAR_FALLBACK = require("../../assets/brand/wadzzo-mark.png");
@@ -193,6 +194,7 @@ function SignedIn() {
               </View>
             </View>
           </Bevel>
+          <UnitsSetting />
         </Section>
 
         {/* Settings */}
@@ -495,5 +497,38 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+const UNIT_OPTIONS: { value: DistanceUnits; label: string; sample: string }[] = [
+  { value: "imperial", label: "Feet & miles", sample: "250 ft · 1.2 mi" },
+  { value: "metric", label: "Meters & km", sample: "75 m · 1.9 km" },
+];
+
+/** Feet & miles (default) or meters & km, for every distance in the app. */
+function UnitsSetting() {
+  const { c } = useColors();
+  const units = useDistanceUnits();
+  const setUnits = useUnitsPreference((s) => s.setUnits);
+  return (
+    <Bevel className="mt-2.5 flex-row items-start gap-3 rounded-ar p-3.5" style={{ borderRadius: 16 }}>
+      <IconTile icon={Ruler} on />
+      <View className="min-w-0 flex-1">
+        <Text className="font-hud text-[12.5px] font-bold uppercase tracking-[1.2px] text-ar-text">Distance units</Text>
+        <Text className="mt-1 text-[11.5px] leading-5 text-ar-faint">How far pins, trails and directions read.</Text>
+        <View className="mt-3 flex-row gap-1 rounded-[12px] border border-ar-line-bright bg-ar-surface-3 p-1" accessibilityRole="radiogroup">
+          {UNIT_OPTIONS.map(({ value, label, sample }) => {
+            const active = units === value;
+            const fg = active ? c("ar-green-hot") : c("ar-text-faint");
+            return (
+              <Pressable key={value} onPress={() => setUnits(value)} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={label} className="flex-1 items-center justify-center gap-1 rounded-[9px] py-2" style={{ backgroundColor: active ? c("ar-green", 0.2) : "transparent" }}>
+                <Text className="font-hud text-[10px] font-bold uppercase tracking-[0.8px]" style={{ color: fg }}>{label}</Text>
+                <Text className="text-[10.5px]" style={{ color: fg, opacity: 0.8 }}>{sample}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </Bevel>
   );
 }

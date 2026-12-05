@@ -14,6 +14,7 @@ import { pinStatus, timeRemaining } from "~/lib/ar/rarity";
 import type { ArPin, GeoFix, TravelMode } from "~/lib/ar/types";
 import { cn } from "~/lib/utils";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 const MODES: { id: TravelMode; icon: LucideIcon; label: string }[] = [
   { id: "walk", icon: Footprints, label: "Walk" },
@@ -42,6 +43,8 @@ export const PinSheet = memo(function PinSheet({ pin, fix, onClose, onCapture, o
 });
 
 function Body({ pin, fix, mode, setMode, onCapture, onDirections, onClose }: { pin: ArPin; fix: GeoFix | null; mode: TravelMode; setMode: (m: TravelMode) => void; onCapture: (p: ArPin) => void; onDirections: (p: ArPin, m: TravelMode) => void; onClose: () => void }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c } = useColors();
   const status = pinStatus(pin);
   const ends = timeRemaining(pin.endsAt);
@@ -124,7 +127,7 @@ function Body({ pin, fix, mode, setMode, onCapture, onDirections, onClose }: { p
             <ArButton variant="primary" size="lg" block icon={Navigation} onPress={() => onDirections(pin, mode)}>
               {`Directions · ${formatDistance(distance ?? 0)}`}
             </ArButton>
-            <Text className="text-center text-[11px] text-ar-faint">Get within {AR_CAPTURE_RADIUS} m to capture this one.</Text>
+            <Text className="text-center text-[11px] text-ar-faint">Get within {formatDistance(AR_CAPTURE_RADIUS)} to capture this one.</Text>
           </>
         ) : (
           <>

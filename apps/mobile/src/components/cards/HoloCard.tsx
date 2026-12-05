@@ -33,11 +33,12 @@ import Svg, { Circle as SvgCircle, Defs, Pattern, RadialGradient as SvgRadial, R
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
 import { Text } from "~/components/ui/Text";
-import { AR_CAPTURE_RADIUS } from "~/lib/ar/geo";
+import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
 import { pinStatus, RARITY_META } from "~/lib/ar/rarity";
 import type { ArBrand, ArPin, DetectionMethod, Rarity } from "~/lib/ar/types";
 import { useDecorativeMotion } from "~/lib/motion";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 const MARK = require("../../../assets/brand/wadzzo-mark.png");
 /** Gyroscope: sample rate while moving, stillness threshold, idle poll. */
@@ -358,6 +359,8 @@ function FooterText({ w, color, children, bold = true, upper = true }: { w: numb
 }
 
 function DropFront({ pin, w, spent, status, interactive, lite, tx, ty, active }: { pin: ArPin; w: number; spent: boolean; status: string; interactive: boolean; lite: boolean; tx: SharedValue<number>; ty: SharedValue<number>; active: SharedValue<number> }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c, rarity: rc } = useColors();
   const [failed, setFailed] = useState(false);
   const meta = RARITY_META[pin.rarity];
@@ -413,7 +416,7 @@ function DropFront({ pin, w, spent, status, interactive, lite, tx, ty, active }:
         <Chip w={w} bg={c("ar-void")} fg={accent} end lite={lite}>
           <Det size={cq(w, 3.4)} strokeWidth={2.8} color={accent} />
           <Text numberOfLines={1} className="font-hud font-bold uppercase" style={{ fontSize: cq(w, 2.6), color: accent }}>
-            {pin.autoCollect ? "Auto" : `${AR_CAPTURE_RADIUS}m`}
+            {pin.autoCollect ? "Auto" : formatDistance(AR_CAPTURE_RADIUS).replace(" ", "")}
           </Text>
         </Chip>
       </View>

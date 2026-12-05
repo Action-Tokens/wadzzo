@@ -277,7 +277,7 @@ export function Field({
   action,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   htmlFor?: string;
   error?: string;
   hint?: ReactNode;

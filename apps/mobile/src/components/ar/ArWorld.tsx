@@ -18,6 +18,7 @@ import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
 import { RARITY_META } from "~/lib/ar/rarity";
 import type { ArPin, Rarity } from "~/lib/ar/types";
 import { buildCoin, PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
+import { useDistanceUnits } from "~/lib/units";
 
 /**
  * ── ArWorld ────────────────────────────────────────────────────────────────
@@ -382,6 +383,8 @@ const Label = memo(function Label({
 });
 
 function Billboard({ placed }: { placed: PlacedPin }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { pin, distance, capturable, reason } = placed;
   const meta = RARITY_META[pin.rarity];
   const accent = RARITY_HEX[pin.rarity];

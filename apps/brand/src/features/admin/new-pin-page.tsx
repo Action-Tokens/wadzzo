@@ -46,7 +46,7 @@ import {
   usePinLookMarker,
   type PinLookValue,
 } from "~/features/pins/look/pin-look-section";
-import { RadiusInput, radiusUnit } from "~/components/pins/radius-input";
+import { RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
 
 const toInput = (d?: Date) => {
   if (!d) return "";
@@ -236,7 +236,11 @@ export default function AdminNewPinPage() {
                 <p className="text-destructive text-xs">Choose where the pin goes.</p>
               )}
               <Field
-                label={`Collection radius (${radiusUnit()})`}
+                label={
+                  <>
+                    Collection radius (<RadiusUnit />)
+                  </>
+                }
                 htmlFor="radius"
                 error={errors.radius?.message}
                 hint="How close fans must be to collect it."

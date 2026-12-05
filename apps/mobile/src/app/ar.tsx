@@ -28,6 +28,7 @@ import { useSession } from "~/lib/auth/session";
 import { aimAngle, calibrate, legibilityScale, placeInScene, relativeYaw, viewOnlyTarget, yawFromForward, type Calibration } from "~/lib/viro/placement";
 import { PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 const MAX_PINS = 25;
 /**
@@ -127,6 +128,8 @@ function ArSession({
   c: ReturnType<typeof useColors>["c"];
   rc: ReturnType<typeof useColors>["rarity"];
 }) {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { fix } = useGeolocation();
   // Only once location is allowed (a fix implies it) — iOS rejects the heading watch before that.
   // The back camera's direction, not the top edge's (they differ on Android; see cameraHeading.ts).
@@ -357,8 +360,8 @@ function ArSession({
           </Glass>
         ) : placed.length === 0 ? (
           <Glass style={{ borderRadius: 16, paddingHorizontal: 16, paddingVertical: 10, maxWidth: "84%" }}>
-            <Text className="font-hud text-center text-[11px] font-semibold uppercase tracking-[1.3px] text-ar-dim">Nothing within {AR_VISIBLE_RADIUS_M} m</Text>
-            <Text className="mt-1 text-center text-[11.5px] text-ar-faint">Head toward a pin on the map — it shows up here within {AR_VISIBLE_RADIUS_M} m, and you can capture it within {AR_CAPTURE_RADIUS} m.</Text>
+            <Text className="font-hud text-center text-[11px] font-semibold uppercase tracking-[1.3px] text-ar-dim">Nothing within {formatDistance(AR_VISIBLE_RADIUS_M)}</Text>
+            <Text className="mt-1 text-center text-[11.5px] text-ar-faint">Head toward a pin on the map — it shows up here within {formatDistance(AR_VISIBLE_RADIUS_M)}, and you can capture it within {formatDistance(AR_CAPTURE_RADIUS)}.</Text>
           </Glass>
         ) : (
           <Pressable onPress={() => doCalibrate()} accessibilityLabel="Recalibrate direction">

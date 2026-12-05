@@ -7,6 +7,7 @@ import {
   formatSpeed,
   metresToShort,
   shortToMetres,
+  readUnitsChoice,
   units,
 } from "../units";
 
@@ -53,5 +54,19 @@ describe("units", () => {
     expect(metresToShort(30.48, { units: "imperial" })).toBeCloseTo(100);
     expect(shortToMetres(100, { units: "imperial" })).toBeCloseTo(30.48);
     expect(shortToMetres(50, { units: "metric" })).toBe(50);
+  });
+
+  it("follows the person's choice from the shared cookie", () => {
+    const g = globalThis as { document?: { cookie: string } };
+    try {
+      g.document = { cookie: "a=1; wadzzo-units=metric; b=2" };
+      expect(readUnitsChoice()).toBe("metric");
+      expect(formatDistance(75)).toBe("75 m");
+      g.document = { cookie: "wadzzo-units=nonsense" };
+      expect(readUnitsChoice()).toBeNull();
+      expect(units()).toBe("imperial");
+    } finally {
+      delete g.document;
+    }
   });
 });

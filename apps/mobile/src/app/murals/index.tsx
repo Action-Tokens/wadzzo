@@ -21,6 +21,7 @@ import { ArButton } from "~/components/ui/ArButton";
 import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
 import { useFeedback } from "~/lib/ar/feedback";
+import { formatDistance } from "~/lib/ar/geo";
 import { useGeolocation } from "~/lib/ar/location";
 import { useSession } from "~/lib/auth/session";
 import { useCoinBalance, useNearbyMurals, useSubmitMuralScan } from "~/lib/murals/api";
@@ -31,6 +32,7 @@ import { sfx } from "~/lib/murals/sfx";
 import { useMuralDetector } from "~/lib/murals/useMuralDetector";
 import { useMuralSweep, type SweepSlot } from "~/lib/murals/useMuralSweep";
 import { useColors } from "~/theme/theme";
+import { useDistanceUnits } from "~/lib/units";
 
 /**
  * ── /murals ────────────────────────────────────────────────────────────────
@@ -48,6 +50,8 @@ const LOCK_BEAT_MS = 700;
 const PHOTO_SIZE = { width: 768, height: 1024 };
 
 export default function MuralsScreen() {
+  // Redraw when the person switches feet/miles and meters/km.
+  useDistanceUnits();
   const { c } = useColors();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -384,7 +388,7 @@ export default function MuralsScreen() {
           <Glass style={{ borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 6 }}>
             <MapPin size={11} strokeWidth={2.6} color={roughGps ? c("rarity-legendary") : c("rarity-epic")} />
             <Text className="font-hud text-[10.5px] font-bold uppercase tracking-[1.4px] text-ar-dim">
-              {roughGps ? `Location rough · ±${Math.round(fix.accuracy)} m` : `${nearbyCount} mural${nearbyCount === 1 ? "" : "s"} nearby`}
+              {roughGps ? `Location rough · ±${formatDistance(fix.accuracy)}` : `${nearbyCount} mural${nearbyCount === 1 ? "" : "s"} nearby`}
             </Text>
           </Glass>
         </View>

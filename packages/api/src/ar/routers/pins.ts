@@ -1063,6 +1063,8 @@ export const pinsRouter = createTRPCRouter({
         /** Where the collector says they are, for the geofence. */
         lat: z.number().min(-90).max(90),
         lng: z.number().min(-180).max(180),
+        /** The collector's chosen units, for the "too far" message. Platform default if absent. */
+        units: z.enum(["metric", "imperial"]).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -1080,7 +1082,7 @@ export const pinsRouter = createTRPCRouter({
       );
       if (distance > AR_CAPTURE_RADIUS + GEOFENCE_SLACK_M) {
         throw new AppError(ErrorCodes.PRECONDITION_NOT_MET, {
-          message: `You're ${formatDistance(distance)} away — get within ${formatDistance(AR_CAPTURE_RADIUS)} to capture this.`,
+          message: `You're ${formatDistance(distance, { units: input.units })} away — get within ${formatDistance(AR_CAPTURE_RADIUS, { units: input.units })} to capture this.`,
         });
       }
 
