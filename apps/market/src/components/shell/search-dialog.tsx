@@ -33,7 +33,7 @@ export const openSearch = () => setOpen(true);
 
 const QUICK = [
   { href: "/marketplace", label: "Marketplace", icon: Store },
-  { href: "/creators", label: "Creators", icon: Users },
+  { href: "/brands", label: "Creators", icon: Users },
   { href: "/bounties", label: "Bounties", icon: Target },
   { href: "/feed", label: "Feed", icon: Newspaper },
 ];
@@ -149,7 +149,7 @@ export function SearchDialog() {
                   {r.creators.map((c) => (
                     <Hit
                       key={c.id}
-                      href={`/creator/${c.id}`}
+                      href={`/brands/${c.id}`}
                       onClick={close}
                       image={c.profileUrl}
                       title={c.name}

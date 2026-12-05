@@ -57,7 +57,7 @@ export default async function HomePage() {
             title="Top creators"
             description="the brands fans follow most"
             icon={Crown}
-            href="/creators"
+            href="/brands"
           >
             <CreatorStrip creators={creators.items} />
           </Section>

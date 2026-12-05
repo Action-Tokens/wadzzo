@@ -46,6 +46,10 @@ const config = {
       },
       { source: "/me", destination: "/settings", permanent: true },
       { source: "/music/:path*", destination: "/marketplace", permanent: true },
+      // Brand pages moved from /creator(s) to /brands.
+      { source: "/creators", destination: "/brands", permanent: true },
+      { source: "/creator", destination: "/brands", permanent: true },
+      { source: "/creator/:key", destination: "/brands/:key", permanent: true },
     ];
   },
 

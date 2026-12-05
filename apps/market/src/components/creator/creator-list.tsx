@@ -11,7 +11,7 @@ import { CreatorCard } from "./creator-card";
 /** Search box that keeps the query in the URL (shareable, indexable). */
 export function CreatorSearch({ value }: { value?: string }) {
   const router = useRouter();
-  const pathname = usePathname() ?? "/creators";
+  const pathname = usePathname() ?? "/brands";
   return (
     <SearchInput
       value={value}

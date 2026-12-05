@@ -46,7 +46,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: MetadataRoute.Sitemap = [
     "",
     "/marketplace",
-    "/creators",
+    "/brands",
     "/bounties",
     "/feed",
     "/about",
@@ -67,7 +67,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     })),
     ...creators.map((c) => ({
-      url: `${base}/creator/${c.vanityURL ?? c.id}`,
+      url: `${base}/brands/${c.vanityURL ?? c.id}`,
       priority: 0.6,
     })),
     ...posts.map((p) => ({

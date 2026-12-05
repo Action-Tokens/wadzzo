@@ -124,7 +124,7 @@ export function BountyView({ initial }: { initial: BountyDetail }) {
 
           <div className="flex flex-wrap items-center gap-2 pt-4">
             <Link
-              href={`/creator/${b.brand.id}`}
+              href={`/brands/${b.brand.id}`}
               className="inline-flex items-center gap-2 rounded-full border-2 border-white/30 py-1 pr-3 pl-1 text-sm font-bold transition-colors hover:border-white"
             >
               <Avatar src={b.brand.avatarUrl} name={b.brand.name} className="size-7 text-[10px]" />
@@ -428,7 +428,7 @@ function RewardCard({
 function BrandCard({ b }: { b: BountyDetail }) {
   return (
     <Link
-      href={`/creator/${b.brand.id}`}
+      href={`/brands/${b.brand.id}`}
       className="glass hover:border-foreground flex items-center gap-3 rounded-[1.4rem] p-4 transition-colors"
     >
       <Avatar src={b.brand.avatarUrl} name={b.brand.name} className="size-11" />

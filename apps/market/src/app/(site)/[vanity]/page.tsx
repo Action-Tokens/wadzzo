@@ -10,5 +10,5 @@ export default async function VanityPage({ params }: PageProps<"/[vanity]">) {
     select: { vanityURL: true },
   });
   if (!creator?.vanityURL) notFound();
-  permanentRedirect(`/creator/${creator.vanityURL}`);
+  permanentRedirect(`/brands/${creator.vanityURL}`);
 }

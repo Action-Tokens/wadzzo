@@ -66,7 +66,7 @@ export function FeedView({ suggested }: { suggested: Creator[] }) {
               description="Posts from brands you follow show up here."
               action={
                 <Button asChild>
-                  <Link href="/creators">Find creators</Link>
+                  <Link href="/brands">Find creators</Link>
                 </Button>
               }
             />
@@ -117,7 +117,7 @@ function BrandsToFollow({ creators }: { creators: Creator[] }) {
       <div className="flex items-center justify-between">
         <h2 className="display text-2xl">Brands to follow</h2>
         <Link
-          href="/creators"
+          href="/brands"
           className="marker text-primary inline-flex items-center gap-1 text-xs hover:underline"
         >
           See all <ArrowRight className="size-3" />

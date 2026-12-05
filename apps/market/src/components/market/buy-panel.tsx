@@ -76,7 +76,7 @@ function Checkout({ item, listing }: { item: Item; listing: Listing }) {
   const [done, setDone] = useState(false);
   const isResale = listing.placerId !== item.creatorId;
   const creatorHref = item.creator
-    ? `/creator/${item.creator.vanityURL ?? item.creator.id}`
+    ? `/brands/${item.creator.vanityURL ?? item.creator.id}`
     : undefined;
 
   const finish = async (ok: boolean) => {

@@ -22,7 +22,7 @@ const getProfile = cache(async (key: string) => {
   }
 });
 
-export async function generateMetadata({ params }: PageProps<"/creator/[key]">): Promise<Metadata> {
+export async function generateMetadata({ params }: PageProps<"/brands/[key]">): Promise<Metadata> {
   const p = await getProfile((await params).key);
   if (!p) return { title: "Creator not found", robots: { index: false } };
   const description = (
@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/creator/[key]">):
   return {
     title: p.name,
     description,
-    alternates: { canonical: `/creator/${p.vanityURL ?? p.id}` },
+    alternates: { canonical: `/brands/${p.vanityURL ?? p.id}` },
     openGraph: { title: p.name, description, images, type: "profile" },
     twitter: {
       card: "summary_large_image",
@@ -44,7 +44,7 @@ export async function generateMetadata({ params }: PageProps<"/creator/[key]">):
   };
 }
 
-export default async function CreatorPage({ params }: PageProps<"/creator/[key]">) {
+export default async function CreatorPage({ params }: PageProps<"/brands/[key]">) {
   const profile = await getProfile((await params).key);
   if (!profile) notFound();
   const api = await serverApi();
@@ -61,7 +61,7 @@ export default async function CreatorPage({ params }: PageProps<"/creator/[key]"
       name: profile.name,
       description: profile.bio ?? undefined,
       image: profile.profileUrl ?? undefined,
-      url: `${env.NEXT_PUBLIC_URL}/creator/${profile.vanityURL ?? profile.id}`,
+      url: `${env.NEXT_PUBLIC_URL}/brands/${profile.vanityURL ?? profile.id}`,
     },
   };
 

@@ -11,10 +11,10 @@ import { platformBranding } from "@wadzzo/platform/branding";
 export const metadata: Metadata = {
   title: "Creators",
   description: `Discover brands and creators on ${platformBranding.name} — follow them, collect their drops and join their memberships.`,
-  alternates: { canonical: "/creators" },
+  alternates: { canonical: "/brands" },
 };
 
-export default async function CreatorsPage({ searchParams }: PageProps<"/creators">) {
+export default async function CreatorsPage({ searchParams }: PageProps<"/brands">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) || undefined : undefined;
   const first = await (await serverApi()).creator.list({ search: q, limit: 24 });

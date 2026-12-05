@@ -196,7 +196,7 @@ function PageTokenCard({ profile, onMembership }: { profile: Profile; onMembersh
 
 function PageLinkCard({ profile }: { profile: Profile }) {
   // brands with a vanity name get the short link (wadzzo.com/name redirects to their page)
-  const path = profile.vanityURL ? `/${profile.vanityURL}` : `/creator/${profile.id}`;
+  const path = profile.vanityURL ? `/${profile.vanityURL}` : `/brands/${profile.id}`;
   const copy = () => {
     void navigator.clipboard.writeText(`${env.NEXT_PUBLIC_URL.replace(/\/$/, "")}${path}`).then(
       () => toast.success("Link copied"),

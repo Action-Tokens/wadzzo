@@ -158,7 +158,7 @@ function NotificationsView() {
           action={
             !unreadOnly && (
               <Button asChild>
-                <Link href="/creators">Find creators</Link>
+                <Link href="/brands">Find creators</Link>
               </Button>
             )
           }
