@@ -42,7 +42,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Wadzzo",
   slug: "Wadzzo",
-  version: "6.2.1",
+  version: "6.3.1",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: SCHEME,
