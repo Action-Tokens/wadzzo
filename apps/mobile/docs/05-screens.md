@@ -59,7 +59,8 @@ live drops, fitted in and grouped when zoomed out (as on the main map), on the
 brand's live custom map (else Default). Down the map's right side, centred, a glass pill
 with a column of picture tiles picks the map (top to bottom: Default, then the brand's
 own published maps; four show, more scroll, with chevrons to jump to the top /
-bottom); the open map's name and drop count sit bottom-left
+bottom); a tapped tile's name and drop count show beside it for a moment,
+then fade
 (`/maps?creatorId=`, `/pins?brandId=&map=`; every map's drops load up front, so
 switching is instant). The choice is the page's alone (the main map's saved map
 is untouched). The hero is still (the page scrolls over it); tap it, ⤢ (by Share) or a drop

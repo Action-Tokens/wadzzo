@@ -2,8 +2,9 @@ import { Camera, MapView, MarkerView } from "@rnmapbox/maps";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image } from "expo-image";
 import { Check, ChevronDown, ChevronUp, Map as MapIcon } from "lucide-react-native";
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import Supercluster, { type ClusterProperties } from "supercluster";
 
 import { ClusterBillboard } from "~/components/map/ClusterBillboard";
@@ -168,6 +169,7 @@ export function BrandPinsMap({
 const GAP = 6;
 /** The glass pill's padding around the column. */
 const PAD = 5;
+const CHEVRON_H = 22;
 
 /**
  * The brand's maps as picture tiles in a glass pill (the map's right side, top to bottom): Default
@@ -189,9 +191,17 @@ export function BrandMapPicker({
   visible?: number;
   onPick?: (id: string) => void;
 }) {
-  const { theme } = useColors();
+  const { c, theme } = useColors();
   const scroller = useRef<ScrollView>(null);
+  const scrollY = useRef(0);
   const [edge, setEdge] = useState({ top: true, bottom: false });
+  // The tapped map's name, briefly, beside its tile (tiles too small for names): fades in, then out.
+  const [flash, setFlash] = useState<{ key: number; name: string; count: number | undefined; y: number } | null>(null);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 1600);
+    return () => clearTimeout(t);
+  }, [flash]);
   // The column sits in a glass pill: its ends follow the tiles' corners, PAD around them.
   const pill = { padding: PAD, gap: 4, alignItems: "center" as const, borderRadius: Math.round(size * 0.26) + PAD };
   if (brandMap.mapsLoading)
@@ -203,12 +213,36 @@ export function BrandMapPicker({
       </Glass>
     );
   if (brandMap.maps.length === 0) return null;
-  const pick = (id: string) => {
+  const many = brandMap.maps.length + 1 > visible;
+  const pick = (id: string, index: number, name: string) => {
     brandMap.setMapId(id);
     onPick?.(id);
+    if (showNames) return;
+    // The tile's middle, in the pill's coordinates: padding, the up chevron, the tiles above, the scroll.
+    const y = PAD + (many ? CHEVRON_H + 4 : 0) + index * (size + GAP) - scrollY.current + size / 2;
+    setFlash({ key: Date.now(), name, count: brandMap.counts[id], y });
   };
-  const many = brandMap.maps.length + 1 > visible;
+  const halo = { textShadowColor: c("ar-bg", 0.9), textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } };
   return (
+    <View>
+      {flash && (
+        <Animated.View
+          key={flash.key}
+          pointerEvents="none"
+          entering={FadeIn.duration(160)}
+          exiting={FadeOut.duration(420)}
+          style={{ position: "absolute", right: size + PAD * 2 + 10, top: flash.y - 17, width: 200, alignItems: "flex-end" }}
+        >
+          <Text numberOfLines={1} className="text-[13px] font-semibold" style={[{ color: c("ar-text") }, halo]}>
+            {flash.name}
+          </Text>
+          {flash.count !== undefined && (
+            <Text className="font-hud text-[10.5px]" style={[{ color: c("ar-text-dim") }, halo]}>
+              {`${flash.count} ${flash.count === 1 ? "drop" : "drops"}`}
+            </Text>
+          )}
+        </Animated.View>
+      )}
     <Glass style={pill}>
       {many && <ColumnChevron up disabled={edge.top} onPress={() => scroller.current?.scrollTo({ y: 0, animated: true })} />}
       <ScrollView
@@ -220,6 +254,7 @@ export function BrandMapPicker({
         scrollEventThrottle={64}
         onScroll={(e) => {
           const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+          scrollY.current = contentOffset.y;
           const top = contentOffset.y <= 2;
           const bottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 2;
           setEdge((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
@@ -234,9 +269,9 @@ export function BrandMapPicker({
           count={brandMap.counts[DEFAULT_MAP]}
           thumbnailUrl={defaultMapPicture(brandMap.pictureAt, theme)}
           on={brandMap.mapId === DEFAULT_MAP}
-          onPick={() => pick(DEFAULT_MAP)}
+          onPick={() => pick(DEFAULT_MAP, 0, "Default")}
         />
-        {brandMap.maps.map((m) => (
+        {brandMap.maps.map((m, i) => (
           <MiniMap
             key={m.id}
             size={size}
@@ -248,12 +283,13 @@ export function BrandMapPicker({
             at={brandMap.pictureAt}
             live={m.isLive}
             on={brandMap.mapId === m.id}
-            onPick={() => pick(m.id)}
+            onPick={() => pick(m.id, i + 1, m.name)}
           />
         ))}
       </ScrollView>
       {many && <ColumnChevron disabled={edge.bottom} onPress={() => scroller.current?.scrollToEnd({ animated: true })} />}
     </Glass>
+    </View>
   );
 }
 
@@ -271,26 +307,10 @@ function ColumnChevron({ up = false, disabled, onPress }: { up?: boolean; disabl
       accessibilityState={{ disabled }}
       style={{ opacity: disabled ? 0.35 : 1 }}
     >
-      <View style={{ width: 24, height: 22, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 24, height: CHEVRON_H, alignItems: "center", justifyContent: "center" }}>
         <Icon size={16} strokeWidth={2.4} color={c("ar-text")} />
       </View>
     </Pressable>
-  );
-}
-
-/** The open map's name and drop count, for tiles too small to carry names. */
-export function OpenMapLabel({ brandMap }: { brandMap: BrandMap }) {
-  const { c } = useColors();
-  if (brandMap.maps.length === 0) return null;
-  const n = brandMap.counts[brandMap.mapId];
-  return (
-    <Glass style={{ alignSelf: "flex-start", height: 28, borderRadius: 14, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 220 }}>
-      <MapIcon size={12} strokeWidth={2.2} color={c("ar-green-hot")} />
-      <Text numberOfLines={1} className="shrink text-[12px] font-semibold text-ar-text">
-        {brandMap.map?.name ?? "Default"}
-      </Text>
-      {n !== undefined && !brandMap.pinsLoading && <Text className="font-hud text-[10.5px] text-ar-faint">{`${n} ${n === 1 ? "drop" : "drops"}`}</Text>}
-    </Glass>
   );
 }
 
@@ -400,8 +420,8 @@ export function NoBrandDrops() {
 
 /**
  * The brand page's hero: its drops on the picked map, still (the page scrolls over it), with
- * the top buttons (back, expand, share: the page's), the map column on the right and the open
- * map's name bottom-left. Tapping it opens the
+ * the top buttons (back, expand, share: the page's) and the map column on the right (a tapped
+ * tile's name shows beside it for a moment). Tapping it opens the
  * full-screen map.
  */
 /** The hero's map tiles: four (+ chevrons + the pill's padding, 232 px) fit between its top buttons and the avatar line (238 px). */
@@ -437,8 +457,8 @@ export function BrandMapHero({
           interactive={false}
           onSelect={(pinId) => onExpand(pinId)}
           onPress={() => onExpand()}
-          // Clear of the top buttons, the map column and the label / avatar at the bottom.
-          padding={{ top: topInset + 64, right: brandMap.maps.length > 0 ? TILE + 40 : 40, bottom: brandMap.maps.length > 0 ? 96 : 72, left: 40 }}
+          // Clear of the top buttons, the map column and the avatar at the bottom.
+          padding={{ top: topInset + 64, right: brandMap.maps.length > 0 ? TILE + 40 : 40, bottom: 72, left: 40 }}
         />
       )}
       {empty && <NoBrandDrops />}
@@ -449,10 +469,6 @@ export function BrandMapHero({
       {/* The map column: right side, centred between the top buttons and the avatar line. */}
       <View style={{ position: "absolute", right: 12, top: topInset + 62, bottom: 50, justifyContent: "center" }}>
         <BrandMapPicker brandMap={brandMap} size={TILE} />
-      </View>
-      {/* Which map is open: bottom-left, just above the avatar. */}
-      <View style={{ position: "absolute", left: 16, right: TILE + 40, bottom: 54 }}>
-        <OpenMapLabel brandMap={brandMap} />
       </View>
     </View>
   );
