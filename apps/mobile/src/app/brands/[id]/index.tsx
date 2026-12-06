@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { BadgeCheck, Maximize2, Share2 } from "lucide-react-native";
-import { useCallback, useDeferredValue, useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
 import { FlatList, Pressable, Share, View, type ListRenderItem } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
-import { BrandMapHero } from "~/components/brand/BrandMap";
+import { BrandMapHero, BrandMapHeroSkeleton } from "~/components/brand/BrandMap";
 import { HoloCard } from "~/components/cards/HoloCard";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
@@ -34,9 +34,16 @@ export default function BrandScreen() {
   const brandMap = useBrandMap(brand?.id ?? null);
   const heroHeight = 350 + insets.top;
   // The full-screen brand map, on the open map (and a drop tapped on the hero).
-  const openMap = (pin?: string) => {
-    if (brand) router.push({ pathname: "/brands/[id]/map", params: { id: brand.id, map: brandMap.mapId, ...(pin ? { pin } : {}) } });
-  };
+  // Stable (like the rest of the hero's props), so a tab switch doesn't redraw the map.
+  const brandIdOf = brand?.id;
+  const mapIdNow = brandMap.mapId;
+  const openMap = useCallback(
+    (pin?: string) => {
+      if (brandIdOf) router.push({ pathname: "/brands/[id]/map", params: { id: brandIdOf, map: mapIdNow, ...(pin ? { pin } : {}) } });
+    },
+    [brandIdOf, mapIdNow],
+  );
+  const topBar = useMemo(() => (brand ? <HeroTopBar brand={brand} onExpand={openMap} /> : null), [brand, openMap]);
   const follow = useToggleFollow();
   const requireAuth = useSession((s) => s.requireAuth);
   const signedIn = useSession((s) => Boolean(s.user));
@@ -60,20 +67,33 @@ export default function BrandScreen() {
   );
 
   if (isLoading) {
+    // The page's shape while the brand loads: hero, identity row, stats, bio, tabs, two card rows.
     return (
-      <View className="flex-1 bg-ar-bg">
-        <Skeleton className="w-full rounded-none" style={{ height: heroHeight }} />
+      <View className="flex-1 bg-ar-bg" accessibilityLabel="Loading brand">
+        <BrandMapHeroSkeleton height={heroHeight} topInset={insets.top} topBar={<HeroTopBarSkeleton />} />
         <View className="flex-row items-end gap-3 px-5" style={{ marginTop: -30 }}>
           <Skeleton className="h-[60px] w-[60px] rounded-[17px]" />
           <View className="flex-1 pb-1">
-            <Skeleton className="h-4 w-2/3 rounded-full" />
+            <Skeleton className="h-[18px] w-2/3 rounded-full" />
             <Skeleton className="mt-2 h-2.5 w-1/3 rounded-full" />
           </View>
-          <Skeleton className="mb-1 h-9 w-24 rounded-[11px]" />
+          <Skeleton className="mb-1 h-9 w-[88px] rounded-[11px]" />
+        </View>
+        <View className="mt-4 flex-row gap-3 px-5">
+          <Skeleton className="h-3 w-[86px] rounded-full" />
+          <Skeleton className="h-3 w-14 rounded-full" />
+          <Skeleton className="h-3 w-[72px] rounded-full" />
         </View>
         <View className="px-5">
-          <Skeleton className="mt-4 h-3 w-1/2 rounded-full" />
           <SkeletonText lines={2} className="mt-3" />
+        </View>
+        <Skeleton className="mx-5 mt-5 h-11 rounded-[16px]" />
+        <View className="mt-4 flex-row flex-wrap gap-3.5 px-5">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <View key={i} style={{ width: "47.5%" }}>
+              <CardSkeleton />
+            </View>
+          ))}
         </View>
       </View>
     );
@@ -97,23 +117,7 @@ export default function BrandScreen() {
         height={heroHeight}
         topInset={insets.top}
         onExpand={openMap}
-        topBar={
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <BackButton fallback="/brands" />
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable onPress={() => openMap()} accessibilityRole="button" accessibilityLabel="Open the map full screen">
-                <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
-                  <Maximize2 size={15} strokeWidth={2.2} color={c("ar-text")} />
-                </Glass>
-              </Pressable>
-              <Pressable onPress={() => void Share.share({ title: brand.name, message: brand.tagline ?? brand.bio })} accessibilityLabel="Share this brand">
-                <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
-                  <Share2 size={15} strokeWidth={2.2} color={c("ar-text")} />
-                </Glass>
-              </Pressable>
-            </View>
-          </View>
-        }
+        topBar={topBar}
       />
 
       {/* One identity row: the avatar on the map's lower edge, name beside it, Follow at the end. */}
@@ -196,8 +200,9 @@ export default function BrandScreen() {
       renderItem={renderCard}
       // As on Collection: each card stacks blend-mode foil layers, so mount a few at a time and
       // keep ~3 screens of them instead of the default ~21.
-      initialNumToRender={6}
-      maxToRenderPerBatch={6}
+      // The foil cards are heavy: a tab switch mounts two rows first, then two at a time.
+      initialNumToRender={4}
+      maxToRenderPerBatch={4}
       windowSize={7}
       removeClippedSubviews
       ListEmptyComponent={
@@ -267,5 +272,40 @@ function About({ tagline, bio }: { tagline: string | null | undefined; bio: stri
       </Text>
       {long && <Text className="mt-0.5 text-[12px] font-semibold text-ar-green-hot">{open ? "less" : "more"}</Text>}
     </Pressable>
+  );
+}
+
+/** Back, expand and share over the map. */
+const HeroTopBar = memo(function HeroTopBar({ brand, onExpand }: { brand: { name: string; tagline: string | null; bio: string }; onExpand: () => void }) {
+  const { c } = useColors();
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <BackButton fallback="/brands" />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Pressable onPress={() => onExpand()} accessibilityRole="button" accessibilityLabel="Open the map full screen">
+          <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+            <Maximize2 size={15} strokeWidth={2.2} color={c("ar-text")} />
+          </Glass>
+        </Pressable>
+        <Pressable onPress={() => void Share.share({ title: brand.name, message: brand.tagline ?? brand.bio })} accessibilityLabel="Share this brand">
+          <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+            <Share2 size={15} strokeWidth={2.2} color={c("ar-text")} />
+          </Glass>
+        </Pressable>
+      </View>
+    </View>
+  );
+});
+
+/** The top bar while loading: a working back button; expand and share as empty glass. */
+function HeroTopBarSkeleton() {
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <BackButton fallback="/brands" />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Glass style={{ width: 36, height: 36, borderRadius: 18 }} />
+        <Glass style={{ width: 36, height: 36, borderRadius: 18 }} />
+      </View>
+    </View>
   );
 }

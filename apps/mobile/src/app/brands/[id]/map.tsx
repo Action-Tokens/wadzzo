@@ -59,7 +59,7 @@ export default function BrandMapScreen() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onPress={() => setSelectedId(null)}
-          padding={{ top: insets.top + 80, right: brandMap.maps.length > 0 ? 96 : 48, bottom: insets.bottom + 60, left: 48 }}
+          padding={{ top: insets.top + 64 + 56, right: brandMap.maps.length > 0 ? 96 : 48, bottom: insets.bottom + 60, left: 48 }}
         />
       )}
       {!brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0 && <NoBrandDrops />}

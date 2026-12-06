@@ -54,7 +54,8 @@ export function useBrandMap(brandId: string | null, initialMapId?: string): Bran
     retry: false,
   });
   // The brand's own maps; the platform's maps also in the answer aren't the brand's.
-  const maps = (mapsQ.data?.maps ?? NO_MAPS).filter((m) => m.owner.kind === "brand");
+  const mapsData = mapsQ.data?.maps;
+  const maps = useMemo(() => (mapsData ?? NO_MAPS).filter((m) => m.owner.kind === "brand"), [mapsData]);
   // The brand's live map opens first; the platform's live map doesn't count here.
   const opening = mapsQ.data?.defaultId && maps.some((m) => m.id === mapsQ.data!.defaultId) ? mapsQ.data.defaultId : DEFAULT_MAP;
   const [picked, setMapId] = useState<string | null>(initialMapId ?? null);
@@ -75,32 +76,30 @@ export function useBrandMap(brandId: string | null, initialMapId?: string): Bran
   const shown = pinQs[ids.indexOf(mapId)];
   const shownData = shown?.data;
   const pins = useMemo(() => ownPins(shownData, brandId), [shownData, brandId]);
-  const counts: Record<string, number | undefined> = {};
-  ids.forEach((mapKey, i) => {
-    const data = pinQs[i]?.data;
-    counts[mapKey] = data ? ownPins(data, brandId).length : undefined;
-  });
+  // Counts as a string key, so the object only changes when a count does.
+  const countsKey = JSON.stringify(ids.map((mapKey, i) => [mapKey, pinQs[i]?.data ? ownPins(pinQs[i]!.data, brandId).length : null]));
+  const counts = useMemo(() => {
+    const out: Record<string, number | undefined> = {};
+    for (const [mapKey, n] of JSON.parse(countsKey) as [string, number | null][]) out[mapKey] = n ?? undefined;
+    return out;
+  }, [countsKey]);
   // Once every map has answered (a failed one counts): the brand's drops, for the pictures.
   const allIn = !mapsLoading && pinQs.every((q) => q.data !== undefined || q.isError);
   const everyPin = allIn ? pinQs.flatMap((q) => ownPins(q.data, brandId)) : null;
   const atKey = everyPin ? JSON.stringify(pictureAtFor(everyPin)) : null;
   const pictureAt = useMemo(() => (atKey ? (JSON.parse(atKey) as PictureAt) : null), [atKey]);
 
-  return {
-    maps,
-    mapId,
-    setMapId,
-    map,
-    pins,
-    // Brand not in yet (query off) counts as loading too, so "No drops" never flashes. After the
-    // first drops are in, switching maps keeps the map up (no skeleton, no rebuild).
-    loading: !brandId || mapsLoading || !pinQs.some((q) => q.data !== undefined || q.isError),
-    pinsLoading: !shown || (shown.data === undefined && !shown.isError),
-    mapsLoading: !brandId || mapsLoading,
-    counts,
-    pictureAt,
-    styleURL: map ? mapStyleUrl(map, theme) : mapStyleFor("2d", theme),
-  };
+  // Brand not in yet (query off) counts as loading too, so "No drops" never flashes. After the
+  // first drops are in, switching maps keeps the map up (no skeleton, no rebuild).
+  const loading = !brandId || mapsLoading || !pinQs.some((q) => q.data !== undefined || q.isError);
+  const pinsLoading = !shown || (shown.data === undefined && !shown.isError);
+  const styleURL = map ? mapStyleUrl(map, theme) : mapStyleFor("2d", theme);
+  // One stable object while nothing changes: the hero is memoised on it, so a re-render of the
+  // page (a tab switch) doesn't redraw the map and its markers.
+  return useMemo(
+    () => ({ maps, mapId, setMapId, map, pins, loading, pinsLoading, mapsLoading: !brandId || mapsLoading, counts, pictureAt, styleURL }),
+    [maps, mapId, map, pins, loading, pinsLoading, brandId, mapsLoading, counts, pictureAt, styleURL],
+  );
 }
 
 /** An older server ignores `?brandId=`: keep only this brand's drops on the device too. */

@@ -2,7 +2,7 @@ import { Camera, MapView, MarkerView } from "@rnmapbox/maps";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image } from "expo-image";
 import { Check, ChevronDown, ChevronUp, Map as MapIcon } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import Supercluster, { type ClusterProperties } from "supercluster";
@@ -424,10 +424,18 @@ export function NoBrandDrops() {
  * tile's name shows beside it for a moment). Tapping it opens the
  * full-screen map.
  */
+/** How far the hero's foot fades into the page, and the curve it fades along. */
+const FADE_H = 140;
+/** Drop markers hang above their point (~56 px): the fit keeps them clear of the top buttons. */
+const MARKER_H = 56;
+const FADE_STOPS = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
+/** Smoothstep: starts and ends gently, so neither end of the fade shows a line. */
+const ease = (t: number) => t * t * (3 - 2 * t);
+
 /** The hero's map tiles: four (+ chevrons + the pill's padding, 232 px) fit between its top buttons and the avatar line (238 px). */
 const TILE = 38;
 
-export function BrandMapHero({
+export const BrandMapHero = memo(function BrandMapHero({
   brandMap,
   fallback,
   height,
@@ -445,6 +453,9 @@ export function BrandMapHero({
   onExpand: (pinId?: string) => void;
 }) {
   const { c } = useColors();
+  // Stable, so the markers (memoised) don't re-render with the page.
+  const expand = useCallback(() => onExpand(), [onExpand]);
+  const expandOn = useCallback((pinId: string) => onExpand(pinId), [onExpand]);
   const empty = !brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0;
   return (
     <View style={{ height, overflow: "hidden" }}>
@@ -455,20 +466,53 @@ export function BrandMapHero({
           brandMap={brandMap}
           fallback={fallback}
           interactive={false}
-          onSelect={(pinId) => onExpand(pinId)}
-          onPress={() => onExpand()}
+          onSelect={expandOn}
+          onPress={expand}
           // Clear of the top buttons, the map column and the avatar at the bottom.
-          padding={{ top: topInset + 64, right: brandMap.maps.length > 0 ? TILE + 40 : 40, bottom: 72, left: 40 }}
+          padding={{ top: topInset + 56 + MARKER_H, right: brandMap.maps.length > 0 ? TILE + 40 : 40, bottom: FADE_H * 0.7, left: 40 }}
         />
       )}
       {empty && <NoBrandDrops />}
-      {/* Fades into the page so the avatar and name sit on it. */}
-      <LinearGradient pointerEvents="none" colors={[c("ar-bg", 0), c("ar-bg", 0.85), c("ar-bg")]} locations={[0, 0.7, 1]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 56 }} />
+      {/* Fades into the page along an eased curve (no band where the map stops), so the avatar
+          and name sit on the map's last light rather than on an edge. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={FADE_STOPS.map((t) => c("ar-bg", ease(t))) as unknown as readonly [string, string, ...string[]]}
+        locations={FADE_STOPS as unknown as readonly [number, number, ...number[]]}
+        style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: FADE_H }}
+      />
       <LinearGradient pointerEvents="none" colors={[c("ar-void", 0.55), c("ar-void", 0)]} style={{ position: "absolute", left: 0, right: 0, top: 0, height: topInset + 64 }} />
       <View style={{ position: "absolute", left: 16, right: 16, top: topInset + 14 }}>{topBar}</View>
       {/* The map column: right side, centred between the top buttons and the avatar line. */}
       <View style={{ position: "absolute", right: 12, top: topInset + 62, bottom: 50, justifyContent: "center" }}>
         <BrandMapPicker brandMap={brandMap} size={TILE} />
+      </View>
+    </View>
+  );
+});
+
+/**
+ * The hero while the brand loads: the map's shape with its fade, the top bar (the page's: a
+ * working back button) and the map column's pill with two tiles, so nothing moves when it lands.
+ */
+export function BrandMapHeroSkeleton({ height, topInset, topBar }: { height: number; topInset: number; topBar: ReactNode }) {
+  const { c } = useColors();
+  return (
+    <View style={{ height, overflow: "hidden" }}>
+      <Skeleton style={[StyleSheet.absoluteFill, { borderRadius: 0 }]} />
+      <LinearGradient
+        pointerEvents="none"
+        colors={FADE_STOPS.map((t) => c("ar-bg", ease(t))) as unknown as readonly [string, string, ...string[]]}
+        locations={FADE_STOPS as unknown as readonly [number, number, ...number[]]}
+        style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: FADE_H }}
+      />
+      <View style={{ position: "absolute", left: 16, right: 16, top: topInset + 14 }}>{topBar}</View>
+      <View style={{ position: "absolute", right: 12, top: topInset + 62, bottom: 50, justifyContent: "center" }}>
+        <Glass style={{ padding: PAD, gap: GAP, borderRadius: Math.round(TILE * 0.26) + PAD }}>
+          {[0, 1].map((i) => (
+            <View key={i} style={{ width: TILE, height: TILE, borderRadius: Math.round(TILE * 0.26), backgroundColor: c("ar-text", 0.08) }} />
+          ))}
+        </Glass>
       </View>
     </View>
   );
