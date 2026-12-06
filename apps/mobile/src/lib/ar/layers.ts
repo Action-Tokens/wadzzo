@@ -43,7 +43,6 @@ import {
 import { create } from "zustand";
 
 import { api } from "~/lib/api/client";
-import { areaQuery, type PinArea } from "~/lib/api/queries";
 
 import { useActiveMap } from "./activeMap";
 
@@ -100,21 +99,20 @@ export const useMapLayer = create<{
 const NO_LAYERS: ArMapLayer[] = [];
 
 /**
- * The layers fans can turn on: brands' layers with live pins in the area, by name. `loaded` is
- * false until the first answer (so a picked layer isn't dropped while the row is loading).
+ * The layers fans can turn on: brands' layers with live pins on the open map (anywhere, as on
+ * the web), by name. `loaded` is false until the first answer for this map (so a picked layer
+ * isn't dropped while the row is loading, or early after switching maps).
  */
-export function useMapLayers(area: PinArea | null): { layers: ArMapLayer[]; loaded: boolean } {
+export function useMapLayers(): { layers: ArMapLayer[]; loaded: boolean } {
   // The layers on the map the fan picked (a layer can be on some maps only).
   const active = useActiveMap();
   const q = useQuery({
-    queryKey: ["layers", area, active.id] as const,
-    queryFn: ({ signal }) =>
-      api<ArMapLayer[]>("/layers", { signal, query: { ...areaQuery(area), map: active.id } }).catch(() => NO_LAYERS),
-    enabled: area != null && !active.loading,
+    queryKey: ["layers", active.id] as const,
+    queryFn: ({ signal }) => api<ArMapLayer[]>("/layers", { signal, query: { map: active.id } }).catch(() => NO_LAYERS),
+    enabled: !active.loading,
     staleTime: 5 * 60_000,
     retry: false,
   });
-  // Not loaded until this map's answer is in, so a switch doesn't forget layers early.
   return { layers: q.data ?? NO_LAYERS, loaded: q.data !== undefined };
 }
 

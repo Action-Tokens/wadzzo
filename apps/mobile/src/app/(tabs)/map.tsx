@@ -116,10 +116,8 @@ export default function MapScreen() {
   const { mode: mapMode, is3d, supports3d } = useShownMap();
   const { focus, mural: focusMural } = useLocalSearchParams<{ focus?: string; mural?: string }>();
   const [filter, setFilter] = useState<PinFilterId>("all");
-  const { layers: mapLayers, loaded: layersLoaded } = useMapLayers(area);
-  // The Regular drops row counts every drop not in a layer (shown or not); same cache as the map.
-  const { pins: allPins } = usePinsQuery(area);
-  const regularCount = useMemo(() => allPins.filter((p) => !p.layer).length, [allPins]);
+  const { layers: mapLayers, loaded: layersLoaded } = useMapLayers();
+
   // The map cards are drawn where the map is looking.
   const pictureAt = useMemo(
     () => (viewport ? { lng: viewport.center.lng, lat: viewport.center.lat, zoom: viewport.zoom } : fix ? { lng: fix.lng, lat: fix.lat, zoom: 16.4 } : null),
@@ -147,7 +145,9 @@ export default function MapScreen() {
   const visible = useMemo(() => filterPins(pins, filter, followedIds), [pins, filter, followedIds]);
   // Nothing in the loaded area: Nearby lists the closest drops anywhere, as on the web (which
   // loads every live drop). Only then is the whole-world list fetched; the map keeps its area.
-  const areaEmpty = area != null && area !== "world" && !isLoading && visible.length === 0;
+  // Every drop in the area, before the eyes and the filter (hiding everything isn't "empty").
+  const { pins: areaPins } = usePinsQuery(area);
+  const areaEmpty = area != null && area !== "world" && !isLoading && areaPins.length === 0;
   const { pins: farPins, isLoading: farLoading } = useDiscoveryPins(areaEmpty ? "world" : null);
   const farVisible = useMemo(() => filterPins(farPins, filter, followedIds), [farPins, filter, followedIds]);
   const nearby = useMemo(
@@ -155,6 +155,13 @@ export default function MapScreen() {
     [areaEmpty, farVisible, visible, fix],
   );
   const nearbyLoading = isLoading || (areaEmpty && farLoading);
+  // The Regular drops row counts every drop not in a layer (shown or not): in the loaded area,
+  // or everywhere when that's empty (the list Nearby loads then). Same cache as the map.
+  const { pins: worldPins } = usePinsQuery(areaEmpty ? "world" : null);
+  const regularCount = useMemo(
+    () => (areaEmpty ? worldPins : areaPins).filter((p) => !p.layer).length,
+    [areaEmpty, worldPins, areaPins],
+  );
   // A drop picked from search may be outside the loaded area until the map
   // settles there and fetches it — show its sheet from the search result
   // meanwhile, then from the live list once it arrives.
