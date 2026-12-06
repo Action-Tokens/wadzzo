@@ -55,14 +55,16 @@ library. `KeyboardAvoidingView` for composers.
 ## Brands — `/brands`, `/brands/[id]`, `/brands/[id]/map`
 List with search + All/Following; detail opens on a **map hero** (mobile only;
 the web brand page has a cover and no map — intentional): only this brand's
-live drops, fitted in, on the brand's live custom map (else Default), with
-chips for Default + the brand's own published maps (`/maps?creatorId=`,
-`/pins?brandId=&map=`). The choice is the page's alone (the main map's saved
-map is untouched). The hero is still (the page scrolls over it); tap it or ⤢ for
-`/brands/[id]/map`: full screen, pan/zoom, same chips, tap a drop for the pin
-sheet (Capture, Directions). Then identity, stats, Follow 🔒 (with phase
-labels: Preparing → Approve in wallet → Confirming), Live drops / Your cards
-grids (24 per page).
+live drops, fitted in and grouped when zoomed out (as on the main map), on the
+brand's live custom map (else Default). Below Follow, a **Maps** row of picture
+cards (as in Maps & layers): Default + the brand's own published maps, each
+with its drop count (`/maps?creatorId=`, `/pins?brandId=&map=`); the picked one
+shows in the hero. The choice is the page's alone (the main map's saved map is
+untouched). The hero is still (the page scrolls over it); tap it, ⤢ or a drop
+for `/brands/[id]/map`: full screen, pan/zoom, the same cards in a tray, the
+pin sheet (Capture, Directions; a drop tapped on the hero opens with its sheet
+up). Then identity, stats, Follow 🔒 (with phase labels: Preparing → Approve in
+wallet → Confirming), Live drops / Your cards grids (24 per page).
 
 ## Directions — `/directions/[id]`
 Mapbox route line (walking default; driving/cycling toggle) using Mapbox

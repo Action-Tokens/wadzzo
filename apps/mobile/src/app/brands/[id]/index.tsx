@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { BadgeCheck, Share2 } from "lucide-react-native";
-import { useCallback, useDeferredValue, useState } from "react";
+import { useCallback, useDeferredValue, useRef, useState } from "react";
 import { FlatList, Pressable, Share, View, type ListRenderItem } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
-import { BrandMapHero } from "~/components/brand/BrandMap";
+import { BrandMapCards, BrandMapHero } from "~/components/brand/BrandMap";
 import { HoloCard } from "~/components/cards/HoloCard";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
@@ -34,6 +34,8 @@ export default function BrandScreen() {
   // The hero: this brand's live drops on its live map (else Default), switchable with chips.
   const brandMap = useBrandMap(brand?.id ?? null);
   const heroHeight = 300 + insets.top;
+  const list = useRef<FlatList<ArPin>>(null);
+  const scrollY = useRef(0);
   const follow = useToggleFollow();
   const requireAuth = useSession((s) => s.requireAuth);
   const signedIn = useSession((s) => Boolean(s.user));
@@ -91,7 +93,7 @@ export default function BrandScreen() {
         fallback={WORLD_VIEW}
         height={heroHeight}
         topInset={insets.top}
-        onExpand={() => router.push({ pathname: "/brands/[id]/map", params: { id: brand.id, map: brandMap.mapId } })}
+        onExpand={(pin) => router.push({ pathname: "/brands/[id]/map", params: { id: brand.id, map: brandMap.mapId, ...(pin ? { pin } : {}) } })}
         topBar={
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <BackButton fallback="/brands" />
@@ -151,6 +153,19 @@ export default function BrandScreen() {
       </View>
       {brand.followed && <Text className="mt-2 px-5 text-[11px] leading-5 text-ar-faint">Their private and members-only drops now show on your map.</Text>}
 
+      {(brandMap.mapsLoading || brandMap.maps.length > 0) && (
+        <View className="mt-6">
+          <Text className="font-hud px-5 text-[9.5px] font-semibold uppercase tracking-[2.4px] text-ar-faint">Maps</Text>
+          {/* Picking one shows it in the hero; scrolled away, the page eases back up to it. */}
+          <BrandMapCards
+            brandMap={brandMap}
+            onPick={() => {
+              if (scrollY.current > heroHeight / 2) list.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+          />
+        </View>
+      )}
+
       <View className="mt-6 px-5">
         <Text className="font-hud mb-2 text-[9.5px] font-semibold uppercase tracking-[2.4px] text-ar-faint">About</Text>
         <Text className="text-[13px] leading-5 text-ar-dim">{brand.bio}</Text>
@@ -171,6 +186,11 @@ export default function BrandScreen() {
 
   return (
     <FlatList
+      ref={list}
+      onScroll={(e) => {
+        scrollY.current = e.nativeEvent.contentOffset.y;
+      }}
+      scrollEventThrottle={100}
       className="flex-1 bg-ar-bg"
       data={active.isLoading ? [] : active.pins}
       keyExtractor={(p) => p.id}

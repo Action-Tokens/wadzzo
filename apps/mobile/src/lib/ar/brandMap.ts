@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 
 import { api } from "~/lib/api/client";
+import { useUid } from "~/lib/api/queries";
 import { mapStyleFor, useResolvedTheme } from "~/theme/theme";
 
 import { DEFAULT_MAP, mapStyleUrl, type ViewerMap } from "./activeMap";
+import type { PictureAt } from "./mapPicture";
 import type { ArPin, Coords } from "./types";
 
 /**
@@ -25,16 +27,27 @@ export type BrandMap = {
   setMapId: (id: string) => void;
   map: ViewerMap | null;
   pins: ArPin[];
-  /** Maps or pins still loading. */
+  /** First load (the brand, its maps or the opening map's drops): the skeleton. */
   loading: boolean;
+  /** The picked map's drops not in yet (after a switch): the map stays, without "No drops". */
+  pinsLoading: boolean;
+  /** The maps themselves still loading (the cards' skeleton). */
+  mapsLoading: boolean;
+  /** Drops per map id ("default" included); undefined while that map's drops load. */
+  counts: Record<string, number | undefined>;
+  /** Where the map cards' pictures look: around all the brand's drops (null until they're in). */
+  pictureAt: PictureAt | null;
   styleURL: string;
 };
 
 export function useBrandMap(brandId: string | null, initialMapId?: string): BrandMap {
   const theme = useResolvedTheme();
+  // Lock / collected states are the viewer's: keyed by them, and under "brandPins" so Follow and
+  // a capture (which refresh "brandPins") refresh these too.
+  const uid = useUid();
   const mapsQ = useQuery({
     queryKey: ["brandMaps", brandId] as const,
-    // `/maps` and its `?creatorId=` shipped together: a server without them answers 404 (Default only).
+    // A server without `?creatorId=` would list the fan's maps; it ships before this build does.
     queryFn: ({ signal }) => api<MapsAnswer>("/maps", { signal, query: { creatorId: brandId } }),
     enabled: Boolean(brandId),
     staleTime: 5 * 60_000,
@@ -49,14 +62,29 @@ export function useBrandMap(brandId: string | null, initialMapId?: string): Bran
   const map = maps.find((m) => m.id === mapId) ?? null;
   const mapsLoading = mapsQ.isLoading;
 
-  const pinsQ = useQuery({
-    queryKey: ["brandMapPins", brandId, mapId] as const,
-    queryFn: ({ signal }) => api<ArPin[]>("/pins", { signal, query: { brandId, map: mapId } }),
-    enabled: Boolean(brandId) && !mapsLoading,
-    staleTime: 30_000,
+  // Every map's drops (a brand has a few maps): the cards show each count and switching is instant.
+  const ids = [DEFAULT_MAP, ...maps.map((m) => m.id)];
+  const pinQs = useQueries({
+    queries: ids.map((mapKey) => ({
+      queryKey: ["brandPins", "map", brandId, mapKey, uid] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => api<ArPin[]>("/pins", { signal, query: { brandId, map: mapKey } }),
+      enabled: Boolean(brandId) && !mapsLoading,
+      staleTime: 30_000,
+    })),
   });
-  // An older server ignores `?brandId=`: keep only this brand's drops on the device too.
-  const pins = (pinsQ.data ?? NO_PINS).filter((p) => p.brandId === brandId);
+  const shown = pinQs[ids.indexOf(mapId)];
+  const shownData = shown?.data;
+  const pins = useMemo(() => ownPins(shownData, brandId), [shownData, brandId]);
+  const counts: Record<string, number | undefined> = {};
+  ids.forEach((mapKey, i) => {
+    const data = pinQs[i]?.data;
+    counts[mapKey] = data ? ownPins(data, brandId).length : undefined;
+  });
+  // Once every map has answered (a failed one counts): the brand's drops, for the pictures.
+  const allIn = !mapsLoading && pinQs.every((q) => q.data !== undefined || q.isError);
+  const everyPin = allIn ? pinQs.flatMap((q) => ownPins(q.data, brandId)) : null;
+  const atKey = everyPin ? JSON.stringify(pictureAtFor(everyPin)) : null;
+  const pictureAt = useMemo(() => (atKey ? (JSON.parse(atKey) as PictureAt) : null), [atKey]);
 
   return {
     maps,
@@ -64,9 +92,20 @@ export function useBrandMap(brandId: string | null, initialMapId?: string): Bran
     setMapId,
     map,
     pins,
-    loading: mapsLoading || pinsQ.isLoading,
+    // Brand not in yet (query off) counts as loading too, so "No drops" never flashes. After the
+    // first drops are in, switching maps keeps the map up (no skeleton, no rebuild).
+    loading: !brandId || mapsLoading || !pinQs.some((q) => q.data !== undefined || q.isError),
+    pinsLoading: !shown || (shown.data === undefined && !shown.isError),
+    mapsLoading: !brandId || mapsLoading,
+    counts,
+    pictureAt,
     styleURL: map ? mapStyleUrl(map, theme) : mapStyleFor("2d", theme),
   };
+}
+
+/** An older server ignores `?brandId=`: keep only this brand's drops on the device too. */
+function ownPins(list: ArPin[] | undefined, brandId: string | null): ArPin[] {
+  return (list ?? NO_PINS).filter((p) => p.brandId === brandId);
 }
 
 export type MapFit =
@@ -90,4 +129,13 @@ export function fitFor(pins: Pick<ArPin, "lat" | "lng">[], fallback: Coords = WO
   // Drops all in one spot: a box that small would zoom past the street.
   if (n - s < 0.002 && e - w < 0.002) return { kind: "center", center: [(e + w) / 2, (n + s) / 2], zoom: 15 };
   return { kind: "bounds", ne: [e, n], sw: [w, s] };
+}
+
+/** A place for the map cards' pictures: the middle of the drops, zoomed to take them in. */
+export function pictureAtFor(pins: Pick<ArPin, "lat" | "lng">[]): PictureAt {
+  const fit = fitFor(pins);
+  if (fit.kind === "center") return { lng: fit.center[0], lat: fit.center[1], zoom: Math.min(fit.zoom, 13) };
+  const span = Math.max(fit.ne[0] - fit.sw[0], (fit.ne[1] - fit.sw[1]) * 1.5);
+  const zoom = Math.max(1, Math.min(13, Math.floor(Math.log2(360 / span))));
+  return { lng: (fit.ne[0] + fit.sw[0]) / 2, lat: (fit.ne[1] + fit.sw[1]) / 2, zoom };
 }
