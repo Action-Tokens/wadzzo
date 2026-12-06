@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { BadgeCheck, Share2 } from "lucide-react-native";
+import { BadgeCheck, Maximize2, Share2 } from "lucide-react-native";
 import { useCallback, useDeferredValue, useState } from "react";
 import { FlatList, Pressable, Share, View, type ListRenderItem } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
@@ -31,9 +31,13 @@ export default function BrandScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: brand, isLoading } = useBrandQuery(id ?? null);
-  // The hero: this brand's live drops on its live map (else Default), switchable with chips.
+  // The hero: this brand's live drops on its live map (else Default), switched with the map column on its right.
   const brandMap = useBrandMap(brand?.id ?? null);
-  const heroHeight = 300 + insets.top;
+  const heroHeight = 350 + insets.top;
+  // The full-screen brand map, on the open map (and a drop tapped on the hero).
+  const openMap = (pin?: string) => {
+    if (brand) router.push({ pathname: "/brands/[id]/map", params: { id: brand.id, map: brandMap.mapId, ...(pin ? { pin } : {}) } });
+  };
   const follow = useToggleFollow();
   const requireAuth = useSession((s) => s.requireAuth);
   const signedIn = useSession((s) => Boolean(s.user));
@@ -91,15 +95,22 @@ export default function BrandScreen() {
         fallback={WORLD_VIEW}
         height={heroHeight}
         topInset={insets.top}
-        onExpand={(pin) => router.push({ pathname: "/brands/[id]/map", params: { id: brand.id, map: brandMap.mapId, ...(pin ? { pin } : {}) } })}
+        onExpand={openMap}
         topBar={
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <BackButton fallback="/brands" />
-            <Pressable onPress={() => void Share.share({ title: brand.name, message: brand.tagline ?? brand.bio })} accessibilityLabel="Share this brand">
-              <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
-                <Share2 size={15} strokeWidth={2.2} color={c("ar-text")} />
-              </Glass>
-            </Pressable>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Pressable onPress={() => openMap()} accessibilityRole="button" accessibilityLabel="Open the map full screen">
+                <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+                  <Maximize2 size={15} strokeWidth={2.2} color={c("ar-text")} />
+                </Glass>
+              </Pressable>
+              <Pressable onPress={() => void Share.share({ title: brand.name, message: brand.tagline ?? brand.bio })} accessibilityLabel="Share this brand">
+                <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+                  <Share2 size={15} strokeWidth={2.2} color={c("ar-text")} />
+                </Glass>
+              </Pressable>
+            </View>
           </View>
         }
       />

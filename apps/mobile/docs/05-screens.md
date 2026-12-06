@@ -56,12 +56,14 @@ library. `KeyboardAvoidingView` for composers.
 List with search + All/Following; detail opens on a **map hero** (mobile only;
 the web brand page has a cover and no map — intentional): only this brand's
 live drops, fitted in and grouped when zoomed out (as on the main map), on the
-brand's live custom map (else Default). In the map's bottom-left corner, small
-picture tiles pick the map: Default + the brand's own published maps
+brand's live custom map (else Default). Down the map's right side, centred, a
+column of picture tiles picks the map (top to bottom: Default, then the brand's
+own published maps; four show, more scroll, with chevrons to jump to the top /
+bottom); the open map's name and drop count sit bottom-left
 (`/maps?creatorId=`, `/pins?brandId=&map=`; every map's drops load up front, so
 switching is instant). The choice is the page's alone (the main map's saved map
-is untouched). The hero is still (the page scrolls over it); tap it, ⤢ or a drop
-for `/brands/[id]/map`: full screen, pan/zoom, the same tiles bottom-left, the
+is untouched). The hero is still (the page scrolls over it); tap it, ⤢ (by Share) or a drop
+for `/brands/[id]/map`: full screen, pan/zoom, the same column (bigger, named tiles), the
 pin sheet (Capture, Directions; a drop tapped on the hero opens with its sheet
 up). Then identity, stats, Follow 🔒 (with phase labels: Preparing → Approve in
 wallet → Confirming), Live drops / Your cards grids (24 per page).

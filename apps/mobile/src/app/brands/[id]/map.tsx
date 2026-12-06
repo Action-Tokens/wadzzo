@@ -18,7 +18,7 @@ import { useSession } from "~/lib/auth/session";
 
 /**
  * A brand's drops, full screen (from the brand page's map): pan and zoom, switch maps with the
- * map picker (bottom-left), tap a drop for its sheet (capture, directions). Only this brand's live drops; the map
+ * map column (right side), tap a drop for its sheet (capture, directions). Only this brand's live drops; the map
  * the brand page had picked comes along (`?map=`), and the drop tapped there (`?pin=`).
  */
 export default function BrandMapScreen() {
@@ -59,7 +59,7 @@ export default function BrandMapScreen() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onPress={() => setSelectedId(null)}
-          padding={{ top: insets.top + 80, right: 48, bottom: insets.bottom + (brandMap.maps.length > 0 ? 110 : 60), left: 48 }}
+          padding={{ top: insets.top + 80, right: brandMap.maps.length > 0 ? 96 : 48, bottom: insets.bottom + 60, left: 48 }}
         />
       )}
       {!brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0 && <NoBrandDrops />}
@@ -79,8 +79,9 @@ export default function BrandMapScreen() {
         )}
       </View>
 
-      <View style={{ position: "absolute", left: 16, right: 16, bottom: insets.bottom + 16 }}>
-        <BrandMapPicker brandMap={brandMap} onPick={() => setSelectedId(null)} />
+      {/* The map column: right side, centred, four tiles at a time. */}
+      <View style={{ position: "absolute", right: 14, top: insets.top + 64, bottom: insets.bottom + 24, justifyContent: "center" }}>
+        <BrandMapPicker brandMap={brandMap} size={56} showNames onPick={() => setSelectedId(null)} />
       </View>
 
       <PinSheet pin={selected} fix={geo.fix} onClose={() => setSelectedId(null)} onCapture={capture} onDirections={directions} />

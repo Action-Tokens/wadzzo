@@ -1,7 +1,7 @@
 import { Camera, MapView, MarkerView } from "@rnmapbox/maps";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image } from "expo-image";
-import { Check, Map as MapIcon, Maximize2 } from "lucide-react-native";
+import { Check, ChevronDown, ChevronUp, Map as MapIcon } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Supercluster, { type ClusterProperties } from "supercluster";
@@ -165,20 +165,36 @@ export function BrandPinsMap({
   );
 }
 
-const MINI = 54;
+const GAP = 6;
 
 /**
- * The brand's maps as small picture tiles in the map's bottom-left corner: Default and each of
- * the brand's own maps; the open one ringed and ticked. Nothing when the brand has no maps of
- * its own (Default is all there is).
+ * The brand's maps as picture tiles in a column (the map's right side, top to bottom): Default
+ * and each of the brand's own maps, the open one ringed and ticked. Past `visible` tiles the
+ * column scrolls, with chevrons that jump to its top and bottom. Nothing when the brand has no
+ * maps of its own (Default is all there is).
  */
-export function BrandMapPicker({ brandMap, onPick }: { brandMap: BrandMap; onPick?: (id: string) => void }) {
+export function BrandMapPicker({
+  brandMap,
+  size,
+  showNames = false,
+  visible = 4,
+  onPick,
+}: {
+  brandMap: BrandMap;
+  size: number;
+  /** The map's name on each tile (big enough tiles only). */
+  showNames?: boolean;
+  visible?: number;
+  onPick?: (id: string) => void;
+}) {
   const { theme } = useColors();
+  const scroller = useRef<ScrollView>(null);
+  const [edge, setEdge] = useState({ top: true, bottom: false });
   if (brandMap.mapsLoading)
     return (
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ gap: GAP }}>
         {[0, 1].map((i) => (
-          <Skeleton key={i} style={{ width: MINI, height: MINI, borderRadius: 14 }} />
+          <Skeleton key={i} style={{ width: size, height: size, borderRadius: Math.round(size * 0.26) }} />
         ))}
       </View>
     );
@@ -187,33 +203,96 @@ export function BrandMapPicker({ brandMap, onPick }: { brandMap: BrandMap; onPic
     brandMap.setMapId(id);
     onPick?.(id);
   };
+  const many = brandMap.maps.length + 1 > visible;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Map">
-      <MiniMap
-        name="Default"
-        count={brandMap.counts[DEFAULT_MAP]}
-        thumbnailUrl={defaultMapPicture(brandMap.pictureAt, theme)}
-        on={brandMap.mapId === DEFAULT_MAP}
-        onPick={() => pick(DEFAULT_MAP)}
-      />
-      {brandMap.maps.map((m) => (
+    <View style={{ alignItems: "center", gap: 4 }}>
+      {many && <ColumnChevron up disabled={edge.top} onPress={() => scroller.current?.scrollTo({ y: 0, animated: true })} />}
+      <ScrollView
+        ref={scroller}
+        style={{ flexGrow: 0, maxHeight: many ? visible * size + (visible - 1) * GAP : undefined }}
+        contentContainerStyle={{ gap: GAP }}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+        scrollEventThrottle={64}
+        onScroll={(e) => {
+          const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+          const top = contentOffset.y <= 2;
+          const bottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 2;
+          setEdge((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+        }}
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Map"
+      >
         <MiniMap
-          key={m.id}
-          name={m.name}
-          count={brandMap.counts[m.id]}
-          thumbnailUrl={m.thumbnailUrl}
-          styleUrl={mapStyleUrl(m, theme)}
-          at={brandMap.pictureAt}
-          live={m.isLive}
-          on={brandMap.mapId === m.id}
-          onPick={() => pick(m.id)}
+          size={size}
+          showName={showNames}
+          name="Default"
+          count={brandMap.counts[DEFAULT_MAP]}
+          thumbnailUrl={defaultMapPicture(brandMap.pictureAt, theme)}
+          on={brandMap.mapId === DEFAULT_MAP}
+          onPick={() => pick(DEFAULT_MAP)}
         />
-      ))}
-    </ScrollView>
+        {brandMap.maps.map((m) => (
+          <MiniMap
+            key={m.id}
+            size={size}
+            showName={showNames}
+            name={m.name}
+            count={brandMap.counts[m.id]}
+            thumbnailUrl={m.thumbnailUrl}
+            styleUrl={mapStyleUrl(m, theme)}
+            at={brandMap.pictureAt}
+            live={m.isLive}
+            on={brandMap.mapId === m.id}
+            onPick={() => pick(m.id)}
+          />
+        ))}
+      </ScrollView>
+      {many && <ColumnChevron disabled={edge.bottom} onPress={() => scroller.current?.scrollToEnd({ animated: true })} />}
+    </View>
+  );
+}
+
+/** Jumps the map column to its top (up) or bottom; dimmed when it's already there. */
+function ColumnChevron({ up = false, disabled, onPress }: { up?: boolean; disabled: boolean; onPress: () => void }) {
+  const { c } = useColors();
+  const Icon = up ? ChevronUp : ChevronDown;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={up ? "First maps" : "Last maps"}
+      accessibilityState={{ disabled }}
+      style={{ opacity: disabled ? 0.35 : 1 }}
+    >
+      <Glass style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" }}>
+        <Icon size={14} strokeWidth={2.4} color={c("ar-text")} />
+      </Glass>
+    </Pressable>
+  );
+}
+
+/** The open map's name and drop count, for tiles too small to carry names. */
+export function OpenMapLabel({ brandMap }: { brandMap: BrandMap }) {
+  const { c } = useColors();
+  if (brandMap.maps.length === 0) return null;
+  const n = brandMap.counts[brandMap.mapId];
+  return (
+    <Glass style={{ alignSelf: "flex-start", height: 28, borderRadius: 14, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 220 }}>
+      <MapIcon size={12} strokeWidth={2.2} color={c("ar-green-hot")} />
+      <Text numberOfLines={1} className="shrink text-[12px] font-semibold text-ar-text">
+        {brandMap.map?.name ?? "Default"}
+      </Text>
+      {n !== undefined && !brandMap.pinsLoading && <Text className="font-hud text-[10.5px] text-ar-faint">{`${n} ${n === 1 ? "drop" : "drops"}`}</Text>}
+    </Glass>
   );
 }
 
 function MiniMap({
+  size,
+  showName,
   name,
   count,
   thumbnailUrl,
@@ -223,6 +302,8 @@ function MiniMap({
   on,
   onPick,
 }: {
+  size: number;
+  showName: boolean;
   name: string;
   count: number | undefined;
   thumbnailUrl?: string | null;
@@ -251,9 +332,9 @@ function MiniMap({
     >
       <View
         style={{
-          width: MINI,
-          height: MINI,
-          borderRadius: 14,
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.26),
           borderWidth: 2,
           overflow: "hidden",
           borderColor: on ? c("ar-green-hot") : "rgba(255,255,255,0.85)",
@@ -282,11 +363,13 @@ function MiniMap({
           </LinearGradient>
         )}
         {/* The name on a dark strip, readable over any map. */}
+        {showName && (
         <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 3, paddingVertical: 2, backgroundColor: "rgba(0,0,0,0.6)" }}>
           <Text numberOfLines={1} className="text-center text-[9px] font-semibold" style={{ color: "#fff" }}>
             {name}
           </Text>
         </View>
+        )}
         {live && <View style={{ position: "absolute", top: 4, left: 4, width: 7, height: 7, borderRadius: 4, backgroundColor: c("ar-green-hot"), borderWidth: 1, borderColor: "#000" }} />}
         {on && (
           <View style={{ position: "absolute", top: 3, right: 3, width: 14, height: 14, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: c("ar-green-hot") }}>
@@ -313,9 +396,13 @@ export function NoBrandDrops() {
 
 /**
  * The brand page's hero: its drops on the picked map, still (the page scrolls over it), with
- * the top buttons, the map picker bottom-left and an expand button. Tapping it opens the
+ * the top buttons (back, expand, share: the page's), the map column on the right and the open
+ * map's name bottom-left. Tapping it opens the
  * full-screen map.
  */
+/** The hero's map tiles: four (+ chevrons, 234 px) fit between its top buttons and the avatar line (238 px). */
+const TILE = 40;
+
 export function BrandMapHero({
   brandMap,
   fallback,
@@ -346,8 +433,8 @@ export function BrandMapHero({
           interactive={false}
           onSelect={(pinId) => onExpand(pinId)}
           onPress={() => onExpand()}
-          // Clear of the top buttons and the chips / avatar at the bottom.
-          padding={{ top: topInset + 64, right: 40, bottom: brandMap.maps.length > 0 ? 124 : 72, left: 40 }}
+          // Clear of the top buttons, the map column and the label / avatar at the bottom.
+          padding={{ top: topInset + 64, right: brandMap.maps.length > 0 ? TILE + 40 : 40, bottom: brandMap.maps.length > 0 ? 96 : 72, left: 40 }}
         />
       )}
       {empty && <NoBrandDrops />}
@@ -355,15 +442,14 @@ export function BrandMapHero({
       <LinearGradient pointerEvents="none" colors={[c("ar-bg", 0), c("ar-bg", 0.85), c("ar-bg")]} locations={[0, 0.7, 1]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 56 }} />
       <LinearGradient pointerEvents="none" colors={[c("ar-void", 0.55), c("ar-void", 0)]} style={{ position: "absolute", left: 0, right: 0, top: 0, height: topInset + 64 }} />
       <View style={{ position: "absolute", left: 16, right: 16, top: topInset + 14 }}>{topBar}</View>
-      {/* Bottom-left, clear of the avatar that overlaps the hero's lower edge. */}
-      <View style={{ position: "absolute", left: 16, right: 64, bottom: 54 }}>
-        <BrandMapPicker brandMap={brandMap} />
+      {/* The map column: right side, centred between the top buttons and the avatar line. */}
+      <View style={{ position: "absolute", right: 14, top: topInset + 62, bottom: 50, justifyContent: "center" }}>
+        <BrandMapPicker brandMap={brandMap} size={TILE} />
       </View>
-      <Pressable onPress={() => onExpand()} accessibilityRole="button" accessibilityLabel="Open the map full screen" style={{ position: "absolute", right: 16, bottom: 54 }}>
-        <Glass style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" }}>
-          <Maximize2 size={15} strokeWidth={2.2} color={c("ar-text")} />
-        </Glass>
-      </Pressable>
+      {/* Which map is open: bottom-left, just above the avatar. */}
+      <View style={{ position: "absolute", left: 16, right: TILE + 40, bottom: 54 }}>
+        <OpenMapLabel brandMap={brandMap} />
+      </View>
     </View>
   );
 }
