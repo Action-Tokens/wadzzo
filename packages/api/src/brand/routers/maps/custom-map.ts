@@ -2,6 +2,7 @@ import { AppError, ErrorCodes } from "@wadzzo/errors";
 import {
   cleanImportedStyle,
   MAP_TEMPLATES,
+  MAX_PALETTE,
   MAX_PLAN_PARTS,
   newMapDoc,
   templateById,
@@ -77,6 +78,21 @@ const aiRequestInput = z.object({
     .array(z.object({ prompt: z.string().max(600), summary: z.string().max(600) }))
     .max(4)
     .optional(),
+  /** Colours to build the look from (hex). */
+  palette: z
+    .array(z.string().regex(/^#[0-9a-f]{6}$/i))
+    .max(MAX_PALETTE)
+    .optional(),
+  /** Plan group names to limit the request to; none means the whole map. */
+  scope: z.array(z.string().max(120)).max(40).optional(),
+});
+
+/** The person's extra inputs for the worker, without empty lists. */
+type Extras = Pick<MapStylePayload, "history" | "palette" | "scope">;
+const extras = (input: Extras): Extras => ({
+  ...(input.history?.length ? { history: input.history } : {}),
+  ...(input.palette?.length ? { palette: input.palette } : {}),
+  ...(input.scope?.length ? { scope: input.scope } : {}),
 });
 
 const planInput = z.object({
@@ -319,7 +335,7 @@ export const customMapRouter = createTRPCRouter({
         theme: input.theme,
         prompt: input.prompt,
         mode: "plan",
-        history: input.history,
+        ...extras(input),
       };
       return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
     });
@@ -348,6 +364,7 @@ export const customMapRouter = createTRPCRouter({
           mode: "edit",
           plan: input.plan,
           planJobId: input.planJobId,
+          ...extras(input),
         };
         return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
       }
@@ -356,7 +373,7 @@ export const customMapRouter = createTRPCRouter({
           mapId: map.id,
           theme: input.theme,
           prompt: input.prompt,
-          history: input.history,
+          ...extras(input),
         };
         // The job is the asker's (platform maps have no brand); only they can read it back.
         return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);

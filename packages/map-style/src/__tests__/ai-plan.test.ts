@@ -1,15 +1,20 @@
 import type { StyleSpecification } from "@mapbox/mapbox-gl-style-spec";
 import { describe, expect, it } from "vitest";
 
+import type { StyleEdit } from "@wadzzo/agent-contract";
+
 import {
   BASEMAP_GROUP,
   cleanPlan,
   MAX_PLAN_PARTS,
+  outsideScope,
   planContextForAi,
   planGroupNames,
+  scopePlan,
   SETTINGS_GROUP,
   styleForPart,
 } from "../ai-plan";
+import { layerFolderOf } from "../layers";
 
 const style = {
   version: 8,
@@ -112,5 +117,78 @@ describe("styleForPart", () => {
     expect(styleForPart(style, [])).toBe(style);
     expect(styleForPart(standard, [BASEMAP_GROUP]).layers).toEqual([]);
     expect(styleForPart(standard, [BASEMAP_GROUP]).imports).toHaveLength(1);
+  });
+});
+
+describe("scopePlan", () => {
+  const plan = {
+    summary: "s",
+    parts: [
+      { id: "p1", title: "A", instruction: "a", groups: ["Water", "Roads"] },
+      { id: "p2", title: "B", instruction: "b", groups: ["Labels"] },
+    ],
+  };
+
+  it("keeps each part to the chosen groups, or all of them when none are left", () => {
+    expect(scopePlan(plan, ["Water", "Parks"]).parts.map((p) => p.groups)).toEqual([
+      ["Water"],
+      ["Water", "Parks"],
+    ]);
+  });
+
+  it("leaves the plan alone without a scope", () => {
+    expect(scopePlan(plan, [])).toBe(plan);
+  });
+});
+
+describe("outsideScope", () => {
+  const style = {
+    version: 8,
+    sources: {},
+    layers: [
+      {
+        id: "water",
+        type: "fill",
+        source: "x",
+        metadata: { "mapbox:group": "Land & water, water" },
+      },
+      {
+        id: "road",
+        type: "line",
+        source: "x",
+        metadata: { "mapbox:group": "Road network, roads" },
+      },
+    ],
+  } as unknown as StyleSpecification;
+  const set = (layer: string): StyleEdit => ({
+    op: "setProperty",
+    layer,
+    kind: "paint",
+    name: "fill-color",
+    value: "#000",
+  });
+
+  it("goes by the layer's group", () => {
+    const water = layerFolderOf(style.layers[0]!).title;
+    expect(outsideScope(style, set("water"), [water])).toBe(false);
+    expect(water).not.toBe(layerFolderOf(style.layers[1]!).title);
+    expect(outsideScope(style, set("road"), [water])).toBe(true);
+    expect(outsideScope(style, set("missing"), [water])).toBe(false);
+  });
+
+  it("basemap options, map settings and fonts need their own scope", () => {
+    const config: StyleEdit = { op: "setConfig", importId: "b", key: "k", value: 1 };
+    const root: StyleEdit = { op: "setRoot", key: "fog", value: null };
+    expect(outsideScope(style, config, ["Water"])).toBe(true);
+    expect(outsideScope(style, config, [BASEMAP_GROUP])).toBe(false);
+    expect(outsideScope(style, root, [SETTINGS_GROUP])).toBe(false);
+    expect(outsideScope(style, { op: "replaceFont", from: ["a"], to: ["b"] }, ["Water"])).toBe(
+      true,
+    );
+  });
+
+  it("whole-map edits and no scope are never outside", () => {
+    expect(outsideScope(style, { op: "recolor", from: "#000", to: "#fff" }, ["Water"])).toBe(false);
+    expect(outsideScope(style, set("road"), [])).toBe(false);
   });
 });

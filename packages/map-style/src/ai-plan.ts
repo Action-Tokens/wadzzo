@@ -132,3 +132,51 @@ export function confineEdit(edit: StyleEdit, groups: readonly string[]): StyleEd
   if (edit.scope?.groups?.length || edit.scope?.layers?.length) return edit;
   return { ...edit, scope: { groups: [...groups] } };
 }
+
+/**
+ * A plan kept to the groups the person chose ("only the roads and water"): each part keeps only
+ * chosen groups, and a part left with none covers all of them. No scope: the plan as it is.
+ */
+export function scopePlan(plan: MapStylePlan, scope: readonly string[]): MapStylePlan {
+  if (!scope.length) return plan;
+  const chosen = new Set(scope);
+  return {
+    ...plan,
+    parts: plan.parts.map((p) => {
+      const groups = p.groups.filter((g) => chosen.has(g));
+      return { ...p, groups: groups.length ? groups : [...scope] };
+    }),
+  };
+}
+
+/**
+ * Whether an edit changes something outside the groups the person chose. Layer edits go by the
+ * layer's group (an unknown layer is left to the other checks), basemap options by "Basemap
+ * options", fog / terrain / projection by "Map settings". A font swap reaches every label, so
+ * it's outside any scope; whole-map edits are limited by their own scope (see confineEdit).
+ */
+export function outsideScope(
+  style: StyleSpecification,
+  edit: StyleEdit,
+  scope: readonly string[],
+): boolean {
+  if (!scope.length) return false;
+  const chosen = new Set(scope);
+  switch (edit.op) {
+    case "setConfig":
+      return !chosen.has(BASEMAP_GROUP);
+    case "setRoot":
+      return !chosen.has(SETTINGS_GROUP);
+    case "replaceFont":
+      return true;
+    case "adjustColors":
+    case "recolor":
+    case "scaleSizes":
+    case "setFontFamily":
+      return false;
+    default: {
+      const layer = style.layers.find((l) => l.id === edit.layer);
+      return layer ? !chosen.has(groupName(layer)) : false;
+    }
+  }
+}

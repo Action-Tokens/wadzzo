@@ -8,13 +8,20 @@ import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
 import type { AgentStep, MapStylePlan, MapStyleResult } from "@wadzzo/agent-contract";
-import { applyStyleEdit, groupEditsForReview, type MapDoc, type Theme } from "@wadzzo/map-style";
+import {
+  applyStyleEdit,
+  groupEditsForReview,
+  planGroupNames,
+  type MapDoc,
+  type Theme,
+} from "@wadzzo/map-style";
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { api } from "~/utils/api";
 
 import { isTerrainBlocked, TERRAIN_BLOCKED_NOTE } from "../map-canvas";
 import { isDirty, useEditor } from "../state/editor-store";
+import { MoodChips, PaletteInput, ScopePicker } from "./ai-inputs";
 import { EditReview } from "./edit-review";
 import { PlanCard } from "./plan-card";
 
@@ -42,15 +49,24 @@ type Run = {
   prompt: string;
   startedAt: number;
   kind?: "plan" | "edit";
-};
+} & Inputs;
+
+/**
+ * What the person gave besides the words, kept with the request through plan and edits; `label`
+ * is what the thread shows instead of the prompt ("Same on the dark map").
+ */
+type Inputs = { palette?: string[]; scope?: string[]; label?: string };
 
 /** A finished turn of the conversation, kept while the panel is open. */
 type Turn = {
   id: string;
   prompt: string;
+  /** Shown instead of the prompt (a request the panel wrote, like "Same on the dark map"). */
+  label?: string;
   summary: string;
   state: "applied" | "discarded" | "reverted";
   count: number;
+  theme: Theme;
   /** The doc right after applying: while it's still the current doc, "Revert" is a plain undo. */
   after: MapDoc | null;
   /** The doc just before applying, to hand "Revert" back to the turn before after an undo. */
@@ -61,7 +77,13 @@ type Turn = {
 const HISTORY_TURNS = 3;
 const FOLLOW_UPS = ["A bit darker", "A bit brighter", "Less saturated", "More contrast"];
 
-type Planned = { jobId: string; theme: Theme; prompt: string; plan: MapStylePlan; auto: boolean };
+type Planned = {
+  jobId: string;
+  theme: Theme;
+  prompt: string;
+  plan: MapStylePlan;
+  auto: boolean;
+} & Inputs;
 
 /** The running request, kept for this tab so a reload picks it back up (it used a generation). */
 const runKey = (mapId: string) => `wadzzo-map-ai:${mapId}`;
@@ -196,10 +218,16 @@ export function AiPanel({
     [mapId],
   );
   const [steps, setSteps] = useState<AgentStep[]>([]);
-  const [result, setResult] = useState<(MapStyleResult & { theme: Theme; prompt: string }) | null>(
-    null,
-  );
+  const [result, setResult] = useState<
+    (MapStyleResult & { theme: Theme; prompt: string; label?: string }) | null
+  >(null);
   const [turns, setTurns] = useState<Turn[]>([]);
+  /** The request being sent, for the bubble while the map saves (before there's a run). */
+  const [sending, setSending] = useState<string | null>(null);
+  const [palette, setPalette] = useState<string[]>([]);
+  const [scope, setScope] = useState<string[]>([]);
+  /** Turns already asked for on the other theme too. */
+  const [mirrored, setMirrored] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<{ prompt: string; text: string; options: string[] } | null>(
     null,
   );
@@ -216,6 +244,7 @@ export function AiPanel({
   const busy = preparing || Boolean(run);
   const chosen = result ? result.edits.filter((e) => keep.has(e.id)) : [];
   // Grouped against the map as it is (not the preview), so "before" is what's there now.
+  const groups = useMemo(() => (doc ? planGroupNames(doc.styles[theme]) : []), [doc, theme]);
   const reviewGroups = useMemo(
     () => (result && doc ? groupEditsForReview(doc.styles[result.theme], result.edits) : []),
     [result, doc],
@@ -248,7 +277,7 @@ export function AiPanel({
   };
 
   /** Step one: plan the request (its parts), shown for review unless it's small. */
-  const send = async (text = prompt) => {
+  const send = async (text = prompt, on: Theme = theme, label?: string) => {
     // Typing after the AI asked a question answers it: the detail joins the original request.
     const q = asking && text === prompt ? `${asking.prompt}. ${text.trim()}` : text.trim();
     if (!text.trim() || busy) return;
@@ -258,23 +287,41 @@ export function AiPanel({
     setAsking(null);
     setSteps([]);
     setPreparing(true);
+    setSending(label ?? q);
     try {
       if (!(await saved())) return;
       const history = turns
         .filter((t) => t.state === "applied")
         .slice(-HISTORY_TURNS)
         .map((t) => ({ prompt: t.prompt.slice(0, 600), summary: t.summary.slice(0, 600) }));
+      // Only groups this map has (the scope may be from the other theme's style).
+      const extra = {
+        ...(palette.length ? { palette } : {}),
+        ...(scope.some((g) => groups.includes(g))
+          ? { scope: scope.filter((g) => groups.includes(g)) }
+          : {}),
+      };
       const { jobId } = await askPlan.mutateAsync({
         id: mapId,
-        theme,
+        theme: on,
         prompt: q,
         ...(history.length ? { history } : {}),
+        ...extra,
       });
-      setRun({ jobId, theme, prompt: q, startedAt: Date.now(), kind: "plan" });
+      setRun({
+        jobId,
+        theme: on,
+        prompt: q,
+        startedAt: Date.now(),
+        kind: "plan",
+        ...extra,
+        ...(label ? { label } : {}),
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
     } finally {
       setPreparing(false);
+      setSending(null);
     }
   };
 
@@ -284,6 +331,7 @@ export function AiPanel({
     setError(null);
     setSteps([]);
     setPreparing(true);
+    setSending(from.label ?? from.prompt);
     try {
       if (!(await saved())) return;
       const { jobId } = await ask.mutateAsync({
@@ -292,6 +340,8 @@ export function AiPanel({
         prompt: from.prompt,
         planJobId: from.jobId,
         plan,
+        ...(from.palette?.length ? { palette: from.palette } : {}),
+        ...(from.scope?.length ? { scope: from.scope } : {}),
       });
       setRun({
         jobId,
@@ -299,11 +349,15 @@ export function AiPanel({
         prompt: from.prompt,
         startedAt: Date.now(),
         kind: "edit",
+        palette: from.palette,
+        scope: from.scope,
+        label: from.label,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
     } finally {
       setPreparing(false);
+      setSending(null);
     }
   };
 
@@ -335,6 +389,9 @@ export function AiPanel({
             prompt: run.prompt,
             plan,
             auto: plan.parts.length <= AUTO_RUN_PARTS,
+            palette: run.palette,
+            scope: run.scope,
+            label: run.label,
           };
           setRun(null);
           // Small plans don't need a review.
@@ -343,7 +400,7 @@ export function AiPanel({
           return;
         }
         if (data.status === "completed" && data.result) {
-          setResult({ ...data.result, theme: run.theme, prompt: run.prompt });
+          setResult({ ...data.result, theme: run.theme, prompt: run.prompt, label: run.label });
           setKeep(new Set(data.result.edits.map((e) => e.id)));
           setBefore(false);
           // Show the preview on the theme it was made for.
@@ -396,9 +453,11 @@ export function AiPanel({
       {
         id: crypto.randomUUID(),
         prompt: result.prompt,
+        label: result.label,
         summary: result.summary,
         state: "applied",
         count: done,
+        theme: result.theme,
         after,
         before,
       },
@@ -414,9 +473,11 @@ export function AiPanel({
         {
           id: crypto.randomUUID(),
           prompt: result.prompt,
+          label: result.label,
           summary: result.summary,
           state: "discarded",
           count: 0,
+          theme: result.theme,
           after: null,
           before: null,
         },
@@ -469,7 +530,7 @@ export function AiPanel({
               return (
                 <li key={t.id} className="space-y-1">
                   <p className="bg-surface-2 ml-6 rounded-lg rounded-tr-sm px-2.5 py-1.5 text-xs">
-                    {t.prompt}
+                    {t.label ?? t.prompt}
                   </p>
                   <div className="mr-2 space-y-1 text-xs">
                     <p
@@ -495,6 +556,23 @@ export function AiPanel({
                             </button>
                           ) : (
                             latest && <span>· changed since, use ⌘Z</span>
+                          )}
+                          {latest && !t.label && !busy && !result && !mirrored.has(t.id) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const other = t.theme === "light" ? "dark" : "light";
+                                setMirrored((m) => new Set(m).add(t.id));
+                                void send(
+                                  `${t.prompt} (now on the ${other} map, matching what was done on the ${t.theme} map, with colours that suit a ${other} map)`,
+                                  other,
+                                  `Same on the ${other} map`,
+                                );
+                              }}
+                              className="text-primary ml-auto font-semibold hover:underline"
+                            >
+                              Same on {t.theme === "light" ? "dark" : "light"}
+                            </button>
                           )}
                         </>
                       )}
@@ -544,6 +622,10 @@ export function AiPanel({
               Say how the <b className="text-foreground">{theme}</b> map should look. You&apos;ll
               see the changes before anything is applied.
             </p>
+            <MoodChips onPick={setPrompt} />
+            <p className="text-muted-foreground pt-1 text-[11px] font-semibold tracking-wide uppercase">
+              Or try
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {EXAMPLES.map((x) => (
                 <button
@@ -561,7 +643,9 @@ export function AiPanel({
 
         {busy && (
           <div className="space-y-2 rounded-lg border p-3">
-            <p className="text-xs font-semibold">“{run?.prompt ?? prompt}”</p>
+            <p className="text-xs font-semibold">
+              “{run?.label ?? run?.prompt ?? sending ?? prompt}”
+            </p>
             {steps.length ? (
               <Steps steps={steps} />
             ) : (
@@ -598,7 +682,7 @@ export function AiPanel({
           <div className="space-y-3">
             {turns.length > 0 && (
               <p className="bg-surface-2 ml-6 rounded-lg rounded-tr-sm px-2.5 py-1.5 text-xs">
-                {result.prompt}
+                {result.label ?? result.prompt}
               </p>
             )}
             {result.edits.length > 0 ? (
@@ -719,6 +803,10 @@ export function AiPanel({
           void send();
         }}
       >
+        <div className="flex items-center gap-2">
+          <ScopePicker groups={groups} scope={scope} onChange={setScope} disabled={busy} />
+        </div>
+        <PaletteInput palette={palette} onChange={setPalette} disabled={busy} />
         <textarea
           aria-label="What should change?"
           placeholder={

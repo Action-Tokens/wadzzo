@@ -183,6 +183,38 @@ describe("Ask AI plans (maps.custom.aiPlan / aiEdit with a plan)", () => {
     );
   });
 
+  it("passes the palette and the chosen part of the map, leaving out empty ones", async () => {
+    await caller(ctxFor("BRAND")).aiPlan({
+      id: "own",
+      theme: "light",
+      prompt: "calm",
+      palette: ["#0b1f3a", "#F2E8D5"],
+      scope: ["Water"],
+      history: [],
+    });
+    expect(queue.enqueue).toHaveBeenCalledWith(
+      "map_style",
+      "BRAND",
+      {
+        mapId: "own",
+        theme: "light",
+        prompt: "calm",
+        mode: "plan",
+        palette: ["#0b1f3a", "#F2E8D5"],
+        scope: ["Water"],
+      },
+      1,
+    );
+    expect(queue.enqueue.mock.calls[0]![2]).not.toHaveProperty("history");
+  });
+
+  it("refuses a palette colour that isn't hex", async () => {
+    await expect(
+      caller(ctxFor("BRAND")).aiPlan({ id: "own", theme: "light", prompt: "x", palette: ["red"] }),
+    ).rejects.toThrow();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
   it("refuses an over-long conversation", async () => {
     const turn = { prompt: "p", summary: "s" };
     await expect(

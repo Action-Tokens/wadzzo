@@ -88,11 +88,36 @@ Only make the edits for your part, on the layers and settings shown. Other parts
 export function withHistory(request: string, history: { prompt: string; summary: string }[] = []) {
   if (!history.length) return request;
   const turns = history
-    .map((t, i) => `${i + 1}. They asked: ${JSON.stringify(t.prompt)} → done: ${JSON.stringify(t.summary)}`)
+    .map(
+      (t, i) =>
+        `${i + 1}. They asked: ${JSON.stringify(t.prompt)} → done: ${JSON.stringify(t.summary)}`,
+    )
     .join("\n");
   return `Earlier in this conversation (already applied to the map, which you see as it is now):
 ${turns}
 
 Now they ask: ${request}
 If this refers to the earlier changes ("a bit darker", "undo the roads", "less of that"), act on what those changed. Otherwise treat it as a new request.`;
+}
+
+/**
+ * Everything the person gave for one request, as the model reads it: the conversation before it,
+ * the request, their palette and the part of the map they limited it to.
+ */
+export function requestText(input: {
+  prompt: string;
+  history?: { prompt: string; summary: string }[];
+  palette?: string[];
+  scope?: string[];
+}) {
+  const lines = [withHistory(input.prompt, input.history)];
+  if (input.palette?.length)
+    lines.push(
+      `Their palette: ${input.palette.join(", ")}. Build the look from these colours (lighter or darker shades of them are fine); keep labels readable against what's behind them.`,
+    );
+  if (input.scope?.length)
+    lines.push(
+      `Only change these parts of the map: ${input.scope.join(", ")}. Leave everything else as it is.`,
+    );
+  return lines.join("\n\n");
 }

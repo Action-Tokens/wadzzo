@@ -430,6 +430,10 @@ export type MapStylePayload = {
   planJobId?: string;
   /** Earlier turns of this conversation (oldest first), so "a bit darker" has something to refer to. */
   history?: MapStyleTurn[];
+  /** Colours the person wants the look built from (hex, at most 5). */
+  palette?: string[];
+  /** Plan group names the person limited the request to; none means the whole map. */
+  scope?: string[];
 };
 
 /** One finished turn of an Ask AI conversation: what was asked and what the AI said it did. */

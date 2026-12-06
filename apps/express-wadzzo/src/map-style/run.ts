@@ -19,8 +19,11 @@ import {
   confineEdit,
   editLabel,
   MAX_PLAN_PARTS,
+  MAX_PALETTE,
+  outsideScope,
   planContextForAi,
   planGroupNames,
+  scopePlan,
   styleContextForAi,
   styleForPart,
   type MapDoc,
@@ -40,7 +43,7 @@ import {
   toStyleEdit,
   type ModelEdit,
 } from "./convert";
-import { mapStylePrompt, partRequest, planPrompt, repairPrompt, withHistory } from "./prompt";
+import { mapStylePrompt, partRequest, planPrompt, repairPrompt, requestText } from "./prompt";
 
 const partSchema = z.object({
   id: z.string(),
@@ -58,6 +61,11 @@ const payloadSchema = z.object({
     .array(z.object({ prompt: z.string().max(600), summary: z.string().max(600) }))
     .max(4)
     .optional(),
+  palette: z
+    .array(z.string().regex(/^#[0-9a-f]{6}$/i))
+    .max(MAX_PALETTE)
+    .optional(),
+  scope: z.array(z.string().max(120)).max(40).optional(),
   plan: z
     .object({ summary: z.string().max(600), parts: z.array(partSchema).max(MAX_PLAN_PARTS) })
     .optional(),
@@ -73,13 +81,19 @@ export function checkAnswer(
   edits: ModelEdit[],
   /** The part's layer groups: whole-map edits that name no scope are limited to them. */
   confine: readonly string[] = [],
+  /** The groups the person limited the request to: edits outside them are left out. */
+  scope: readonly string[] = [],
 ) {
   const skipped: MapStyleResult["skipped"] = [];
   const failed: { target: string; edit: unknown; reason: string }[] = [];
   const proposed: StyleEdit[] = [];
   for (const m of edits.flatMap(splitModelEdit)) {
     const r = toStyleEdit(m);
-    if ("edit" in r) proposed.push(r.edit);
+    if ("edit" in r && outsideScope(style, r.edit, scope)) {
+      const reason = `Outside the part of the map you chose (${scope.join(", ")})`;
+      skipped.push({ label: editLabel(r.edit), reason });
+      failed.push({ target: targetOf(r.edit), edit: r.edit, reason });
+    } else if ("edit" in r) proposed.push(r.edit);
     else {
       skipped.push({
         label: [m.op, m.layer, m.name ?? m.key].filter(Boolean).join(" · "),
@@ -181,6 +195,7 @@ async function editOnce(
   request: string,
   report: (stage: "proposed" | "fixing", n: number) => void,
   confine: readonly string[] = [],
+  scope: readonly string[] = [],
 ): Promise<Outcome> {
   const model = editModel();
   const messages = [
@@ -189,7 +204,7 @@ async function editOnce(
   ];
   const answer = await model.invoke(messages);
   report("proposed", answer.edits.length);
-  const first = checkAnswer(jobId, style, answer.edits, confine);
+  const first = checkAnswer(jobId, style, answer.edits, confine, scope);
   let { summary } = answer;
   let { ok, skipped } = first;
 
@@ -203,7 +218,7 @@ async function editOnce(
         new HumanMessage(repairPrompt(first.failed.slice(0, 40))),
       ]);
       // Checked on top of what already passed.
-      const second = checkAnswer(jobId, first.style, retry.edits, confine);
+      const second = checkAnswer(jobId, first.style, retry.edits, confine, scope);
       ok = [...first.ok, ...second.ok];
       // Whatever the retry didn't put right stays listed. (first.skipped and first.failed
       // are in the same order.)
@@ -243,6 +258,9 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
     });
   }
   reading("done", `${style.layers.length} layers`);
+  // The groups the person limited the request to (names this map really has).
+  const known = new Set(planGroupNames(style));
+  const scope = [...new Set(payload.scope ?? [])].filter((g) => known.has(g));
 
   /* ---- Planning: what the parts are (the person reviews them before edits are made). ---- */
   if (payload.mode === "plan") {
@@ -255,18 +273,29 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
       .withStructuredOutput(planAnswer, { name: "map_plan", strict: true })
       .invoke([
         new SystemMessage(
-          planPrompt(planContextForAi(style), payload.theme, planGroupNames(style)),
+          planPrompt(
+            planContextForAi(scope.length ? styleForPart(style, scope) : style),
+            payload.theme,
+            scope.length ? scope : planGroupNames(style),
+          ),
         ),
-        new HumanMessage(withHistory(payload.prompt, payload.history)),
+        new HumanMessage(requestText({ ...payload, scope })),
       ]);
-    const options = (answer.question?.options ?? []).map((o) => o.trim().slice(0, 80)).filter(Boolean);
+    const options = (answer.question?.options ?? [])
+      .map((o) => o.trim().slice(0, 80))
+      .filter(Boolean);
     if (answer.question?.text.trim() && options.length >= 2) {
       const text = answer.question.text.trim().slice(0, 200);
       planning("done", "needs one answer");
       await p.flush();
-      return { summary: text, edits: [], skipped: [], question: { text, options: options.slice(0, 4) } };
+      return {
+        summary: text,
+        edits: [],
+        skipped: [],
+        question: { text, options: options.slice(0, 4) },
+      };
     }
-    const plan = cleanPlan(answer, style, payload.prompt);
+    const plan = scopePlan(cleanPlan(answer, style, payload.prompt), scope);
     planning("done", `${plan.parts.length} part${plan.parts.length === 1 ? "" : "s"}`);
     await p.flush();
     return { summary: plan.summary, edits: [], skipped: [], plan };
@@ -274,8 +303,10 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
 
   /* ---- One call for the whole request (small requests, or no plan). ---- */
   // The person may have edited the plan: cleaned again (known groups only, sizes capped).
-  const request = withHistory(payload.prompt, payload.history);
-  const parts = payload.plan ? cleanPlan(payload.plan, style, payload.prompt).parts : [];
+  const request = requestText({ ...payload, scope });
+  const parts = payload.plan
+    ? scopePlan(cleanPlan(payload.plan, style, payload.prompt), scope).parts
+    : [];
   if (parts.length <= 1) {
     const part = parts[0];
     const thinking = p.step("Working out the changes");
@@ -283,7 +314,7 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
     const out = await editOnce(
       job.id,
       style,
-      part ? styleForPart(style, part.groups) : style,
+      part ? styleForPart(style, part.groups) : scope.length ? styleForPart(style, scope) : style,
       payload.theme,
       part ? partRequest(request, part, []) : request,
       (stage, n) => {
@@ -295,6 +326,8 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
           checking = p.step("Fixing what didn't fit");
         }
       },
+      part?.groups ?? scope,
+      scope,
     );
     (checking as ReturnType<typeof p.step> | null)?.("done", `${out.ok.length} ok`);
     await p.flush();
@@ -323,6 +356,7 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
           ),
           () => undefined,
           part.groups,
+          scope,
         );
         done(
           "done",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { planPrompt, withHistory } from "./prompt";
+import { planPrompt, requestText, withHistory } from "./prompt";
 
 describe("withHistory", () => {
   it("leaves a first request as it is", () => {
@@ -35,5 +35,22 @@ describe("planPrompt", () => {
     );
     expect(text).toContain('set "question"');
     expect(text).toContain('a follow-up like "a bit darker" is clear');
+  });
+});
+
+describe("requestText", () => {
+  it("is the request alone when nothing else was given", () => {
+    expect(requestText({ prompt: "make water navy" })).toBe("make water navy");
+  });
+
+  it("adds the palette and the chosen part of the map", () => {
+    const text = requestText({
+      prompt: "a calm look",
+      palette: ["#0b1f3a", "#f2e8d5"],
+      scope: ["Water", "Road network"],
+    });
+    expect(text.startsWith("a calm look")).toBe(true);
+    expect(text).toContain("Their palette: #0b1f3a, #f2e8d5.");
+    expect(text).toContain("Only change these parts of the map: Water, Road network.");
   });
 });

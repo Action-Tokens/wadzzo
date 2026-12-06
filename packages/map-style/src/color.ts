@@ -180,3 +180,40 @@ export function mapColors(value: unknown, fn: (color: string) => string | null):
       return [op, ...args.map((v) => mapColors(v, fn))];
   }
 }
+
+/* ------------------------------------------- palette from an image ---------------------------- */
+
+/** Most colours a palette may have (Ask AI's palette input). */
+export const MAX_PALETTE = 5;
+
+/**
+ * An image's main colours, most common first, as hex: RGBA pixels (a canvas's ImageData) bucketed
+ * at 4 bits a channel, nearly transparent pixels ignored, and colours too close to one already
+ * picked skipped so the palette isn't five shades of the sky.
+ */
+export function paletteFromPixels(rgba: ArrayLike<number>, count = MAX_PALETTE): string[] {
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3]! < 128) continue;
+    const r = rgba[i]!;
+    const g = rgba[i + 1]!;
+    const b = rgba[i + 2]!;
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const s = buckets.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+    s.n++;
+    s.r += r;
+    s.g += g;
+    s.b += b;
+    buckets.set(key, s);
+  }
+  const picked: { r: number; g: number; b: number }[] = [];
+  for (const s of [...buckets.values()].sort((a, b) => b.n - a.n)) {
+    const c = { r: s.r / s.n, g: s.g / s.n, b: s.b / s.n };
+    // Distance in RGB (0–441): under 48 reads as the same colour.
+    if (picked.some((p) => Math.hypot(p.r - c.r, p.g - c.g, p.b - c.b) < 48)) continue;
+    picked.push(c);
+    if (picked.length >= count) break;
+  }
+  const h = (n: number) => Math.round(n).toString(16).padStart(2, "0");
+  return picked.map((c) => `#${h(c.r)}${h(c.g)}${h(c.b)}`);
+}
