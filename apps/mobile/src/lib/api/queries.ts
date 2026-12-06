@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { useActiveMap } from "~/lib/ar/activeMap";
 import { useSession } from "~/lib/auth/session";
 import { persistStorage } from "~/lib/storage";
 
@@ -51,7 +52,7 @@ const useSignedIn = () => useSession((s) => Boolean(s.user));
 
 export const qk = {
   // Prefix ["pins"] still matches every area for invalidation.
-  pins: (uid: string | null, area: PinArea | null) => ["pins", uid, area] as const,
+  pins: (uid: string | null, area: PinArea | null, map: string) => ["pins", uid, area, map] as const,
   pin: (id: string, uid: string | null) => ["pin", id, uid] as const,
   brands: (uid: string | null) => ["brands", uid] as const,
   brand: (id: string, uid: string | null) => ["brand", id, uid] as const,
@@ -88,14 +89,16 @@ export type PinArea = { lat: number; lng: number; radiusKm: number } | "world";
 
 export function usePinsQuery(area: PinArea | null) {
   const uid = useUid();
+  // Only what shows on the map the fan picked (docs/map-editor §7.4); waits until that's known.
+  const active = useActiveMap();
   const q = useQuery({
-    queryKey: qk.pins(uid, area),
+    queryKey: qk.pins(uid, area, active.id),
     // Passing React Query's signal is what makes it cancel: when the area
     // changes (you zoom/pan again) the old key loses its last observer and
     // its in-flight request is aborted, so only the newest area downloads.
     queryFn: ({ signal }) =>
-      api<ArPin[]>(area && area !== "world" ? `/pins?lat=${area.lat}&lng=${area.lng}&radiusKm=${area.radiusKm}` : "/pins", { signal }),
-    enabled: area != null,
+      api<ArPin[]>("/pins", { signal, query: { ...areaQuery(area), map: active.id } }),
+    enabled: area != null && !active.loading,
     staleTime: 30_000,
     // Moving to a new area keeps the current pins up until the new ones land
     // (no empty-map flash between areas).
@@ -104,6 +107,10 @@ export function usePinsQuery(area: PinArea | null) {
   return { ...q, pins: q.data ?? EMPTY_PINS };
 }
 const EMPTY_PINS: ArPin[] = [];
+
+/** `lat`/`lng`/`radiusKm` for a circle; nothing for the whole world. */
+export const areaQuery = (area: PinArea | null) =>
+  area && area !== "world" ? { lat: area.lat, lng: area.lng, radiusKm: area.radiusKm } : {};
 
 export function usePinQuery(id: string | null) {
   const uid = useUid();

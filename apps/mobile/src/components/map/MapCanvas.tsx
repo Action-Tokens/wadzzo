@@ -16,7 +16,7 @@ import Supercluster, { type ClusterProperties } from "supercluster";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import type { ArPin, Coords, GeoFix } from "~/lib/ar/types";
 import type { AreaMural } from "~/lib/murals/api";
-import { mapStyleFor, useMapMode, useResolvedTheme } from "~/theme/theme";
+import { useShownMap } from "~/lib/ar/activeMap";
 
 import { ClusterBillboard } from "./ClusterBillboard";
 import { MuralMarker } from "./MuralMarker";
@@ -109,8 +109,8 @@ export const MapCanvas = forwardRef<
   },
   ref,
 ) {
-  const theme = useResolvedTheme();
-  const { mode: mapMode, is3d } = useMapMode();
+  // The picked custom map's style, or the app's own (docs/map-editor §7.4).
+  const { styleURL, is3d } = useShownMap();
   const camera = useRef<Camera>(null);
   const [zoom, setZoom] = useState(16.4);
   /** Where the camera settled last (snapped in onMapIdle); null until it has. */
@@ -400,7 +400,7 @@ export const MapCanvas = forwardRef<
   return (
     <MapView
       style={StyleSheet.absoluteFill}
-      styleURL={mapStyleFor(mapMode, theme)}
+      styleURL={styleURL}
       logoEnabled={false}
       // Hidden by product decision (2026-10-06), knowing Mapbox's terms ask
       // for visible attribution — revisit if Mapbox flags the account.

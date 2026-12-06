@@ -24,6 +24,7 @@ import { useFeedback, useSettings } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import { warmArTextures } from "~/lib/ar/arTexture";
 import { FALLBACK_CENTER, useGeolocation, useHeading } from "~/lib/ar/location";
+import { useShownMap } from "~/lib/ar/activeMap";
 import { inLayer, useMapLayer, useMapLayers } from "~/lib/ar/layers";
 import { filterPins, NEAR_RADIUS_KM, PIN_FILTERS, pinArea, sortByDistance, useDiscoveryPins, type PinFilterId } from "~/lib/ar/pins";
 import { pinStatus } from "~/lib/ar/rarity";
@@ -110,7 +111,9 @@ export default function MapScreen() {
   const { count: bountyAlerts } = useBountyAttention();
 
   const mapRef = useRef<MapCanvasHandle>(null);
-  const { mode: mapMode, is3d, toggle: toggleMapMode } = useMapMode();
+  const { toggle: toggleMapMode } = useMapMode();
+  // A custom map without a 3D view is always flat (docs/map-editor §7.4).
+  const { mode: mapMode, is3d, supports3d } = useShownMap();
   const { focus, mural: focusMural } = useLocalSearchParams<{ focus?: string; mural?: string }>();
   const [filter, setFilter] = useState<PinFilterId>("all");
   const { layers: mapLayers, loaded: layersLoaded } = useMapLayers(area);
@@ -358,6 +361,10 @@ export default function MapScreen() {
         <MapControls
           mapMode={mapMode}
           onToggleMapMode={() => {
+            if (!supports3d) {
+              setToast("This map is 2D only");
+              return;
+            }
             toggleMapMode();
             setToast(is3d ? "2D map" : "3D map");
           }}

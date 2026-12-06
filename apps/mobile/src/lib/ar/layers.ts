@@ -43,7 +43,9 @@ import {
 import { create } from "zustand";
 
 import { api } from "~/lib/api/client";
-import type { PinArea } from "~/lib/api/queries";
+import { areaQuery, type PinArea } from "~/lib/api/queries";
+
+import { useActiveMap } from "./activeMap";
 
 import type { ArMapLayer, ArPin } from "./types";
 
@@ -102,17 +104,17 @@ const NO_LAYERS: ArMapLayer[] = [];
  * false until the first answer (so a picked layer isn't dropped while the row is loading).
  */
 export function useMapLayers(area: PinArea | null): { layers: ArMapLayer[]; loaded: boolean } {
+  // The layers on the map the fan picked (a layer can be on some maps only).
+  const active = useActiveMap();
   const q = useQuery({
-    queryKey: ["layers", area] as const,
+    queryKey: ["layers", area, active.id] as const,
     queryFn: ({ signal }) =>
-      api<ArMapLayer[]>(
-        area && area !== "world" ? `/layers?lat=${area.lat}&lng=${area.lng}&radiusKm=${area.radiusKm}` : "/layers",
-        { signal },
-      ).catch(() => NO_LAYERS),
-    enabled: area != null,
+      api<ArMapLayer[]>("/layers", { signal, query: { ...areaQuery(area), map: active.id } }).catch(() => NO_LAYERS),
+    enabled: area != null && !active.loading,
     staleTime: 5 * 60_000,
     retry: false,
   });
+  // Not loaded until this map's answer is in, so a switch doesn't forget layers early.
   return { layers: q.data ?? NO_LAYERS, loaded: q.data !== undefined };
 }
 
