@@ -1,5 +1,5 @@
 import type { StyleSpecification } from "@mapbox/mapbox-gl-style-spec";
-import type { MapStylePlan, MapStylePlanPart } from "@wadzzo/agent-contract";
+import type { MapStylePlan, MapStylePlanPart, StyleEdit } from "@wadzzo/agent-contract";
 
 import { fontsInStyle } from "./assets";
 import { layerFolderOf } from "./layers";
@@ -114,4 +114,21 @@ export function styleForPart(
   if (!groups.length) return style;
   const wanted = new Set(layerGroups);
   return { ...style, layers: style.layers.filter((l) => wanted.has(groupName(l))) };
+}
+
+/**
+ * A part's whole-map edit that names no scope covers the part's own groups, not the whole map
+ * (the part only saw those). Everything else comes back as it is.
+ */
+export function confineEdit(edit: StyleEdit, groups: readonly string[]): StyleEdit {
+  if (!groups.length) return edit;
+  if (
+    edit.op !== "adjustColors" &&
+    edit.op !== "recolor" &&
+    edit.op !== "scaleSizes" &&
+    edit.op !== "setFontFamily"
+  )
+    return edit;
+  if (edit.scope?.groups?.length || edit.scope?.layers?.length) return edit;
+  return { ...edit, scope: { groups: [...groups] } };
 }

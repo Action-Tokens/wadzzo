@@ -369,7 +369,41 @@ export type StyleEdit =
       value: unknown;
     }
   /** Swaps one font stack for another on every label layer. */
-  | { op: "replaceFont"; from: string[]; to: string[] };
+  | { op: "replaceFont"; from: string[]; to: string[] }
+  /**
+   * Whole-map edits: one edit changes many layers at once, so "make it warmer" or "roads 40%
+   * wider" is a few edits instead of one per layer. Each covers `scope` (every layer when empty).
+   * Colour changes: hue turns the colour wheel (degrees), saturation and lightness multiply
+   * (1 = same), tint blends toward a colour (amount 0–1).
+   */
+  | {
+      op: "adjustColors";
+      scope?: EditScope;
+      hue?: number;
+      saturation?: number;
+      lightness?: number;
+      tint?: { color: string; amount: number };
+    }
+  /** Moves every colour near `from` (within `tolerance` degrees of hue) toward `to`, keeping its shade. */
+  | { op: "recolor"; scope?: EditScope; from: string; to: string; tolerance?: number }
+  /** Multiplies a width, size or radius on every layer in scope that has it. */
+  | { op: "scaleSizes"; scope?: EditScope; property: ScalableProperty; factor: number }
+  /** Every label in scope to one font family, keeping each label's weight (bold stays bold). */
+  | { op: "setFontFamily"; scope?: EditScope; family: string };
+
+/** Which layers a whole-map edit covers: layers in these groups, or with these ids. Empty = all. */
+export type EditScope = { groups?: string[]; layers?: string[] };
+
+/** Size properties scaleSizes can multiply. */
+export const SCALABLE_PROPERTIES = [
+  "line-width",
+  "text-size",
+  "circle-radius",
+  "icon-size",
+  "text-halo-width",
+  "circle-stroke-width",
+] as const;
+export type ScalableProperty = (typeof SCALABLE_PROPERTIES)[number];
 
 /**
  * One part of a large Ask AI request (Water & land, Roads, Labels…), done by its own model call

@@ -137,6 +137,11 @@ export function EditReview({
                         <span className="block truncate text-xs">{item.title}</span>
                       )}
                       <Change item={item} />
+                      {item.detail && (
+                        <span className="text-muted-foreground block text-[11px]">
+                          Changes {item.detail}
+                        </span>
+                      )}
                     </span>
                   </li>
                 ))}

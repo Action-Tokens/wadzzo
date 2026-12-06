@@ -2,6 +2,7 @@ import type { StyleSpecification } from "@mapbox/mapbox-gl-style-spec";
 import type { StyleEdit } from "@wadzzo/agent-contract";
 
 import { fontsInStyle, replaceFont } from "./assets";
+import { applyBulkEdit, describeBulkEdit } from "./bulk-edits";
 import { setLayerFilter, setLayerZoomRange } from "./filters";
 import { layerFolderOf, setLayerVisible } from "./layers";
 import { layerPropertySpecs, propertyLabel, setLayerProperty } from "./properties";
@@ -119,6 +120,8 @@ export function styleContextForAi(style: StyleSpecification, maxLayers = 220) {
         .map((k) => [k, brief(root[k], 300)]),
     ),
     fonts: fontsInStyle(style).map((f) => f.stack),
+    // Names whole-map edits (adjustColors…) can use as their scope.
+    groups: [...new Set(layers.map((l) => l.group.split(" / ")[0]!))],
     layers,
     layersLeftOut: Math.max(0, style.layers.length - layers.length),
   };
@@ -169,6 +172,13 @@ export function editLabel(e: StyleEdit): string {
     }
     case "replaceFont":
       return `Font ${e.from[0] ?? "?"} → ${e.to[0] ?? "?"}`;
+    case "adjustColors":
+    case "recolor":
+    case "scaleSizes":
+    case "setFontFamily": {
+      const d = describeBulkEdit(e);
+      return `${d.title} → ${d.change}`;
+    }
   }
 }
 
@@ -229,6 +239,11 @@ export function applyStyleEdit(style: StyleSpecification, e: StyleEdit): string 
     }
     case "replaceFont":
       return replaceFont(style, e.from, e.to) ? null : `No label uses ${e.from.join(", ")}`;
+    case "adjustColors":
+    case "recolor":
+    case "scaleSizes":
+    case "setFontFamily":
+      return applyBulkEdit(style, e);
   }
 }
 

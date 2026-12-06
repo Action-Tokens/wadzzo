@@ -139,3 +139,79 @@ export function imagesInStyle(style: StyleSpecification): Map<string, string[]> 
   }
   return uses;
 }
+
+/* ------------------------------------------- one font family ---------------------------------- */
+
+const WEIGHT_WORDS =
+  "Thin|Light|Regular|Medium|Semibold|SemiBold|Bold|ExtraBold|Black|Italic|Bold Italic";
+const STACK_NAME = new RegExp(`^(.+) (${WEIGHT_WORDS})$`);
+
+/** The families in MAPBOX_FONTS and the weights each has (no "Arial Unicode MS" fallback). */
+export function fontFamilies(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const [first] of MAPBOX_FONTS) {
+    const m = STACK_NAME.exec(first!);
+    if (!m || m[1] === "Arial Unicode MS") continue;
+    out.set(m[1]!, (out.get(m[1]!) ?? new Set()).add(m[2]!));
+  }
+  return out;
+}
+
+const isBoldLike = (w: string) => /bold|black|heavy/i.test(w);
+
+/** One stack in another family: its weight kept as near as the family has it. Null: not a stack. */
+function inFamily(stack: string[], family: string, weights: Set<string>): string[] | null {
+  const m = STACK_NAME.exec(stack[0]!);
+  if (!m) return null;
+  const was = m[2]!;
+  const bold = isBoldLike(was);
+  const want = bold
+    ? "Bold"
+    : /italic/i.test(was)
+      ? "Italic"
+      : /medium|semibold/i.test(was)
+        ? "Medium"
+        : "Regular";
+  const weight = weights.has(want)
+    ? want
+    : bold && weights.has("Semibold")
+      ? "Semibold"
+      : "Regular";
+  return [`${family} ${weight}`, `Arial Unicode MS ${bold ? "Bold" : "Regular"}`];
+}
+
+function mapStacks(v: unknown, fn: (stack: string[]) => string[] | null): unknown {
+  if (!Array.isArray(v)) return v;
+  if (isStack(v) && !EXPRESSION_OPS.has(v[0]!)) return fn(v) ?? v;
+  if (v[0] === "literal" && isStack(v[1])) return ["literal", fn(v[1]) ?? v[1]];
+  return v.map((x) => mapStacks(x, fn));
+}
+
+/**
+ * Sets every label in `layerIds` (all label layers when null) to one font family, keeping each
+ * label's weight. The family must be one of ours (see `fontFamilies`). Returns how many label
+ * layers changed, or a reason it can't be done.
+ */
+export function setFontFamily(
+  style: StyleSpecification,
+  family: string,
+  layerIds: ReadonlySet<string> | null,
+): number | { reason: string } {
+  const weights = fontFamilies().get(family);
+  if (!weights)
+    return {
+      reason: `"${family}" isn't a font we host. Use one of: ${[...fontFamilies().keys()].join(", ")}`,
+    };
+  let changed = 0;
+  for (const l of style.layers as unknown as AnyLayer[]) {
+    if (l.type !== "symbol" || !l.layout || (layerIds && !layerIds.has(l.id))) continue;
+    const before = l.layout["text-font"];
+    if (before === undefined) continue;
+    const after = mapStacks(before, (s) => inFamily(s, family, weights));
+    if (JSON.stringify(after) !== JSON.stringify(before)) {
+      l.layout["text-font"] = after;
+      changed++;
+    }
+  }
+  return changed;
+}

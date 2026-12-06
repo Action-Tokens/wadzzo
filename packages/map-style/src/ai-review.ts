@@ -1,6 +1,7 @@
 import type { LayerSpecification, StyleSpecification } from "@mapbox/mapbox-gl-style-spec";
 import type { StyleEdit } from "@wadzzo/agent-contract";
 
+import { bulkLayerCount, describeBulkEdit, isBulkEdit } from "./bulk-edits";
 import { CLASSIC_GROUPS, firstColor } from "./classic-groups";
 import { getLayerProperty, propertyLabel } from "./properties";
 import { STANDARD_GROUPS, standardLabel } from "./standard-groups";
@@ -23,6 +24,8 @@ export type ReviewItem = {
   colorAfter: string | null;
   /** The style layer it changes, when it's one of the map's own (selectable in the editor). */
   layer: string | null;
+  /** Extra words under the title, e.g. how many layers a whole-map change reaches. */
+  detail: string | null;
 };
 
 export type ReviewGroup = { id: string; title: string; items: ReviewItem[] };
@@ -90,7 +93,30 @@ function describe(
   id: string,
   e: StyleEdit,
 ): { group: { id: string; title: string }; item: ReviewItem } {
-  const base = { id, before: null, after: null, colorBefore: null, colorAfter: null, layer: null };
+  const base = {
+    id,
+    before: null,
+    after: null,
+    colorBefore: null,
+    colorAfter: null,
+    layer: null,
+    detail: null,
+  };
+  if (isBulkEdit(e)) {
+    const d = describeBulkEdit(e);
+    const n = bulkLayerCount(style, e);
+    return {
+      group: { id: "bulk", title: "Whole-map changes" },
+      item: {
+        ...base,
+        title: d.title,
+        after: d.change,
+        detail: n ? `${n} layer${n === 1 ? "" : "s"}` : null,
+        colorAfter:
+          e.op === "recolor" ? e.to : e.op === "adjustColors" ? (e.tint?.color ?? null) : null,
+      },
+    };
+  }
   if ("layer" in e) {
     const layer = style.layers.find((l) => l.id === e.layer);
     const group = layerGroup(layer, e.layer);

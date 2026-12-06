@@ -23,3 +23,4 @@ export * from "./sources";
 export * from "./json-lines";
 export * from "./ai-review";
 export * from "./ai-plan";
+export * from "./bulk-edits";

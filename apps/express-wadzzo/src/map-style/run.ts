@@ -16,6 +16,7 @@ import { setJobProgress } from "@wadzzo/jobs";
 import {
   checkStyleEdits,
   cleanPlan,
+  confineEdit,
   editLabel,
   MAX_PLAN_PARTS,
   planContextForAi,
@@ -31,6 +32,7 @@ import { db } from "../lib/db";
 import { logger } from "../lib/logger";
 import type { Job } from "../types/index";
 import {
+  bulkFirst,
   mergeParts,
   modelAnswer,
   splitModelEdit,
@@ -61,7 +63,13 @@ const payloadSchema = z.object({
  * One answer's edits against a style: those that pass (and the style with them applied), those
  * left out as the person sees them, and as the model is told about them.
  */
-export function checkAnswer(jobId: string, style: StyleSpecification, edits: ModelEdit[]) {
+export function checkAnswer(
+  jobId: string,
+  style: StyleSpecification,
+  edits: ModelEdit[],
+  /** The part's layer groups: whole-map edits that name no scope are limited to them. */
+  confine: readonly string[] = [],
+) {
   const skipped: MapStyleResult["skipped"] = [];
   const failed: { target: string; edit: unknown; reason: string }[] = [];
   const proposed: StyleEdit[] = [];
@@ -78,7 +86,7 @@ export function checkAnswer(jobId: string, style: StyleSpecification, edits: Mod
       failed.push({ target: targetOf(m), edit: sent, reason: r.reason });
     }
   }
-  const checked = checkStyleEdits(style, proposed);
+  const checked = checkStyleEdits(style, bulkFirst(proposed.map((e) => confineEdit(e, confine))));
   for (const s of checked.skipped) {
     skipped.push({ label: editLabel(s.edit), reason: s.reason });
     failed.push({ target: targetOf(s.edit), edit: s.edit, reason: s.reason });
@@ -161,6 +169,7 @@ async function editOnce(
   theme: string,
   request: string,
   report: (stage: "proposed" | "fixing", n: number) => void,
+  confine: readonly string[] = [],
 ): Promise<Outcome> {
   const model = editModel();
   const messages = [
@@ -169,7 +178,7 @@ async function editOnce(
   ];
   const answer = await model.invoke(messages);
   report("proposed", answer.edits.length);
-  const first = checkAnswer(jobId, style, answer.edits);
+  const first = checkAnswer(jobId, style, answer.edits, confine);
   let { summary } = answer;
   let { ok, skipped } = first;
 
@@ -183,7 +192,7 @@ async function editOnce(
         new HumanMessage(repairPrompt(first.failed.slice(0, 40))),
       ]);
       // Checked on top of what already passed.
-      const second = checkAnswer(jobId, first.style, retry.edits);
+      const second = checkAnswer(jobId, first.style, retry.edits, confine);
       ok = [...first.ok, ...second.ok];
       // Whatever the retry didn't put right stays listed. (first.skipped and first.failed
       // are in the same order.)
@@ -294,6 +303,7 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
             parts.filter((o) => o !== part),
           ),
           () => undefined,
+          part.groups,
         );
         done(
           "done",

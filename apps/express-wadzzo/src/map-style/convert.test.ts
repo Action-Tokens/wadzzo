@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import type { StyleEdit } from "@wadzzo/agent-contract";
+
 import {
   MAX_EDITS,
   mergeParts,
   modelAnswer,
   splitModelEdit,
+  targetOf,
   toStyleEdit,
   type ModelEdit,
 } from "./convert";
@@ -22,6 +25,19 @@ const blank: ModelEdit = {
   key: null,
   fromFont: null,
   toFont: null,
+  scopeGroups: null,
+  scopeLayers: null,
+  hue: null,
+  saturation: null,
+  lightness: null,
+  tintColor: null,
+  tintAmount: null,
+  fromColor: null,
+  toColor: null,
+  tolerance: null,
+  factor: null,
+  family: null,
+  sizeProperty: null,
 };
 
 describe("model answer → style edits", () => {
@@ -247,5 +263,79 @@ describe("mergeParts", () => {
         [fog, water2],
       ]),
     ).toEqual([road, fog, water2]);
+  });
+});
+
+describe("whole-map edits", () => {
+  it("become adjustColors / recolor / scaleSizes / setFontFamily with their scope", () => {
+    expect(
+      toStyleEdit({
+        ...blank,
+        op: "adjustColors",
+        scopeGroups: ["Water"],
+        hue: 20,
+        tintColor: "#ff9a3c",
+        tintAmount: 0.1,
+      }),
+    ).toEqual({
+      edit: {
+        op: "adjustColors",
+        scope: { groups: ["Water"] },
+        hue: 20,
+        tint: { color: "#ff9a3c", amount: 0.1 },
+      },
+    });
+    // No scope named: the whole map (no scope key at all).
+    expect(toStyleEdit({ ...blank, op: "adjustColors", scopeGroups: [], lightness: 0.8 })).toEqual({
+      edit: { op: "adjustColors", lightness: 0.8 },
+    });
+    expect(
+      toStyleEdit({ ...blank, op: "recolor", fromColor: "#00f", toColor: "#088", tolerance: 40 }),
+    ).toEqual({ edit: { op: "recolor", from: "#00f", to: "#088", tolerance: 40 } });
+    expect(
+      toStyleEdit({
+        ...blank,
+        op: "scaleSizes",
+        sizeProperty: "line-width",
+        factor: 1.4,
+        scopeLayers: ["road"],
+      }),
+    ).toEqual({
+      edit: { op: "scaleSizes", scope: { layers: ["road"] }, property: "line-width", factor: 1.4 },
+    });
+    expect(toStyleEdit({ ...blank, op: "setFontFamily", family: "Roboto" })).toEqual({
+      edit: { op: "setFontFamily", family: "Roboto" },
+    });
+  });
+
+  it("says what's missing", () => {
+    expect(toStyleEdit({ ...blank, op: "adjustColors" })).toHaveProperty("reason");
+    expect(toStyleEdit({ ...blank, op: "recolor", fromColor: "#00f" })).toHaveProperty("reason");
+    expect(toStyleEdit({ ...blank, op: "scaleSizes", factor: 2 })).toHaveProperty("reason");
+    expect(toStyleEdit({ ...blank, op: "scaleSizes", sizeProperty: "line-width" })).toHaveProperty(
+      "reason",
+    );
+    expect(toStyleEdit({ ...blank, op: "setFontFamily" })).toHaveProperty("reason");
+  });
+
+  it("are told apart by where they apply, so parts don't overwrite each other", () => {
+    const water: StyleEdit = { op: "adjustColors", scope: { groups: ["Water"] }, hue: 10 };
+    const roads: StyleEdit = { op: "adjustColors", scope: { groups: ["Roads"] }, hue: 10 };
+    expect(targetOf(water)).not.toBe(targetOf(roads));
+    expect(mergeParts([[water], [roads]])).toHaveLength(2);
+    // Same scope again: the later one wins.
+    expect(mergeParts([[water], [{ ...water, hue: 30 }]])).toEqual([{ ...water, hue: 30 }]);
+  });
+
+  it("go before the specific edits that refine them", () => {
+    const set = {
+      op: "setProperty",
+      layer: "water",
+      kind: "paint",
+      name: "fill-color",
+      value: "#0b1f3a",
+    } as const;
+    const warm = { op: "adjustColors", tint: { color: "#ff9a3c", amount: 0.1 } } as const;
+    expect(mergeParts([[set], [warm]])).toEqual([warm, set]);
   });
 });

@@ -104,4 +104,25 @@ describe("groupEditsForReview", () => {
     expect(byTitle["Major roads"]!.items[0]!.after).toBe("changes with zoom");
     expect(reviewValue(["match", ["get", "class"], "a", 1, 2])).toBe("depends on the feature");
   });
+
+  it("puts whole-map edits in one group with how many layers they reach", () => {
+    const g = groupEditsForReview(style, [
+      { id: "w", edit: { op: "adjustColors", scope: { groups: ["Water"] }, hue: 20 } },
+      { id: "r", edit: { op: "recolor", from: "#0000ff", to: "#008080" } },
+      { id: "s", edit: { op: "scaleSizes", property: "line-width", factor: 1.4 } },
+    ]);
+    expect(g).toHaveLength(1);
+    expect(g[0]!.title).toBe("Whole-map changes");
+    expect(g[0]!.items[0]).toMatchObject({
+      title: "Colours · Water",
+      after: "hue +20°",
+      detail: "1 layer",
+    });
+    expect(g[0]!.items[1]).toMatchObject({
+      after: "#0000ff → #008080",
+      colorAfter: "#008080",
+      detail: "4 layers",
+    });
+    expect(g[0]!.items[2]).toMatchObject({ title: "line-width · the whole map", after: "×1.4" });
+  });
 });
