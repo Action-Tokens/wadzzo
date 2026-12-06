@@ -454,4 +454,21 @@ describe("mobile /pins contract", () => {
     const m = matchRoute("GET", "/layers");
     expect(m && typeof m !== "string" ? m.route.path : null).toBe("/layers");
   });
+
+  it("has a /maps route that lists the fan's maps", async () => {
+    const answer = { maps: [], defaultId: null };
+    const list = vi.fn(async (_input?: unknown) => answer);
+    const m = matchRoute("GET", "/maps");
+    if (!m || typeof m === "string") throw new Error("no /maps route");
+    const out = await m.route.handler({
+      req: new Request("http://x/api/mobile/v1/maps"),
+      params: {},
+      query: {},
+      body: undefined,
+      caller: { maps: { list } } as never,
+      session: null,
+    });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(out).toBe(answer);
+  });
 });

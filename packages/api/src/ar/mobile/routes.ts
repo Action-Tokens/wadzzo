@@ -209,6 +209,14 @@ export const ROUTES: Route[] = [
         map: query.map ? query.map : undefined,
       }),
   },
+  // The custom maps a fan can switch to, and which opens first (docs/map-editor §7.4). Their
+  // styles come from GET /api/maps/:id/style/:theme?v=<publishedVersion> (not under /mobile).
+  {
+    method: "GET",
+    path: "/maps",
+    auth: "optional",
+    handler: ({ caller }) => caller.maps.list(),
+  },
   // Before /pins/:id — both are two segments and the first match wins.
   {
     method: "GET",
