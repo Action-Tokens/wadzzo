@@ -55,7 +55,8 @@ const idParam = (ctx: Ctx, key: string) => {
 };
 const ip = clientIp;
 
-const collectBody = z.object({ lat: z.number(), lng: z.number() });
+// `units` (added later; older builds don't send it): the fan's choice, for the "too far" message.
+const collectBody = z.object({ lat: z.number(), lng: z.number(), units: z.enum(["metric", "imperial"]).optional() });
 const marketKind = z.enum(["all", "drops", "resale"]);
 const marketSort = z.enum(["new", "price_asc", "price_desc"]);
 const followBody = z.object({ signedXdr: z.string().min(1).optional() }).optional();
@@ -243,8 +244,8 @@ export const ROUTES: Route[] = [
     auth: "required",
     handler: ({ caller, params, body, session }) => {
       rateLimit(`collect:${session!.user.id}`, 30, 60_000);
-      const { lat, lng } = collectBody.parse(body);
-      return caller.pins.collect({ locationId: params.id!, lat, lng });
+      const { lat, lng, units } = collectBody.parse(body);
+      return caller.pins.collect({ locationId: params.id!, lat, lng, ...(units ? { units } : {}) });
     },
   },
   {

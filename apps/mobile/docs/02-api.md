@@ -82,7 +82,7 @@ everyone out — the only kill switch.
 | GET | `/pins/:id` | optional | new `pins.byId` (web currently finds it in the list) |
 | GET | `/brands/:id/pins?tab=live\|yours&cursor=` | optional | `pins.byBrand` |
 | GET | `/me/collection?cursor=&query=&sort=` | ✓ | `pins.collected` |
-| POST | `/pins/:id/collect` | ✓ | `pins.collect` `{ lat, lng }` — server geofence applies |
+| POST | `/pins/:id/collect` | ✓ | `pins.collect` `{ lat, lng, units? }` — server geofence applies. `units` (`metric`\|`imperial`, added later) puts the "too far" message in the fan's units; without it, the platform default. |
 | POST | `/pins/:id/collect-qr` | ✓ | `pins.collectByQr` |
 
 ## Brands

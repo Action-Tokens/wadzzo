@@ -12,6 +12,7 @@ import { persist } from "zustand/middleware";
 import { useActiveMap } from "~/lib/ar/activeMap";
 import { useSession } from "~/lib/auth/session";
 import { persistStorage } from "~/lib/storage";
+import { useUnitsPreference } from "~/lib/units";
 
 import { api } from "./client";
 import type {
@@ -158,7 +159,8 @@ export function useCollectPin() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { id: string; lat: number; lng: number }) =>
-      api(`/pins/${encodeURIComponent(v.id)}/collect`, { method: "POST", body: { lat: v.lat, lng: v.lng } }),
+      // `units`: the "too far" message in the fan's units (an older server ignores it).
+      api(`/pins/${encodeURIComponent(v.id)}/collect`, { method: "POST", body: { lat: v.lat, lng: v.lng, units: useUnitsPreference.getState().units } }),
     onSuccess: () => invalidateAfterClaim(qc),
   });
 }
