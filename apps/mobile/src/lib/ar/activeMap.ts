@@ -30,10 +30,20 @@ export type ViewerMap = {
 
 type MapsAnswer = { maps: ViewerMap[]; defaultId: string | null };
 
+/** Reading the saved choice failed (storage error, bad value): carry on as never picked. */
+let hydrationFailed = false;
+const hydrationListeners = new Set<() => void>();
+
 export const useActiveMapStore = create<{ id: string | null; set: (id: string) => void }>()(
   persist((set) => ({ id: null, set: (id) => set({ id }) }), {
     name: "wadzzo-active-map",
     storage: persistStorage,
+    // zustand never marks a failed read as hydrated, so note it ourselves (else pins wait forever).
+    onRehydrateStorage: () => (_state, error) => {
+      if (!error) return;
+      hydrationFailed = true;
+      hydrationListeners.forEach((l) => l());
+    },
   }),
 );
 
@@ -51,12 +61,34 @@ export const mapStyleUrl = (map: Pick<ViewerMap, "id" | "publishedVersion">, the
 
 const NO_MAPS: ViewerMap[] = [];
 
-/** True once the saved choice has been read from the device. */
-const useHydrated = () =>
-  useSyncExternalStore(
-    (onChange) => useActiveMapStore.persist.onFinishHydration(onChange),
-    () => useActiveMapStore.persist.hasHydrated(),
-  );
+function subscribeHydration(onChange: () => void) {
+  hydrationListeners.add(onChange);
+  const off = useActiveMapStore.persist.onFinishHydration(onChange);
+  return () => {
+    hydrationListeners.delete(onChange);
+    off();
+  };
+}
+const hydrationDone = () => hydrationFailed || useActiveMapStore.persist.hasHydrated();
+
+/** True once the saved choice has been read from the device (or reading it failed). */
+const useHydrated = () => useSyncExternalStore(subscribeHydration, hydrationDone);
+
+/** `/maps` taking longer than this counts as failed: the map shouldn't wait on it for drops. */
+const MAPS_TIMEOUT_MS = 4000;
+
+async function fetchMaps(signal: AbortSignal): Promise<MapsAnswer> {
+  const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  signal.addEventListener("abort", abort);
+  const timer = setTimeout(abort, MAPS_TIMEOUT_MS);
+  try {
+    return await api<MapsAnswer>("/maps", { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+  }
+}
 
 export type ActiveViewerMap = {
   /** The map's id, or "default". */
@@ -72,8 +104,9 @@ export function useActiveMap(): ActiveViewerMap {
   const hydrated = useHydrated();
   const q = useQuery({
     queryKey: ["maps"] as const,
-    // A failed list (older server, offline) shows Default rather than nothing.
-    queryFn: ({ signal }) => api<MapsAnswer>("/maps", { signal }).catch(() => ({ maps: NO_MAPS, defaultId: null })),
+    // Failing (older server, offline, slow) is an error, not "no maps": a first load that fails
+    // shows Default and tries again on the next mount; a later one keeps the maps it had.
+    queryFn: ({ signal }) => fetchMaps(signal),
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -90,7 +123,15 @@ export function useActiveMap(): ActiveViewerMap {
  * How the map is drawn: the picked custom map's style, else the app's own 2D/3D style. A map
  * without a 3D view is always flat (the fan's 2D/3D choice is kept for other maps).
  */
-export function useShownMap(): { active: ActiveViewerMap; styleURL: string; mode: MapMode; is3d: boolean; supports3d: boolean } {
+export function useShownMap(): {
+  active: ActiveViewerMap;
+  styleURL: string;
+  /** The app's own style, for when a custom style can't be loaded. */
+  fallbackStyleURL: string;
+  mode: MapMode;
+  is3d: boolean;
+  supports3d: boolean;
+} {
   const active = useActiveMap();
   const theme = useResolvedTheme();
   const { mode: chosen } = useMapMode();
@@ -99,6 +140,7 @@ export function useShownMap(): { active: ActiveViewerMap; styleURL: string; mode
   return {
     active,
     styleURL: active.map ? mapStyleUrl(active.map, theme) : mapStyleFor(mode, theme),
+    fallbackStyleURL: mapStyleFor(mode, theme),
     mode,
     is3d: mode === "3d",
     supports3d,

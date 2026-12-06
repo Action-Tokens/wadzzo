@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import Supercluster, { type ClusterProperties } from "supercluster";
 
@@ -110,7 +111,14 @@ export const MapCanvas = forwardRef<
   ref,
 ) {
   // The picked custom map's style, or the app's own (docs/map-editor §7.4).
-  const { styleURL, is3d } = useShownMap();
+  const shown = useShownMap();
+  const { is3d } = shown;
+  // A custom style that fails to load (map unpublished since the list was fetched, server
+  // error) falls back to the app's own map for this run, and the map list is fetched again.
+  const queryClient = useQueryClient();
+  const [badStyle, setBadStyle] = useState<string | null>(null);
+  const styleLoaded = useRef<string | null>(null);
+  const styleURL = shown.styleURL === badStyle ? shown.fallbackStyleURL : shown.styleURL;
   const camera = useRef<Camera>(null);
   const [zoom, setZoom] = useState(16.4);
   /** Where the camera settled last (snapped in onMapIdle); null until it has. */
@@ -401,6 +409,16 @@ export const MapCanvas = forwardRef<
     <MapView
       style={StyleSheet.absoluteFill}
       styleURL={styleURL}
+      onDidFinishLoadingStyle={() => {
+        styleLoaded.current = styleURL;
+      }}
+      onMapLoadingError={() => {
+        // Tile errors fire this too: only act when the custom style itself never finished.
+        if (styleURL !== shown.fallbackStyleURL && styleLoaded.current !== styleURL) {
+          setBadStyle(styleURL);
+          void queryClient.invalidateQueries({ queryKey: ["maps"] });
+        }
+      }}
       logoEnabled={false}
       // Hidden by product decision (2026-10-06), knowing Mapbox's terms ask
       // for visible attribution — revisit if Mapbox flags the account.
