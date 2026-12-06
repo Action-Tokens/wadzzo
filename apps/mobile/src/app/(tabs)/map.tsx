@@ -145,7 +145,16 @@ export default function MapScreen() {
 
   const followedIds = useMemo(() => new Set(brands.filter((b) => b.followed).map((b) => b.id)), [brands]);
   const visible = useMemo(() => filterPins(pins, filter, followedIds), [pins, filter, followedIds]);
-  const nearby = useMemo(() => sortByDistance(visible, fix).slice(0, 12), [visible, fix]);
+  // Nothing in the loaded area: Nearby lists the closest drops anywhere, as on the web (which
+  // loads every live drop). Only then is the whole-world list fetched; the map keeps its area.
+  const areaEmpty = area != null && area !== "world" && !isLoading && visible.length === 0;
+  const { pins: farPins, isLoading: farLoading } = useDiscoveryPins(areaEmpty ? "world" : null);
+  const farVisible = useMemo(() => filterPins(farPins, filter, followedIds), [farPins, filter, followedIds]);
+  const nearby = useMemo(
+    () => sortByDistance(areaEmpty ? farVisible : visible, fix).slice(0, 12),
+    [areaEmpty, farVisible, visible, fix],
+  );
+  const nearbyLoading = isLoading || (areaEmpty && farLoading);
   // A drop picked from search may be outside the loaded area until the map
   // settles there and fetches it — show its sheet from the search result
   // meanwhile, then from the live list once it arrives.
@@ -252,6 +261,20 @@ export default function MapScreen() {
       mapRef.current?.flyToPin(pin);
     }
   }, []);
+
+  // A far drop isn't in the loaded area yet: open it like a search result (sheet + fly there).
+  const selectNearby = useCallback(
+    (id: string | null) => {
+      const far = id && areaEmpty ? farPins.find((p) => p.id === id) : undefined;
+      if (!far) return handleSelect(id);
+      setSearchPin(far);
+      setSelectedId(far.id);
+      setSelectedMuralId(null);
+      setFollowing(false);
+      mapRef.current?.flyToPin(far);
+    },
+    [areaEmpty, farPins, handleSelect],
+  );
 
   // Same feel as a pin: select, stop following, ease the camera onto it.
   const muralsRef = useRef(murals);
@@ -398,7 +421,7 @@ export default function MapScreen() {
 
       {fix && (
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: tabBarHeight + 36, zIndex: 30 }}>
-          <NearbyStrip items={nearby} selectedId={selectedId} onSelect={handleSelect} loading={isLoading} />
+          <NearbyStrip items={nearby} selectedId={selectedId} onSelect={selectNearby} loading={nearbyLoading} />
         </View>
       )}
 
