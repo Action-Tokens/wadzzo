@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
 import type { AgentStep, MapStylePlan, MapStyleResult } from "@wadzzo/agent-contract";
-import { applyStyleEdit, groupEditsForReview, type Theme } from "@wadzzo/map-style";
+import { applyStyleEdit, groupEditsForReview, type MapDoc, type Theme } from "@wadzzo/map-style";
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { api } from "~/utils/api";
@@ -43,6 +43,23 @@ type Run = {
   startedAt: number;
   kind?: "plan" | "edit";
 };
+
+/** A finished turn of the conversation, kept while the panel is open. */
+type Turn = {
+  id: string;
+  prompt: string;
+  summary: string;
+  state: "applied" | "discarded" | "reverted";
+  count: number;
+  /** The doc right after applying: while it's still the current doc, "Revert" is a plain undo. */
+  after: MapDoc | null;
+  /** The doc just before applying, to hand "Revert" back to the turn before after an undo. */
+  before: MapDoc | null;
+};
+
+/** How many applied turns the AI is told about for follow-ups. */
+const HISTORY_TURNS = 3;
+const FOLLOW_UPS = ["A bit darker", "A bit brighter", "Less saturated", "More contrast"];
 
 type Planned = { jobId: string; theme: Theme; prompt: string; plan: MapStylePlan; auto: boolean };
 
@@ -179,7 +196,13 @@ export function AiPanel({
     [mapId],
   );
   const [steps, setSteps] = useState<AgentStep[]>([]);
-  const [result, setResult] = useState<(MapStyleResult & { theme: Theme }) | null>(null);
+  const [result, setResult] = useState<(MapStyleResult & { theme: Theme; prompt: string }) | null>(
+    null,
+  );
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [asking, setAsking] = useState<{ prompt: string; text: string; options: string[] } | null>(
+    null,
+  );
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -226,16 +249,27 @@ export function AiPanel({
 
   /** Step one: plan the request (its parts), shown for review unless it's small. */
   const send = async (text = prompt) => {
-    const q = text.trim();
-    if (!q || busy) return;
+    // Typing after the AI asked a question answers it: the detail joins the original request.
+    const q = asking && text === prompt ? `${asking.prompt}. ${text.trim()}` : text.trim();
+    if (!text.trim() || busy) return;
     setError(null);
     setResult(null);
     setPlanned(null);
+    setAsking(null);
     setSteps([]);
     setPreparing(true);
     try {
       if (!(await saved())) return;
-      const { jobId } = await askPlan.mutateAsync({ id: mapId, theme, prompt: q });
+      const history = turns
+        .filter((t) => t.state === "applied")
+        .slice(-HISTORY_TURNS)
+        .map((t) => ({ prompt: t.prompt.slice(0, 600), summary: t.summary.slice(0, 600) }));
+      const { jobId } = await askPlan.mutateAsync({
+        id: mapId,
+        theme,
+        prompt: q,
+        ...(history.length ? { history } : {}),
+      });
       setRun({ jobId, theme, prompt: q, startedAt: Date.now(), kind: "plan" });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The AI couldn't start. Try again.");
@@ -286,6 +320,13 @@ export function AiPanel({
         const data = await utils.client.maps.custom.aiPoll.query({ jobId: run.jobId });
         if (stopped) return;
         setSteps(data.steps);
+        if (data.status === "completed" && data.result?.question && run.kind === "plan") {
+          const { text, options } = data.result.question;
+          setAsking({ prompt: run.prompt, text, options });
+          setPrompt("");
+          setRun(null);
+          return;
+        }
         if (data.status === "completed" && data.result?.plan && run.kind === "plan") {
           const { plan } = data.result;
           const next: Planned = {
@@ -302,7 +343,7 @@ export function AiPanel({
           return;
         }
         if (data.status === "completed" && data.result) {
-          setResult({ ...data.result, theme: run.theme });
+          setResult({ ...data.result, theme: run.theme, prompt: run.prompt });
           setKeep(new Set(data.result.edits.map((e) => e.id)));
           setBefore(false);
           // Show the preview on the theme it was made for.
@@ -341,15 +382,64 @@ export function AiPanel({
   const apply = () => {
     if (!result || !chosen.length) return;
     let failed = 0;
+    const before = useEditor.getState().doc;
     useEditor.getState().apply((d) => {
       for (const { edit } of chosen) if (applyStyleEdit(d.styles[result.theme], edit)) failed++;
     });
+    const after = useEditor.getState().doc;
     if (result.theme !== useEditor.getState().theme) useEditor.getState().setTheme(result.theme);
     const done = chosen.length - failed;
     toast.success(`Applied ${done} change${done === 1 ? "" : "s"}. ⌘Z undoes them.`);
     if (failed) toast.error(`${failed} no longer fit the map (it changed meanwhile).`);
+    setTurns((t) => [
+      ...t,
+      {
+        id: crypto.randomUUID(),
+        prompt: result.prompt,
+        summary: result.summary,
+        state: "applied",
+        count: done,
+        after,
+        before,
+      },
+    ]);
     setResult(null);
     setPrompt("");
+  };
+
+  const discard = () => {
+    if (result)
+      setTurns((t) => [
+        ...t,
+        {
+          id: crypto.randomUUID(),
+          prompt: result.prompt,
+          summary: result.summary,
+          state: "discarded",
+          count: 0,
+          after: null,
+          before: null,
+        },
+      ]);
+    setResult(null);
+  };
+
+  /** Undoes a turn while nothing else has changed the map since (it is then exactly ⌘Z). */
+  const revert = (turn: Turn) => {
+    if (useEditor.getState().doc !== turn.after) return;
+    useEditor.getState().undo();
+    // Undo rebuilds the doc, so the turn applied just before this one gets the new doc: it can
+    // be reverted next, as ⌘Z would.
+    const now = useEditor.getState().doc;
+    setTurns((t) =>
+      t.map((x) =>
+        x.id === turn.id
+          ? { ...x, state: "reverted" }
+          : x.state === "applied" && x.after === turn.before
+            ? { ...x, after: now }
+            : x,
+      ),
+    );
   };
 
   return (
@@ -371,6 +461,73 @@ export function AiPanel({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+        {turns.length > 0 && (
+          <ol aria-label="Conversation" className="space-y-2">
+            {turns.map((t, i) => {
+              const latest = i === turns.length - 1;
+              const canRevert = t.state === "applied" && t.after === doc;
+              return (
+                <li key={t.id} className="space-y-1">
+                  <p className="bg-surface-2 ml-6 rounded-lg rounded-tr-sm px-2.5 py-1.5 text-xs">
+                    {t.prompt}
+                  </p>
+                  <div className="mr-2 space-y-1 text-xs">
+                    <p
+                      className={cn(
+                        "leading-relaxed",
+                        t.state !== "applied" && "text-muted-foreground",
+                      )}
+                    >
+                      {t.summary}
+                    </p>
+                    <p className="text-muted-foreground flex items-center gap-2 text-[11px]">
+                      {t.state === "applied" && (
+                        <>
+                          <Check className="size-3 text-emerald-600" />
+                          Applied {t.count} change{t.count === 1 ? "" : "s"}
+                          {canRevert ? (
+                            <button
+                              type="button"
+                              onClick={() => revert(t)}
+                              className="text-primary font-semibold hover:underline"
+                            >
+                              Revert
+                            </button>
+                          ) : (
+                            latest && <span>· changed since, use ⌘Z</span>
+                          )}
+                        </>
+                      )}
+                      {t.state === "discarded" && "Not applied"}
+                      {t.state === "reverted" && "Reverted"}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {asking && !busy && (
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-muted-foreground text-xs">“{asking.prompt}”</p>
+            <p className="text-sm font-semibold">{asking.text}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {asking.options.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => void send(`${asking.prompt}. ${o}`)}
+                  className="hover:bg-foreground/5 rounded-full border px-2.5 py-1 text-left text-[11px]"
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+            <p className="text-muted-foreground text-[11px]">Or type more detail below.</p>
+          </div>
+        )}
+
         {planned && !planned.auto && !busy && (
           <PlanCard
             key={planned.jobId}
@@ -381,7 +538,7 @@ export function AiPanel({
           />
         )}
 
-        {!result && !busy && !planned && (
+        {!result && !busy && !planned && !asking && !turns.length && (
           <div className="space-y-2">
             <p className="text-muted-foreground text-xs leading-relaxed">
               Say how the <b className="text-foreground">{theme}</b> map should look. You&apos;ll
@@ -416,6 +573,21 @@ export function AiPanel({
           </div>
         )}
 
+        {!result && !busy && !planned && !asking && turns.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {FOLLOW_UPS.map((x) => (
+              <button
+                key={x}
+                type="button"
+                onClick={() => setPrompt(x)}
+                className="hover:bg-foreground/5 rounded-full border px-2.5 py-1 text-[11px]"
+              >
+                {x}
+              </button>
+            ))}
+          </div>
+        )}
+
         {error && (
           <p role="alert" className="rounded-md bg-red-500/10 p-2 text-xs text-red-600">
             {error}
@@ -424,6 +596,11 @@ export function AiPanel({
 
         {result && (
           <div className="space-y-3">
+            {turns.length > 0 && (
+              <p className="bg-surface-2 ml-6 rounded-lg rounded-tr-sm px-2.5 py-1.5 text-xs">
+                {result.prompt}
+              </p>
+            )}
             {result.edits.length > 0 ? (
               <div className="space-y-1.5">
                 <p className="text-sm leading-relaxed">{result.summary}</p>
@@ -525,7 +702,7 @@ export function AiPanel({
               )}
               <button
                 type="button"
-                onClick={() => setResult(null)}
+                onClick={discard}
                 className="hover:bg-foreground/5 rounded-md border px-3 py-1.5 text-xs font-semibold"
               >
                 Discard
@@ -544,7 +721,11 @@ export function AiPanel({
       >
         <textarea
           aria-label="What should change?"
-          placeholder="e.g. Make parks brighter green and hide bus stops"
+          placeholder={
+            turns.length
+              ? "Tweak it, e.g. a bit darker"
+              : "e.g. Make parks brighter green and hide bus stops"
+          }
           value={prompt}
           maxLength={2000}
           rows={3}

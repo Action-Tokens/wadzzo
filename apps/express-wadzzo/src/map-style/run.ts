@@ -40,7 +40,7 @@ import {
   toStyleEdit,
   type ModelEdit,
 } from "./convert";
-import { mapStylePrompt, partRequest, planPrompt, repairPrompt } from "./prompt";
+import { mapStylePrompt, partRequest, planPrompt, repairPrompt, withHistory } from "./prompt";
 
 const partSchema = z.object({
   id: z.string(),
@@ -54,6 +54,10 @@ const payloadSchema = z.object({
   theme: z.enum(["light", "dark"]),
   prompt: z.string().trim().min(1).max(2000),
   mode: z.enum(["plan", "edit"]).optional(),
+  history: z
+    .array(z.object({ prompt: z.string().max(600), summary: z.string().max(600) }))
+    .max(4)
+    .optional(),
   plan: z
     .object({ summary: z.string().max(600), parts: z.array(partSchema).max(MAX_PLAN_PARTS) })
     .optional(),
@@ -149,6 +153,13 @@ const planAnswer = z.object({
       }),
     )
     .max(MAX_PLAN_PARTS),
+  question: z
+    .object({
+      text: z.string().describe("One short question"),
+      options: z.array(z.string()).max(4).describe("2–4 short answers"),
+    })
+    .nullable()
+    .describe("Only for a request too vague to act on; null otherwise"),
 });
 
 type Outcome = {
@@ -246,8 +257,15 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
         new SystemMessage(
           planPrompt(planContextForAi(style), payload.theme, planGroupNames(style)),
         ),
-        new HumanMessage(payload.prompt),
+        new HumanMessage(withHistory(payload.prompt, payload.history)),
       ]);
+    const options = (answer.question?.options ?? []).map((o) => o.trim().slice(0, 80)).filter(Boolean);
+    if (answer.question?.text.trim() && options.length >= 2) {
+      const text = answer.question.text.trim().slice(0, 200);
+      planning("done", "needs one answer");
+      await p.flush();
+      return { summary: text, edits: [], skipped: [], question: { text, options: options.slice(0, 4) } };
+    }
     const plan = cleanPlan(answer, style, payload.prompt);
     planning("done", `${plan.parts.length} part${plan.parts.length === 1 ? "" : "s"}`);
     await p.flush();
@@ -256,6 +274,7 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
 
   /* ---- One call for the whole request (small requests, or no plan). ---- */
   // The person may have edited the plan: cleaned again (known groups only, sizes capped).
+  const request = withHistory(payload.prompt, payload.history);
   const parts = payload.plan ? cleanPlan(payload.plan, style, payload.prompt).parts : [];
   if (parts.length <= 1) {
     const part = parts[0];
@@ -266,7 +285,7 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
       style,
       part ? styleForPart(style, part.groups) : style,
       payload.theme,
-      part ? partRequest(payload.prompt, part, []) : payload.prompt,
+      part ? partRequest(request, part, []) : request,
       (stage, n) => {
         if (stage === "proposed") {
           thinking("done", `${n} proposed`);
@@ -298,7 +317,7 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
           styleForPart(style, part.groups),
           payload.theme,
           partRequest(
-            payload.prompt,
+            request,
             part,
             parts.filter((o) => o !== part),
           ),

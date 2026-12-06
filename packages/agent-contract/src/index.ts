@@ -428,7 +428,15 @@ export type MapStylePayload = {
   plan?: MapStylePlan;
   /** The plan job the plan came from (each plan runs once, without using another generation). */
   planJobId?: string;
+  /** Earlier turns of this conversation (oldest first), so "a bit darker" has something to refer to. */
+  history?: MapStyleTurn[];
 };
+
+/** One finished turn of an Ask AI conversation: what was asked and what the AI said it did. */
+export type MapStyleTurn = { prompt: string; summary: string };
+
+/** A short question when a request is too vague to act on, with 2–4 answers to pick from. */
+export type MapStyleQuestion = { text: string; options: string[] };
 
 /** A finished run: a short summary and the edits that passed the checks. */
 export type MapStyleResult = {
@@ -438,4 +446,6 @@ export type MapStyleResult = {
   skipped: { label: string; reason: string }[];
   /** Planning runs: the plan to show (no edits yet). */
   plan?: MapStylePlan;
+  /** Planning runs: set instead of a plan when the request is too vague. */
+  question?: MapStyleQuestion;
 };

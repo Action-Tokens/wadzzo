@@ -72,6 +72,11 @@ const aiRequestInput = z.object({
   id: z.string().min(1),
   theme: z.enum(["light", "dark"]),
   prompt: z.string().trim().min(1).max(2000),
+  /** Earlier turns of the conversation (oldest first), for follow-ups like "a bit darker". */
+  history: z
+    .array(z.object({ prompt: z.string().max(600), summary: z.string().max(600) }))
+    .max(4)
+    .optional(),
 });
 
 const planInput = z.object({
@@ -314,6 +319,7 @@ export const customMapRouter = createTRPCRouter({
         theme: input.theme,
         prompt: input.prompt,
         mode: "plan",
+        history: input.history,
       };
       return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
     });
@@ -350,6 +356,7 @@ export const customMapRouter = createTRPCRouter({
           mapId: map.id,
           theme: input.theme,
           prompt: input.prompt,
+          history: input.history,
         };
         // The job is the asker's (platform maps have no brand); only they can read it back.
         return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);

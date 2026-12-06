@@ -167,6 +167,35 @@ describe("Ask AI plans (maps.custom.aiPlan / aiEdit with a plan)", () => {
     );
   });
 
+  it("passes the conversation so far to the planner, for follow-ups", async () => {
+    const history = [{ prompt: "night look", summary: "Dark navy water and dim roads." }];
+    await caller(ctxFor("BRAND")).aiPlan({
+      id: "own",
+      theme: "light",
+      prompt: "a bit darker",
+      history,
+    });
+    expect(queue.enqueue).toHaveBeenCalledWith(
+      "map_style",
+      "BRAND",
+      { mapId: "own", theme: "light", prompt: "a bit darker", mode: "plan", history },
+      1,
+    );
+  });
+
+  it("refuses an over-long conversation", async () => {
+    const turn = { prompt: "p", summary: "s" };
+    await expect(
+      caller(ctxFor("BRAND")).aiPlan({
+        id: "own",
+        theme: "light",
+        prompt: "x",
+        history: [turn, turn, turn, turn, turn],
+      }),
+    ).rejects.toThrow();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
   it("runs the person's own plan without another generation, with the planned request", async () => {
     JOBS["plan-1"] = planJob();
     await caller(ctxFor("BRAND")).aiEdit({
