@@ -455,6 +455,30 @@ describe("mobile /pins contract", () => {
     expect(m && typeof m !== "string" ? m.route.path : null).toBe("/layers");
   });
 
+  it("passes ?brandId= through (a brand page's map)", async () => {
+    expect((await call({ brandId: "B1", map: "default" })).brandId).toBe("B1");
+    expect((await call({ lat: "41.8", lng: "-90.2", radiusKm: "50" })).brandId).toBeUndefined();
+  });
+
+  it("/maps?creatorId= lists one brand's maps", async () => {
+    const list = vi.fn(async (_input?: unknown) => ({ maps: [], defaultId: null }));
+    const m = matchRoute("GET", "/maps");
+    if (!m || typeof m === "string") throw new Error("no /maps route");
+    const run = (query: Record<string, string | undefined>) =>
+      m.route.handler({
+        req: new Request("http://x/api/mobile/v1/maps"),
+        params: {},
+        query,
+        body: undefined,
+        caller: { maps: { list } } as never,
+        session: null,
+      });
+    await run({ creatorId: "C1" });
+    expect(list).toHaveBeenLastCalledWith({ creatorId: "C1" });
+    await run({});
+    expect(list.mock.calls.at(-1)).toEqual([]);
+  });
+
   it("has a /maps route that lists the fan's maps", async () => {
     const answer = { maps: [], defaultId: null };
     const list = vi.fn(async (_input?: unknown) => answer);

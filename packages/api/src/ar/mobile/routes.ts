@@ -195,6 +195,8 @@ export const ROUTES: Route[] = [
         layer: query.layer ? query.layer : undefined,
         // `?map=<id>|default` (docs/map-editor §6.2); without it, no map filtering.
         map: query.map ? query.map : undefined,
+        // `?brandId=` → only that brand's pins (a brand page's map, added later).
+        ...(query.brandId ? { brandId: query.brandId } : {}),
       }),
   },
   // The map's layer chips: layers with live pins (in the circle, when given).
@@ -216,7 +218,8 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/maps",
     auth: "optional",
-    handler: ({ caller }) => caller.maps.list(),
+    // `?creatorId=` (added later): one brand's maps for its page, its live map as defaultId.
+    handler: ({ caller, query }) => (query.creatorId ? caller.maps.list({ creatorId: query.creatorId }) : caller.maps.list()),
   },
   // Before /pins/:id — both are two segments and the first match wins.
   {
