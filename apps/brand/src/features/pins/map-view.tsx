@@ -32,16 +32,21 @@ import { AgentChat } from "~/features/agent/agent-chat";
 import { AgentMapLayer } from "~/features/agent/agent-map";
 import { addStop, draftPath, useTrailBuilder } from "~/features/trails/builder-store";
 import { matchesTrailStyle, NewStopDialog, UseStyleDialog } from "~/features/trails/stop-dialogs";
-import { LayerSwitcher } from "~/features/pins/layers/layer-switcher";
 import {
   onSelectedLayer,
+  REGULAR,
   useBrandLayers,
   useLayersFollowMap,
   useSelectedLayer,
 } from "~/features/pins/layers/selected-layer";
 import { drawNoteAt } from "~/components/map-kit/draw-notes";
 import { useActiveMap } from "~/features/maps/active-map";
-import { MapMenu } from "~/features/maps/map-switcher";
+import {
+  type DropCount,
+  MapsLayersButton,
+  MapsLayersPanel,
+  useMapsPanelOpen,
+} from "~/features/maps/maps-layers-panel";
 import { layerVisibleOnMap, templateSupports3d } from "@wadzzo/map-style";
 import { FormCardProvider, type ActingBrand } from "~/ui/form-card";
 import { TrailBuilder } from "~/features/trails/trail-builder";
@@ -174,6 +179,8 @@ export default function MapView({
   // Other layers switched on with their eye, shown alongside (what's made still goes in the
   // selected one).
   const shownLayers = useSelectedLayer((s) => s.shown);
+  // The picked layer's own eye switched off (its drops hidden; new ones still go in it).
+  const pickedHidden = useSelectedLayer((s) => s.pickedHidden);
   // The custom map shown (docs/map-editor §7.1): layers linked to other maps are hidden on it.
   const activeMap = useActiveMap(brand?.id);
   const brandLayers = useBrandLayers(brand?.id);
@@ -188,10 +195,13 @@ export default function MapView({
   );
   const showLayer = useCallback(
     (layerId: string | null | undefined) =>
-      !(layerId && offMap.has(layerId)) && onSelectedLayer(layerId, selectedLayer, shownLayers),
-    [selectedLayer, shownLayers, offMap],
+      !(layerId && offMap.has(layerId)) &&
+      onSelectedLayer(layerId, selectedLayer, shownLayers, pickedHidden),
+    [selectedLayer, shownLayers, pickedHidden, offMap],
   );
   useLayersFollowMap(offMap, activeMap.map?.name ?? "Default");
+  // Maps & layers: one panel for the map shown and the layers on it (left of the map).
+  const mapsPanel = useMapsPanelOpen();
   // The pin or hotspot form open as a floating card, and the spot last clicked for it.
   const formCard = useMapFormCard((s) => s.card);
   const cardAt = useMapFormCard((s) => s.at);
@@ -243,6 +253,26 @@ export default function MapView({
     { enabled: Boolean(brand) },
   );
   const hotspots = brand ? brandHotspots : myHotspots;
+  // Drops per layer (REGULAR: no layer) for the Maps & layers panel: what this map has loaded,
+  // so the numbers follow "Show expired". A pin is a location group (as the layer counts are).
+  const dropCounts = useMemo(() => {
+    if (!pins.data) return undefined;
+    const m = new Map<string, DropCount>();
+    const of = (key: string) => {
+      let c = m.get(key);
+      if (!c) m.set(key, (c = { pins: 0, hotspots: 0 }));
+      return c;
+    };
+    const seen = new Set<string>();
+    for (const p of pins.data) {
+      const g = p.locationGroup;
+      if (!g || seen.has(g.id)) continue;
+      seen.add(g.id);
+      of(g.layerId ?? REGULAR).pins++;
+    }
+    for (const h of hotspots.data ?? []) of(h.layerId ?? REGULAR).hotspots++;
+    return m;
+  }, [pins.data, hotspots.data]);
   const shownHotspots = useMemo(
     () => hotspots.data?.filter((h) => showLayer(h.layerId)),
     [hotspots.data, showLayer],
@@ -774,20 +804,12 @@ export default function MapView({
                 onPick={pickTemplate}
               />
             )}
-            <MapMenu
+            <MapsLayersButton
               active={activeMap}
-              canCreate={!brand}
-              previewAt={() => {
-                const m = map.current;
-                const c = m?.getCenter();
-                return m && c ? { lng: c.lng, lat: c.lat, zoom: m.getZoom() } : null;
-              }}
-              className={TOOLBAR_BUTTON}
-            />
-            <LayerSwitcher
-              className={TOOLBAR_BUTTON}
               creatorId={brand?.id}
-              activeMap={activeMap.id}
+              open={mapsPanel.open}
+              onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
+              className={TOOLBAR_BUTTON}
             />
             {!formCard && (
               <>
@@ -838,6 +860,31 @@ export default function MapView({
               <X /> Cancel
             </Button>
           </div>
+        </div>
+      )}
+
+      {/* Maps & layers: docked on the left; a form card, Trail mode or drawing takes its place */}
+      {(!mapsPanel.wide || (!drawing && !trailMode && !formCard && !placing && !selectedTrail)) && (
+        <div
+          className={cn(
+            mapsPanel.wide &&
+              "pointer-events-none absolute top-20 left-4 z-10 flex max-h-[calc(100%-13rem)]",
+          )}
+        >
+          <MapsLayersPanel
+            counts={dropCounts}
+            wide={mapsPanel.wide}
+            open={mapsPanel.open}
+            active={activeMap}
+            creatorId={brand?.id}
+            canCreate={!brand}
+            previewAt={() => {
+              const m = map.current;
+              const c = m?.getCenter();
+              return m && c ? { lng: c.lng, lat: c.lat, zoom: m.getZoom() } : null;
+            }}
+            onClose={() => mapsPanel.setOpen(false)}
+          />
         </div>
       )}
 

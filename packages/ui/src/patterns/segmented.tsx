@@ -11,6 +11,7 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  size = "md",
   className,
 }: {
   value: T;
@@ -24,13 +25,19 @@ export function Segmented<T extends string>({
   onChange: (id: T) => void;
   /** Names the group for screen readers. */
   label?: string;
+  /** "sm" for tight spots such as a panel header. */
+  size?: "sm" | "md";
   className?: string;
 }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("bg-surface-2 inline-flex gap-1 rounded-lg p-0.5", className)}
+      className={cn(
+        "bg-surface-2 inline-flex rounded-lg p-0.5",
+        size === "sm" ? "gap-0.5 rounded-md" : "gap-1",
+        className,
+      )}
     >
       {options.map((o) => (
         <button
@@ -42,7 +49,8 @@ export function Segmented<T extends string>({
           title={o.title}
           onClick={() => onChange(o.id)}
           className={cn(
-            "h-8 rounded-md px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45",
+            "font-medium disabled:cursor-not-allowed disabled:opacity-45",
+            size === "sm" ? "h-6 rounded-[5px] px-2 text-[11px]" : "h-8 rounded-md px-3 text-xs",
             value === o.id ? "bg-card shadow-sm" : "text-muted-foreground",
           )}
         >

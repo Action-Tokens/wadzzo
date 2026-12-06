@@ -13,23 +13,29 @@ export const REGULAR = "none";
  *
  * `shown` are other layers switched on with their eye (REGULAR for the regular map), shown
  * alongside it so the brand can see several at once; what's made still goes in `id`. All off by
- * default. Not saved: the map always opens on No layer with nothing else shown.
+ * default. `pickedHidden`: the picked layer's own eye is off (its drops are hidden, No layer's
+ * regular pins included); picking a layer shows it again. Not saved: the map always opens on No
+ * layer, shown, with nothing else.
  */
 export const useSelectedLayer = create<{
   id: string | null;
   shown: string[];
+  pickedHidden: boolean;
   set: (id: string | null) => void;
   toggleShown: (key: string) => void;
+  togglePickedHidden: () => void;
   reset: () => void;
 }>((set) => ({
   id: null,
   shown: [],
-  set: (id) => set({ id }),
+  pickedHidden: false,
+  set: (id) => set({ id, pickedHidden: false }),
   toggleShown: (key) =>
     set((s) => ({
       shown: s.shown.includes(key) ? s.shown.filter((k) => k !== key) : [...s.shown, key],
     })),
-  reset: () => set({ id: null, shown: [] }),
+  togglePickedHidden: () => set((s) => ({ pickedHidden: !s.pickedHidden })),
+  reset: () => set({ id: null, shown: [], pickedHidden: false }),
 }));
 
 export type BrandLayer = RouterOutputs["maps"]["layer"]["list"][number];
@@ -43,15 +49,17 @@ export function useBrandLayers(creatorId?: string) {
 
 /**
  * True when a pin, hotspot or trail with this `layerId` belongs on the map: it's in the layer
- * the brand is in (`selected`), or in one switched on with its eye (`shown`).
+ * the brand is in (`selected`, unless its eye is off: `pickedHidden`), or in one switched on with
+ * its eye (`shown`).
  */
 export function onSelectedLayer(
   layerId: string | null | undefined,
   selected: string | null,
   shown: readonly string[] = [],
+  pickedHidden = false,
 ) {
   const id = layerId ?? null;
-  return id === selected || shown.includes(id ?? REGULAR);
+  return id === selected ? !pickedHidden : shown.includes(id ?? REGULAR);
 }
 
 /**
