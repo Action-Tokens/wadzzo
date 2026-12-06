@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
-import { BrandMapCards, BrandPinsMap, NoBrandDrops } from "~/components/brand/BrandMap";
+import { BrandMapPicker, BrandPinsMap, NoBrandDrops } from "~/components/brand/BrandMap";
 import { PinSheet } from "~/components/map/PinSheet";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { Skeleton } from "~/components/ui/Skeleton";
@@ -18,7 +18,7 @@ import { useSession } from "~/lib/auth/session";
 
 /**
  * A brand's drops, full screen (from the brand page's map): pan and zoom, switch maps with the
- * map cards, tap a drop for its sheet (capture, directions). Only this brand's live drops; the map
+ * map picker (bottom-left), tap a drop for its sheet (capture, directions). Only this brand's live drops; the map
  * the brand page had picked comes along (`?map=`), and the drop tapped there (`?pin=`).
  */
 export default function BrandMapScreen() {
@@ -59,7 +59,7 @@ export default function BrandMapScreen() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onPress={() => setSelectedId(null)}
-          padding={{ top: insets.top + 80, right: 48, bottom: insets.bottom + (brandMap.maps.length > 0 ? 190 : 60), left: 48 }}
+          padding={{ top: insets.top + 80, right: 48, bottom: insets.bottom + (brandMap.maps.length > 0 ? 110 : 60), left: 48 }}
         />
       )}
       {!brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0 && <NoBrandDrops />}
@@ -79,14 +79,9 @@ export default function BrandMapScreen() {
         )}
       </View>
 
-      {(brandMap.mapsLoading || brandMap.maps.length > 0) && (
-        <View style={{ position: "absolute", left: 12, right: 12, bottom: insets.bottom + 12 }}>
-          <Glass style={{ borderRadius: 20, paddingTop: 10, paddingBottom: 10 }}>
-            <Text className="font-hud px-5 text-[9.5px] font-semibold uppercase tracking-[2.4px] text-ar-faint">Maps</Text>
-            <BrandMapCards brandMap={brandMap} onPick={() => setSelectedId(null)} />
-          </Glass>
-        </View>
-      )}
+      <View style={{ position: "absolute", left: 16, right: 16, bottom: insets.bottom + 16 }}>
+        <BrandMapPicker brandMap={brandMap} onPick={() => setSelectedId(null)} />
+      </View>
 
       <PinSheet pin={selected} fix={geo.fix} onClose={() => setSelectedId(null)} onCapture={capture} onDirections={directions} />
     </View>

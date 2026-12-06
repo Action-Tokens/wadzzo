@@ -107,8 +107,8 @@ export function LayerSheet({
   );
 }
 
-export const CARD_W = 112;
-export const CARD_H = Math.round((CARD_W * 104) / 160);
+const CARD_W = 112;
+const CARD_H = Math.round((CARD_W * 104) / 160);
 
 /** Default and the published maps, as picture cards in a row; tap one to open it. */
 function MapCards({ active, maps, at }: { active: string; maps: ViewerMap[]; at: PictureAt | null }) {
@@ -145,8 +145,7 @@ function MapCards({ active, maps, at }: { active: string; maps: ViewerMap[]; at:
   );
 }
 
-/** A map as a picture card (also the brand page's map picker). */
-export function MapCard({
+function MapCard({
   name,
   by,
   thumbnailUrl,
@@ -236,10 +235,10 @@ export function MapCard({
   );
 }
 
-export function MapCardsSkeleton({ count = 3 }: { count?: number } = {}) {
+function MapCardsSkeleton() {
   return (
     <View accessibilityLabel="Loading maps" style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 }}>
-      {Array.from({ length: count }, (_, i) => (
+      {[0, 1, 2].map((i) => (
         <View key={i} style={{ width: CARD_W }}>
           <Skeleton style={{ width: CARD_W, height: CARD_H, borderRadius: 12 }} />
           <Skeleton style={{ marginTop: 8, height: 10, width: 72, borderRadius: 5 }} />
