@@ -159,6 +159,14 @@ function progress(jobId: string) {
         publish();
       };
     },
+    /** A result so far, for the editor to preview while the rest is made. */
+    partial(result: MapStyleResult) {
+      writes = writes
+        .then(() => setJobProgress(db, jobId, { partial: result }))
+        .catch((e: unknown) =>
+          logger.warn(`[map-style] couldn't save a partial result: ${String(e)}`),
+        );
+    },
     flush: () => writes,
   };
 }
@@ -419,8 +427,25 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
   }
 
   /* ---- Part by part, in parallel: each sees only its own layers, in full. ---- */
+  // As each part finishes, the parts done so far go to the editor to preview (checked together).
+  const finished: (Outcome | null | undefined)[] = parts.map(() => undefined);
+  const shareSoFar = () => {
+    const done = finished.filter((o) => o !== undefined).length;
+    if (done === parts.length) return;
+    const soFar = checkStyleEdits(style, mergeParts(finished.map((o) => o?.ok ?? [])));
+    p.partial({
+      summary: payload.plan?.summary ?? "",
+      edits: soFar.ok.map((edit) => ({
+        id: randomUUID().slice(0, 8),
+        label: editLabel(edit),
+        edit,
+      })),
+      skipped: [],
+      soFar: { done, total: parts.length },
+    });
+  };
   const outcomes = await Promise.all(
-    parts.map(async (part) => {
+    parts.map(async (part, i) => {
       const done = p.step(part.title);
       try {
         const out = await editOnce(
@@ -443,10 +468,14 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
             ? `${out.ok.length} change${out.ok.length === 1 ? "" : "s"}`
             : "Nothing to change",
         );
+        finished[i] = out;
+        shareSoFar();
         return { part, out };
       } catch (error) {
         logger.warn(`[map-style] ${job.id} part "${part.title}" failed: ${String(error)}`);
         done("error", "Couldn't do this part");
+        finished[i] = null;
+        shareSoFar();
         return { part, out: null };
       }
     }),

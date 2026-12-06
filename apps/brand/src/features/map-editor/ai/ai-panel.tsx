@@ -3,7 +3,7 @@
 import type mapboxgl from "mapbox-gl";
 import { produce } from "immer";
 import { Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
@@ -114,6 +114,27 @@ function storeRun(mapId: string, run: Run | null) {
   }
 }
 
+/** One reading of a run (polled or streamed). */
+type AiState = Awaited<
+  ReturnType<ReturnType<typeof api.useUtils>["client"]["maps"]["custom"]["aiPoll"]["query"]>
+>;
+
+/** The panel's width: dragged by its left edge, kept for next time. */
+const WIDTH_KEY = "wadzzo-map-ai-width";
+const MIN_WIDTH = 320;
+const MAX_WIDTH = 640;
+const DEFAULT_WIDTH = 380;
+const clampWidth = (n: number) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, n)));
+
+function loadWidth() {
+  try {
+    const n = Number(localStorage.getItem(WIDTH_KEY));
+    return n ? clampWidth(n) : DEFAULT_WIDTH;
+  } catch {
+    return DEFAULT_WIDTH;
+  }
+}
+
 /** Longest side of the picture the AI looks at (its detailed view works in 512px tiles). */
 const LOOK_PX = 1024;
 
@@ -180,11 +201,14 @@ function Steps({ steps }: { steps: AgentStep[] }) {
 function PreviewPill({
   map,
   count,
+  soFar,
   before,
   onBefore,
 }: {
   map: mapboxgl.Map;
   count: number;
+  /** The changes are the first parts of a run still going. */
+  soFar: boolean;
   before: boolean;
   onBefore: (before: boolean) => void;
 }) {
@@ -192,13 +216,17 @@ function PreviewPill({
     <div
       role="group"
       aria-label="AI preview"
-      className="bg-card/95 absolute bottom-10 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg backdrop-blur"
+      className="bg-card/95 absolute bottom-10 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1 pr-1 pl-3 text-xs whitespace-nowrap shadow-lg backdrop-blur"
     >
       <Sparkles className="text-primary size-3.5" />
       <span className="font-semibold">
-        {before ? "The map as it is" : `Previewing ${count} change${count === 1 ? "" : "s"}`}
+        {before
+          ? "The map as it is"
+          : `Previewing ${count} change${count === 1 ? "" : "s"}${soFar ? " so far" : ""}`}
       </span>
-      <span className="text-muted-foreground">· not applied yet</span>
+      <span className="text-muted-foreground">
+        · {soFar ? "more on the way" : "not applied yet"}
+      </span>
       <div role="radiogroup" aria-label="Compare" className="bg-surface-2 flex rounded-full p-0.5">
         {(
           [
@@ -278,6 +306,23 @@ export function AiPanel({
   const askLook = api.maps.custom.aiLook.useMutation();
   /** Taking the picture for the AI to look at (before its run starts). */
   const [capturing, setCapturing] = useState(false);
+  /** A run's result so far (the parts done), shown while the rest is made. */
+  const [partial, setPartial] = useState<{ jobId: string; result: MapStyleResult } | null>(null);
+  const soFar = run && partial?.jobId === run.jobId ? partial.result : null;
+  const [width, setWidth] = useState(loadWidth);
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const keepWidth = (n: number) => {
+    setWidth(n);
+    try {
+      localStorage.setItem(WIDTH_KEY, String(n));
+    } catch {
+      // Storage blocked: the width is just not kept.
+    }
+  };
+  const usage = api.ai.usage.useQuery(undefined, { staleTime: 30_000, retry: false });
+  /** Generations left today; null when unlimited or unknown. */
+  const left = usage.data && !usage.data.unlimited ? usage.data.text : null;
+  const used = () => void utils.ai.usage.invalidate();
 
   const busy = preparing || capturing || Boolean(run);
   const looking = capturing || run?.kind === "look";
@@ -291,16 +336,19 @@ export function AiPanel({
 
   // The map with the ticked changes (on top of the current doc). Recomputed when the doc
   // changes too, so edits made meanwhile stay visible.
+  // While a run is going, the parts done so far.
+  const previewing = result ? chosen : (soFar?.edits ?? []);
+  const previewTheme = result?.theme ?? run?.theme ?? theme;
   const previewDoc = useMemo(
     () =>
-      result && doc && chosen.length
+      doc && previewing.length
         ? produce(doc, (d) => {
-            for (const { edit } of chosen) applyStyleEdit(d.styles[result.theme], edit);
+            for (const { edit } of previewing) applyStyleEdit(d.styles[previewTheme], edit);
           })
         : null,
-    // `chosen` follows result + keep.
+    // `previewing` follows result + keep, or the partial result.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [result, keep, doc],
+    [result, keep, doc, soFar, previewTheme],
   );
   // What the ticked changes do to readability and to the parts standing apart.
   const issues = useMemo(
@@ -359,6 +407,7 @@ export function AiPanel({
         ...(history.length ? { history } : {}),
         ...extra,
       });
+      used();
       setRun({
         jobId,
         theme: on,
@@ -415,82 +464,120 @@ export function AiPanel({
   // The poll starts small plans (an effect event: always the latest runPlan).
   const startPlan = useEffectEvent((next: Planned, plan: MapStylePlan) => void runPlan(next, plan));
 
-  // Follow a running request until it finishes.
+  // Follow a running request until it finishes: live from the server (server-sent events), or
+  // by polling when those can't be had.
   useEffect(() => {
     if (!run) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let events: EventSource | null = null;
+    const end = (message?: string) => {
+      if (message) setError(message);
+      setRun(null);
+    };
+
+    /** One reading of the run; true once it's over. */
+    const take = (data: AiState): boolean => {
+      setSteps(data.steps);
+      if (data.status === "processing" || data.status === "pending") {
+        if (data.partial?.soFar && run.kind !== "plan" && run.kind !== "look") {
+          setPartial({ jobId: run.jobId, result: data.partial });
+          // Preview it on the theme it's for.
+          if (data.partial.edits.length && useEditor.getState().theme !== run.theme)
+            useEditor.getState().setTheme(run.theme);
+        }
+        return false;
+      }
+      if (data.status === "completed" && run.kind === "look") {
+        const look = data.result?.look;
+        // Kept with the changes it looked at (gone if they were applied or dropped meanwhile).
+        setResult((r) => (r && look && r.prompt === run.prompt ? { ...r, look } : r));
+        end();
+        return true;
+      }
+      if (data.status === "completed" && data.result?.question && run.kind === "plan") {
+        const { text, options } = data.result.question;
+        setAsking({ prompt: run.prompt, text, options });
+        setPrompt("");
+        end();
+        return true;
+      }
+      if (data.status === "completed" && data.result?.plan && run.kind === "plan") {
+        const { plan } = data.result;
+        const next: Planned = {
+          jobId: run.jobId,
+          theme: run.theme,
+          prompt: run.prompt,
+          plan,
+          auto: plan.parts.length <= AUTO_RUN_PARTS,
+          palette: run.palette,
+          scope: run.scope,
+          label: run.label,
+        };
+        end();
+        // Small plans don't need a review.
+        if (next.auto) startPlan(next, plan);
+        else setPlanned(next);
+        return true;
+      }
+      if (data.status === "completed" && data.result) {
+        setResult({ ...data.result, theme: run.theme, prompt: run.prompt, label: run.label });
+        setKeep(new Set(data.result.edits.map((e) => e.id)));
+        setBefore(false);
+        // Show the preview on the theme it was made for.
+        if (useEditor.getState().theme !== run.theme) useEditor.getState().setTheme(run.theme);
+        end();
+        return true;
+      }
+      if (data.status === "failed" || data.status === "cancelled" || data.status === "completed") {
+        end(data.error ?? "The AI couldn't finish that. Try again.");
+        return true;
+      }
+      return false;
+    };
+
+    const poll = async () => {
       try {
         const data = await utils.client.maps.custom.aiPoll.query({ jobId: run.jobId });
-        if (stopped) return;
-        setSteps(data.steps);
-        if (data.status === "completed" && run.kind === "look") {
-          const look = data.result?.look;
-          // Kept with the changes it looked at (gone if they were applied or dropped meanwhile).
-          setResult((r) => (r && look && r.prompt === run.prompt ? { ...r, look } : r));
-          setRun(null);
-          return;
-        }
-        if (data.status === "completed" && data.result?.question && run.kind === "plan") {
-          const { text, options } = data.result.question;
-          setAsking({ prompt: run.prompt, text, options });
-          setPrompt("");
-          setRun(null);
-          return;
-        }
-        if (data.status === "completed" && data.result?.plan && run.kind === "plan") {
-          const { plan } = data.result;
-          const next: Planned = {
-            jobId: run.jobId,
-            theme: run.theme,
-            prompt: run.prompt,
-            plan,
-            auto: plan.parts.length <= AUTO_RUN_PARTS,
-            palette: run.palette,
-            scope: run.scope,
-            label: run.label,
-          };
-          setRun(null);
-          // Small plans don't need a review.
-          if (next.auto) startPlan(next, plan);
-          else setPlanned(next);
-          return;
-        }
-        if (data.status === "completed" && data.result) {
-          setResult({ ...data.result, theme: run.theme, prompt: run.prompt, label: run.label });
-          setKeep(new Set(data.result.edits.map((e) => e.id)));
-          setBefore(false);
-          // Show the preview on the theme it was made for.
-          if (useEditor.getState().theme !== run.theme) useEditor.getState().setTheme(run.theme);
-          setRun(null);
-          return;
-        }
-        if (data.status === "failed" || data.status === "cancelled") {
-          setError(data.error ?? "The AI couldn't finish that. Try again.");
-          setRun(null);
-          return;
-        }
-        if (Date.now() - run.startedAt > GIVE_UP_MS) {
-          setError("The AI is taking too long. Try again in a few minutes.");
-          setRun(null);
-          return;
-        }
+        if (stopped || take(data)) return;
+        if (Date.now() - run.startedAt > GIVE_UP_MS)
+          return end("The AI is taking too long. Try again in a few minutes.");
       } catch (e) {
         if (stopped) return;
         // A network blip or a deploy: keep trying until the deadline. A missing job is final.
-        if (isNotFound(e) || Date.now() - run.startedAt > GIVE_UP_MS) {
-          setError("Lost track of the request. Try again.");
-          setRun(null);
-          return;
-        }
+        if (isNotFound(e) || Date.now() - run.startedAt > GIVE_UP_MS)
+          return end("Lost track of the request. Try again.");
       }
-      timer = setTimeout(() => void tick(), POLL_MS);
+      timer = setTimeout(() => void poll(), POLL_MS);
     };
-    void tick();
+
+    if (typeof EventSource === "undefined") void poll();
+    else {
+      const source = new EventSource(`/api/map-ai/${encodeURIComponent(run.jobId)}/events`);
+      events = source;
+      source.onmessage = (e: MessageEvent<string>) => {
+        if (!stopped && take(JSON.parse(e.data) as AiState)) source.close();
+      };
+      // A dropped stream reconnects by itself; one refused (signed out, gone, no server
+      // support) is closed: poll instead, which also says what went wrong.
+      source.onerror = () => {
+        if (stopped || source.readyState !== EventSource.CLOSED) return;
+        events = null;
+        void poll();
+      };
+      deadline = setTimeout(
+        () => {
+          if (!stopped && events) end("The AI is taking too long. Try again in a few minutes.");
+        },
+        Math.max(0, GIVE_UP_MS - (Date.now() - run.startedAt)),
+      );
+    }
     return () => {
       stopped = true;
+      events?.close();
       if (timer) clearTimeout(timer);
+      if (deadline) clearTimeout(deadline);
     };
   }, [run, utils, setRun]);
 
@@ -533,6 +620,7 @@ export function AiPanel({
         prompt: result.prompt,
         image,
       });
+      used();
       setRun({
         jobId,
         theme: result.theme,
@@ -616,8 +704,39 @@ export function AiPanel({
   return (
     <aside
       aria-label="Ask AI"
-      className="bg-card flex w-80 shrink-0 flex-col border-l shadow-[-4px_0_12px_-8px_rgb(0_0_0/0.25)]"
+      style={{ width }}
+      className="bg-card relative flex shrink-0 flex-col border-l shadow-[-4px_0_12px_-8px_rgb(0_0_0/0.25)]"
     >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize Ask AI"
+        aria-valuenow={width}
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={MAX_WIDTH}
+        tabIndex={0}
+        title="Drag to resize · double-click for the usual width"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX, width };
+        }}
+        onPointerMove={(e) => {
+          if (drag.current) setWidth(clampWidth(drag.current.width + drag.current.x - e.clientX));
+        }}
+        onPointerUp={() => {
+          if (drag.current) keepWidth(width);
+          drag.current = null;
+        }}
+        onDoubleClick={() => keepWidth(DEFAULT_WIDTH)}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 64 : 16;
+          if (e.key === "ArrowLeft") keepWidth(clampWidth(width + step));
+          else if (e.key === "ArrowRight") keepWidth(clampWidth(width - step));
+          else return;
+          e.preventDefault();
+        }}
+        className="hover:bg-primary/40 focus-visible:bg-primary/40 absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none transition-colors focus-visible:outline-none"
+      />
       <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         <Sparkles className="text-primary size-4" />
         <h2 className="flex-1 text-sm font-bold">Ask AI</h2>
@@ -756,6 +875,12 @@ export function AiPanel({
             <p className="text-xs font-semibold">
               “{run?.label ?? run?.prompt ?? sending ?? prompt}”
             </p>
+            {soFar?.soFar && soFar.edits.length > 0 && (
+              <p className="bg-primary/10 rounded-md px-2 py-1.5 text-[11px] leading-snug">
+                The map shows {soFar.edits.length} change{soFar.edits.length === 1 ? "" : "s"} from{" "}
+                {soFar.soFar.done} of {soFar.soFar.total} parts. The rest is on its way.
+              </p>
+            )}
             {steps.length ? (
               <Steps steps={steps} />
             ) : (
@@ -953,16 +1078,38 @@ export function AiPanel({
         />
         <button
           type="submit"
-          disabled={busy || !prompt.trim()}
+          disabled={busy || !prompt.trim() || left === 0}
           className="bg-foreground text-background flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
           {busy ? "Working…" : "Ask"}
           {!busy && <span className="text-[10px] opacity-60">⌘↵</span>}
         </button>
+        {usage.data?.unlimited && (
+          <p className="text-muted-foreground text-center text-[11px]">No daily AI limit (admin)</p>
+        )}
+        {left !== null && usage.data && (
+          <p
+            className={cn(
+              "text-center text-[11px] tabular-nums",
+              left === 0 ? "text-red-600" : "text-muted-foreground",
+            )}
+            title="A request or a look at the map uses one. Running a plan you reviewed doesn't."
+          >
+            {left === 0
+              ? "You've used today's AI uses. They come back at midnight UTC."
+              : `${left} of ${usage.data.limit.text} AI uses left today`}
+          </p>
+        )}
       </form>
-      {mapInstance && open && result && chosen.length > 0 && (
-        <PreviewPill map={mapInstance} count={chosen.length} before={before} onBefore={setBefore} />
+      {mapInstance && open && previewing.length > 0 && (
+        <PreviewPill
+          map={mapInstance}
+          count={previewing.length}
+          soFar={Boolean(soFar)}
+          before={before}
+          onBefore={setBefore}
+        />
       )}
     </aside>
   );

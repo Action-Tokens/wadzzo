@@ -22,7 +22,7 @@ import {
   saveDraftSchema,
 } from "@wadzzo/schemas/custom-map";
 import { getBucketName, isOwnS3Url } from "@wadzzo/storage";
-import type { AgentStep, MapStylePayload, MapStyleResult } from "@wadzzo/agent-contract";
+import type { MapStylePayload } from "@wadzzo/agent-contract";
 import { z } from "zod";
 
 import { getPlatformAdmin, resolveActingBrand } from "../../access";
@@ -30,6 +30,7 @@ import { editAccess, loadMapForEdit, resolveOwner, type MapCtx } from "../../lib
 import { templateStyles } from "../../lib/mapbox-styles";
 import { jobQueue } from "../../lib/jobs";
 import { withAiQuota } from "../../server/ai/openai";
+import { isOwnMapStyleJob, mapAiState } from "../../lib/map-ai-state";
 import { customMaps } from "../../server/custom-maps";
 import { createTRPCRouter, protectedProcedure } from "../../trpc";
 
@@ -420,17 +421,9 @@ export const customMapRouter = createTRPCRouter({
       const job = await jobQueue(ctx.db)
         .poll(input.jobId)
         .catch(() => null);
-      if (!job || job.type !== "map_style" || job.creatorId !== ctx.session.user.id)
+      if (!job || !isOwnMapStyleJob(job, ctx.session.user.id))
         throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Job not found" });
-      return {
-        status: job.status,
-        steps: (job.steps ?? []) as AgentStep[],
-        result: job.status === "completed" ? (job.result as MapStyleResult) : null,
-        error:
-          job.status === "failed"
-            ? "The AI couldn't finish that. Try again in a moment."
-            : undefined,
-      };
+      return mapAiState(job);
     }),
 
   /** Whether the caller may edit this map (the /pins "Edit map" button). */

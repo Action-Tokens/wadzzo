@@ -463,4 +463,9 @@ export type MapStyleResult = {
   question?: MapStyleQuestion;
   /** "look" runs: what the AI saw. */
   look?: MapStyleLook;
+  /**
+   * Set on a result so far, while a run made part by part is still going: how many of its parts
+   * are done (their edits are in `edits`). The final result has none.
+   */
+  soFar?: { done: number; total: number };
 };

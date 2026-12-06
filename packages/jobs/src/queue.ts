@@ -167,21 +167,28 @@ export async function heartbeatJob(db: SqlDb, id: string, now = new Date()) {
   );
 }
 
-/** What the map agent is doing (steps) and how far along a job is, for whoever is watching. */
+/**
+ * What the map agent is doing (steps) and how far along a job is, for whoever is watching.
+ * `partial` is a result so far (the parts of a map style run that are done): kept in `result`
+ * while the job runs, replaced by the final result when it completes.
+ */
 export async function setJobProgress(
   db: SqlDb,
   id: string,
-  update: { steps?: unknown[]; progress?: number },
+  update: { steps?: unknown[]; progress?: number; partial?: unknown },
   now = new Date(),
 ) {
   await db.$executeRawUnsafe(
     `UPDATE jobs SET steps = COALESCE($2::jsonb, steps), progress = COALESCE($3, progress),
+            result = CASE WHEN $5::jsonb IS NOT NULL AND status = 'RUNNING' THEN $5::jsonb
+                          ELSE result END,
             "updatedAt" = $4::timestamp
      WHERE id = $1`,
     id,
     update.steps ? JSON.stringify(update.steps) : null,
     update.progress === undefined ? null : Math.min(100, Math.max(0, Math.round(update.progress))),
     iso(now),
+    update.partial === undefined ? null : JSON.stringify(update.partial),
   );
 }
 

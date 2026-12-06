@@ -221,6 +221,20 @@ describe("progress for the chat", () => {
     expect(await getJob(db, job.id)).toMatchObject({ steps, progress: 70 });
   });
 
+  it("keeps a result so far while the job runs, and the final one after", async () => {
+    await enqueueJob(db, { type: "map_style", creatorId: "b", payload: {} }, T0);
+    const job = (await claimJob(db, "w", ["map_style"], T0))!;
+    await setJobProgress(db, job.id, { partial: { edits: [1] } }, later(500));
+    expect(await getJob(db, job.id)).toMatchObject({ status: "RUNNING", result: { edits: [1] } });
+    await completeJob(db, job.id, { edits: [1, 2] }, later(900));
+    // A late progress write doesn't put the partial result back.
+    await setJobProgress(db, job.id, { partial: { edits: [1] } }, later(950));
+    expect(await getJob(db, job.id)).toMatchObject({
+      status: "SUCCEEDED",
+      result: { edits: [1, 2] },
+    });
+  });
+
   it("getJob is null for a job that doesn't exist", async () => {
     expect(await getJob(db, "nope")).toBeNull();
   });

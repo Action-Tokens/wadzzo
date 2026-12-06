@@ -1,13 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { layerFolderOf, type StyleSpecification } from "@wadzzo/map-style";
+import type { MapStyleResult } from "@wadzzo/agent-contract";
+import { layerFolderOf, planGroupNames, type StyleSpecification } from "@wadzzo/map-style";
 
 import type { ModelEdit } from "./convert";
 
 const jobUpdate = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock("../lib/db", () => ({ db: { job: { update: jobUpdate } } }));
+const mapDraft = vi.hoisted((): { draft: unknown } => ({ draft: null }));
+vi.mock("../lib/db", () => ({
+  db: {
+    job: { update: jobUpdate },
+    customMap: { findUnique: vi.fn(async () => mapDraft) },
+  },
+}));
 vi.mock("../lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock("@wadzzo/jobs", () => ({ setJobProgress: vi.fn(async () => undefined) }));
+const setJobProgress = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
+vi.mock("@wadzzo/jobs", () => ({ setJobProgress }));
 // The model: each structured call answers with `answer` and records what it was sent.
 const model = vi.hoisted((): { answer: unknown; sent: unknown[] } => ({ answer: {}, sent: [] }));
 vi.mock("@langchain/openai", () => ({
@@ -119,5 +127,39 @@ describe("the snapshot check (mode look)", () => {
     await expect(
       runMapStyleJob(job({ mode: "look", image: "https://example.com/a.jpg" })),
     ).rejects.toThrow();
+  });
+});
+
+describe("a run made part by part", () => {
+  it("shares the parts done so far while the rest is made, then the final result", async () => {
+    mapDraft.draft = { styles: { light: style } };
+    model.answer = { summary: "Navy water", edits: [set("water", "fill-color")] };
+    setJobProgress.mockClear();
+    const [g1, g2] = planGroupNames(style);
+    const out = await runMapStyleJob({
+      id: "job",
+      payload: {
+        mapId: "m",
+        theme: "light",
+        prompt: "night",
+        mode: "edit",
+        plan: {
+          summary: "A night look",
+          parts: [
+            { id: "p1", title: "Water", instruction: "navy water", groups: [g1] },
+            { id: "p2", title: "Roads", instruction: "dim roads", groups: [g2] },
+          ],
+        },
+      },
+    } as never);
+    const partials = setJobProgress.mock.calls
+      .map((c) => (c[2] as { partial?: MapStyleResult }).partial)
+      .filter(Boolean);
+    // One after the first part; none after the last (the final result follows).
+    expect(partials).toHaveLength(1);
+    expect(partials[0]).toMatchObject({ summary: "A night look", soFar: { done: 1, total: 2 } });
+    expect(partials[0]!.edits).toHaveLength(1);
+    expect(out.soFar).toBeUndefined();
+    expect(out.edits.length).toBeGreaterThan(0);
   });
 });
