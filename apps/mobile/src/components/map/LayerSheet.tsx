@@ -168,7 +168,6 @@ function MapCard({
   const { c } = useColors();
   const { tap } = useFeedback();
   const { src, drawing } = useMapPicture({ thumbnailUrl, styleUrl, at });
-  const [ready, setReady] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const picture = src && failed !== src ? src : null;
   return (
@@ -187,13 +186,13 @@ function MapCard({
       >
         {picture ? (
           <>
-            {ready !== picture && <Skeleton style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: 0 }} />}
+            {/* Underneath: shows until the picture draws over it (no wait on onLoad). */}
+            <Skeleton style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: 0 }} />
             <Image
               source={{ uri: picture }}
-              style={{ width: "100%", height: "100%", opacity: ready === picture ? 1 : 0 }}
+              style={{ width: "100%", height: "100%" }}
               contentFit="cover"
               transition={250}
-              onLoad={() => setReady(picture)}
               onError={() => {
                 // A drawn picture whose file was cleared: draw it again next time.
                 if (styleUrl && picture !== thumbnailUrl) forgetPicture(styleUrl, at);
