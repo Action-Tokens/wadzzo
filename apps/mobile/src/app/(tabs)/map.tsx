@@ -19,7 +19,7 @@ import { ProfileButton } from "~/components/shell/ProfileButton";
 import { useTabBarHeight } from "~/components/shell/BottomTabBar";
 import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
-import { useBountyAttention, useBrandsQuery, useCollectPin } from "~/lib/api/queries";
+import { useBountyAttention, useBrandsQuery, useCollectPin, usePinsQuery } from "~/lib/api/queries";
 import { useFeedback, useSettings } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import { warmArTextures } from "~/lib/ar/arTexture";
@@ -117,6 +117,14 @@ export default function MapScreen() {
   const { focus, mural: focusMural } = useLocalSearchParams<{ focus?: string; mural?: string }>();
   const [filter, setFilter] = useState<PinFilterId>("all");
   const { layers: mapLayers, loaded: layersLoaded } = useMapLayers(area);
+  // The Regular drops row counts every drop not in a layer (shown or not); same cache as the map.
+  const { pins: allPins } = usePinsQuery(area);
+  const regularCount = useMemo(() => allPins.filter((p) => !p.layer).length, [allPins]);
+  // The map cards are drawn where the map is looking.
+  const pictureAt = useMemo(
+    () => (viewport ? { lng: viewport.center.lng, lat: viewport.center.lat, zoom: viewport.zoom } : fix ? { lng: fix.lng, lat: fix.lat, zoom: 16.4 } : null),
+    [viewport, fix],
+  );
   // Which drops show (docs/layers): regular ones, plus the layers turned on in the Layers sheet.
   const layerView = useMapLayer((s) => s.view);
   // A layer with no live drops here any more isn't listed: forget it.
@@ -369,7 +377,7 @@ export default function MapScreen() {
             setToast(is3d ? "2D map" : "3D map");
           }}
           // Below 2D / 3D: the map layers (docs/layers).
-          layers={<LayerSheetButton layers={mapLayers} />}
+          layers={<LayerSheetButton layers={mapLayers} loaded={layersLoaded} regularCount={regularCount} at={pictureAt} />}
           onRecenter={handleRecenter}
           compassMode={settings.compassMode}
           onToggleCompass={() => {
