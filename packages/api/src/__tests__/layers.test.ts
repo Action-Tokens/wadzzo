@@ -27,17 +27,21 @@ describe("layerMapWhere", () => {
     expect(layerMapWhere(undefined)).toEqual({});
   });
 
-  it("on Default: regular drops and layers linked to no map", () => {
+  it("on Default: regular drops, layers on all maps, and layers marked for Default", () => {
     expect(layerMapWhere("default")).toEqual({
-      OR: [{ layerId: null }, { layer: { maps: { none: {} } } }],
+      OR: [
+        { layerId: null },
+        { layer: { maps: { none: {} }, onDefault: false } },
+        { layer: { onDefault: true } },
+      ],
     });
   });
 
-  it("on a custom map: also layers linked to that map", () => {
+  it("on a custom map: regular drops, layers on all maps, and layers linked to that map", () => {
     expect(layerMapWhere("M1")).toEqual({
       OR: [
         { layerId: null },
-        { layer: { maps: { none: {} } } },
+        { layer: { maps: { none: {} }, onDefault: false } },
         { layer: { maps: { some: { mapId: "M1" } } } },
       ],
     });
@@ -62,6 +66,8 @@ describe("mapLayerChips", () => {
             icon: "School",
             color: "#0090FF",
             creator: { name: "Acme", profileUrl: "acme.png" },
+            onDefault: false,
+            _count: { maps: 0 },
           },
           {
             id: "h2",
@@ -69,6 +75,8 @@ describe("mapLayerChips", () => {
             icon: "Hospital",
             color: "#E5484D",
             creator: { name: "Zed", profileUrl: null },
+            onDefault: false,
+            _count: { maps: 2 },
           },
           {
             id: "h1",
@@ -76,6 +84,8 @@ describe("mapLayerChips", () => {
             icon: "Hospital",
             color: "#46A758",
             creator: { name: "Acme", profileUrl: "acme.png" },
+            onDefault: true,
+            _count: { maps: 0 },
           },
         ]),
       },
@@ -89,6 +99,7 @@ describe("mapLayerChips", () => {
         brand: "Acme",
         brandImage: "acme.png",
         pinCount: 2,
+        allMaps: false,
       },
       {
         id: "h2",
@@ -98,6 +109,7 @@ describe("mapLayerChips", () => {
         brand: "Zed",
         brandImage: null,
         pinCount: 3,
+        allMaps: false,
       },
       {
         id: "s1",
@@ -107,6 +119,7 @@ describe("mapLayerChips", () => {
         brand: "Acme",
         brandImage: "acme.png",
         pinCount: 1,
+        allMaps: true,
       },
     ]);
   });
@@ -165,7 +178,15 @@ describe("maps.layer router", () => {
   function ctxFor(
     opts: {
       layerOwner?: string;
-      maps?: { id: string; platformId: string; creatorId: string | null }[];
+      maps?: {
+        id: string;
+        platformId: string;
+        creatorId: string | null;
+        name?: string;
+        publishedBy?: string | null;
+      }[];
+      /** Maps the layer is already on. */
+      links?: string[];
     } = {},
   ) {
     const db = {
@@ -186,6 +207,7 @@ describe("maps.layer router", () => {
             icon: "Hospital",
             color: "#E5484D",
             maps: [],
+            onDefault: false,
             _count: { locationGroups: 3, hotspots: 1, trails: 2 },
           },
         ]),
@@ -210,8 +232,14 @@ describe("maps.layer router", () => {
       },
       customMap: {
         findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-          (opts.maps ?? []).filter((m) => where.id.in.includes(m.id)),
+          (opts.maps ?? [])
+            .filter((m) => where.id.in.includes(m.id))
+            // Published unless the test says otherwise.
+            .map((m) => ({ name: m.id, publishedBy: "x", ...m })),
         ),
+      },
+      pinLayerMap: {
+        findMany: vi.fn(async () => (opts.links ?? []).map((mapId) => ({ mapId }))),
       },
     };
     return { ctx: { session: { user: { id: BRAND } }, platform: WADZZO, db }, db };
@@ -319,11 +347,57 @@ describe("maps.layer router", () => {
       expect(db.pinLayer.update).not.toHaveBeenCalled();
     });
 
+    it("won't put a layer on a map that isn't published, but keeps one it's already on", async () => {
+      const withDraft = [
+        ...maps,
+        { id: "M-draft", platformId: "wadzzo", creatorId: BRAND, name: "Fair", publishedBy: null },
+      ];
+      const { ctx, db } = ctxFor({ maps: withDraft });
+      await expect(caller(ctx).create({ ...fields, mapIds: ["M-draft"] })).rejects.toThrow(
+        /Publish "Fair" first/,
+      );
+      await expect(
+        caller(ctx).update({ ...fields, id: "L1", mapIds: ["M-own", "M-draft"] }),
+      ).rejects.toThrow(/Publish "Fair" first/);
+      expect(db.pinLayer.create).not.toHaveBeenCalled();
+      expect(db.pinLayer.update).not.toHaveBeenCalled();
+
+      const linked = ctxFor({ maps: withDraft, links: ["M-draft"] });
+      await caller(linked.ctx).update({ ...fields, id: "L1", mapIds: ["M-own", "M-draft"] });
+      expect(linked.db.pinLayer.update).toHaveBeenCalled();
+    });
+
+    it("puts a layer on Default only, or on Default and custom maps", async () => {
+      const { ctx, db } = ctxFor({ maps });
+      await expect(caller(ctx).create({ ...fields, mapIds: ["default"] })).resolves.toMatchObject({
+        mapIds: ["default"],
+      });
+      expect(db.pinLayer.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: { ...fields, creatorId: BRAND, platformId: "wadzzo", onDefault: true },
+        }),
+      );
+      await expect(
+        caller(ctx).update({ ...fields, id: "L1", mapIds: ["default", "M-own"] }),
+      ).resolves.toMatchObject({ mapIds: ["default", "M-own"] });
+      expect(db.pinLayer.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: {
+            ...fields,
+            onDefault: true,
+            maps: { deleteMany: {}, create: [{ mapId: "M-own" }] },
+          },
+        }),
+      );
+    });
+
     it("replaces the links on update; [] = all maps; left out = unchanged", async () => {
       const { ctx, db } = ctxFor({ maps });
       await caller(ctx).update({ ...fields, id: "L1", mapIds: [] });
       expect(db.pinLayer.update).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: { ...fields, maps: { deleteMany: {}, create: [] } } }),
+        expect.objectContaining({
+          data: { ...fields, onDefault: false, maps: { deleteMany: {}, create: [] } },
+        }),
       );
       await caller(ctx).update({ ...fields, id: "L1" });
       expect(db.pinLayer.update).toHaveBeenLastCalledWith(

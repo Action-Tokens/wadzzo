@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { Db } from "@wadzzo/db";
+import { DEFAULT_MAP } from "@wadzzo/map-style";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { assertInPlatformScope } from "@wadzzo/platform/server";
 import { createLayerSchema, MAX_LAYERS_PER_BRAND, updateLayerSchema } from "@wadzzo/schemas/layer";
@@ -34,6 +35,7 @@ const LAYER_SELECT = {
   icon: true,
   color: true,
   maps: { select: { mapId: true } },
+  onDefault: true,
   _count: { select: { locationGroups: true, hotspots: true, trails: true } },
 } as const;
 
@@ -43,12 +45,23 @@ const OUT_SELECT = {
   icon: true,
   color: true,
   maps: { select: { mapId: true } },
+  onDefault: true,
 } as const;
 
-const present = <T extends { maps: { mapId: string }[] }>({ maps, ...l }: T) => ({
+const present = <T extends { maps: { mapId: string }[]; onDefault: boolean }>({
+  maps,
+  onDefault,
+  ...l
+}: T) => ({
   ...l,
-  /** Custom maps it shows on; empty = all maps. */
-  mapIds: maps.map((m) => m.mapId),
+  /** Maps it shows on: custom map ids, and "default" for the Default map. Empty = all maps. */
+  mapIds: [...(onDefault ? [DEFAULT_MAP] : []), ...maps.map((m) => m.mapId)],
+});
+
+/** Splits a layer's map list into Default and the custom maps. */
+const splitMaps = (ids: readonly string[]) => ({
+  onDefault: ids.includes(DEFAULT_MAP),
+  custom: ids.filter((id) => id !== DEFAULT_MAP),
 });
 
 export const layerRouter = createTRPCRouter({
@@ -78,7 +91,8 @@ export const layerRouter = createTRPCRouter({
       throw new AppError(ErrorCodes.VALIDATION_FAILED, {
         message: `A brand can have ${MAX_LAYERS_PER_BRAND} layers. Delete one first.`,
       });
-    const mapIds = await checkLayerMaps(ctx.db, { creatorId, platformId }, input.mapIds ?? []);
+    const wanted = splitMaps(input.mapIds ?? []);
+    const mapIds = await checkLayerMaps(ctx.db, { creatorId, platformId }, wanted.custom);
     const layer = await ctx.db.pinLayer.create({
       data: {
         name: input.name,
@@ -86,6 +100,7 @@ export const layerRouter = createTRPCRouter({
         color: input.color,
         creatorId,
         platformId,
+        ...(wanted.onDefault ? { onDefault: true } : {}),
         ...(mapIds.length ? { maps: { create: mapIds.map((mapId) => ({ mapId })) } } : {}),
       },
       select: OUT_SELECT,
@@ -96,7 +111,18 @@ export const layerRouter = createTRPCRouter({
   /** Renames a layer or changes its icon or colour. */
   update: protectedProcedure.input(updateLayerSchema).mutation(async ({ ctx, input }) => {
     const layer = await ownedLayer(ctx, input.id);
-    const mapIds = input.mapIds && (await checkLayerMaps(ctx.db, layer, input.mapIds));
+    const linked = input.mapIds
+      ? await ctx.db.pinLayerMap.findMany({ where: { layerId: layer.id }, select: { mapId: true } })
+      : [];
+    const wanted = input.mapIds && splitMaps(input.mapIds);
+    const mapIds =
+      wanted &&
+      (await checkLayerMaps(
+        ctx.db,
+        layer,
+        wanted.custom,
+        linked.map((l) => l.mapId),
+      ));
     const updated = await ctx.db.pinLayer.update({
       where: { id: layer.id },
       data: {
@@ -104,7 +130,12 @@ export const layerRouter = createTRPCRouter({
         icon: input.icon,
         color: input.color,
         // Replace the links (an empty list = all maps again).
-        ...(mapIds ? { maps: { deleteMany: {}, create: mapIds.map((mapId) => ({ mapId })) } } : {}),
+        ...(wanted && mapIds
+          ? {
+              onDefault: wanted.onDefault,
+              maps: { deleteMany: {}, create: mapIds.map((mapId) => ({ mapId })) },
+            }
+          : {}),
       },
       select: OUT_SELECT,
     });

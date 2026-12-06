@@ -81,8 +81,8 @@ export const layerFieldsSchema = z.object({
 export type LayerFields = z.infer<typeof layerFieldsSchema>;
 
 /**
- * The custom maps a layer shows on (docs/map-editor D6): empty = all maps. Left out on an update
- * = no change.
+ * The maps a layer shows on (docs/map-editor D6): custom map ids, plus "default" for the Default
+ * map. Empty = all maps. Left out on an update = no change.
  */
 export const layerMapIds = z.array(z.string().min(1).max(64)).max(50).optional();
 

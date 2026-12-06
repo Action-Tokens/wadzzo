@@ -697,6 +697,12 @@ describe("layer ↔ map links (P2)", () => {
   it("a brand's layer can use its own maps and its platform's, nothing else", async () => {
     const { checkLayerMaps } = await import("../lib/custom-map-access");
     const layer = { creatorId: "BRAND_A", platformId: "clintoncounty" };
+    // Unpublished maps can't get new layers; links the layer already has are kept.
+    await expect(checkLayerMaps(db as never, layer, ["mA"])).rejects.toThrow(
+      /Publish "A's map" first/,
+    );
+    expect(await checkLayerMaps(db as never, layer, ["mA"], ["mA"])).toEqual(["mA"]);
+    for (const m of db.maps) m.publishedBy = "x";
     expect(await checkLayerMaps(db as never, layer, ["mA", "mP", "mA"])).toEqual(["mA", "mP"]);
     expect(await checkLayerMaps(db as never, layer, [])).toEqual([]);
     await expect(checkLayerMaps(db as never, layer, ["mB"])).rejects.toThrow(/own maps/);

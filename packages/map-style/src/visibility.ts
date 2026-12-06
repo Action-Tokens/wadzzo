@@ -6,14 +6,15 @@ export type ActiveMap = string;
 export const DEFAULT_MAP = "default";
 
 /**
- * Whether a pin layer shows on the active map (docs/map-editor D6 + P3):
+ * Whether a pin layer shows on the active map (docs/map-editor D6 + P3, docs/layers):
  * - a layer linked to no map shows on every map, Default included;
- * - a linked layer shows only on the maps it's linked to (never on Default).
+ * - a linked layer shows only on the maps it's linked to. `layerMapIds` holds custom map ids
+ *   and DEFAULT_MAP when the layer is on Default (`PinLayer.onDefault`), so a layer can be on
+ *   Default only, or on Default and some custom maps.
  * Regular pins (no layer) aren't asked: they show on every map.
  */
 export function layerVisibleOnMap(layerMapIds: readonly string[], activeMap: ActiveMap): boolean {
   if (layerMapIds.length === 0) return true;
-  if (activeMap === DEFAULT_MAP) return false;
   return layerMapIds.includes(activeMap);
 }
 

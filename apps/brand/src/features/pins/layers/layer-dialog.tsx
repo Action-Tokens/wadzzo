@@ -10,6 +10,7 @@ import {
   layerFieldsSchema,
   type LayerIcon as LayerIconName,
 } from "@wadzzo/schemas/layer";
+import { DEFAULT_MAP } from "@wadzzo/map-style";
 import { Checkbox } from "@wadzzo/ui/components/checkbox";
 import { Label } from "@wadzzo/ui/components/label";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -38,6 +39,7 @@ import type { BrandLayer } from "./selected-layer";
 export function LayerDialog({
   layer,
   creatorId,
+  defaultMapIds = [],
   onClose,
   onSaved,
   onDeleted,
@@ -45,6 +47,8 @@ export function LayerDialog({
   /** The layer being edited; absent for a new one. */
   layer?: BrandLayer;
   creatorId?: string;
+  /** For a new layer: the maps it starts on (the map that's open); empty = all maps. */
+  defaultMapIds?: string[];
   onClose: () => void;
   onSaved: (layer: { id: string; name: string }) => void;
   onDeleted?: (id: string) => void;
@@ -53,12 +57,21 @@ export function LayerDialog({
   const [icon, setIcon] = useState<string>(layer?.icon ?? "MapPin");
   const [color, setColor] = useState(layer?.color ?? LAYER_COLORS[0]);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // Custom maps it shows on (docs/map-editor D6): empty = all maps.
-  const [mapIds, setMapIds] = useState<string[]>(layer?.mapIds ?? []);
+  // Maps it shows on (docs/map-editor D6): custom map ids and "default"; empty = all maps.
+  const [mapIds, setMapIds] = useState<string[]>(layer?.mapIds ?? defaultMapIds);
   const maps = api.maps.custom.available.useQuery(creatorId ? { creatorId } : undefined, {
     staleTime: 60_000,
   });
-  const pickable = [...(maps.data?.mine ?? []), ...(maps.data?.platform ?? [])];
+  // Default first (it's always there), then the brand's maps and the platform's.
+  const pickable = [
+    { id: DEFAULT_MAP, name: "Default", published: true, platform: false },
+    ...[...(maps.data?.mine ?? []), ...(maps.data?.platform ?? [])].map((m) => ({
+      id: m.id,
+      name: m.name,
+      published: m.published,
+      platform: m.creatorId === null,
+    })),
+  ];
   const utils = api.useUtils();
 
   const refresh = () =>
@@ -203,28 +216,38 @@ export function LayerDialog({
               </div>
             </fieldset>
 
-            {pickable.length > 0 && (
-              <fieldset className="space-y-1.5">
-                <legend className="text-sm font-medium">Show on maps</legend>
-                <Segmented
-                  label="Show on maps"
-                  value={mapIds.length ? "some" : "all"}
-                  onChange={(v) =>
-                    setMapIds(
-                      v === "all" ? [] : [pickable.find((m) => m.published)?.id ?? pickable[0]!.id],
-                    )
-                  }
-                  options={[
-                    { id: "all", label: "All maps" },
-                    { id: "some", label: "Some maps" },
-                  ]}
-                />
-                {mapIds.length > 0 && (
-                  <ul className="max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-1">
-                    {pickable.map((m) => (
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium">Show on maps</legend>
+              <Segmented
+                label="Show on maps"
+                value={mapIds.length ? "some" : "all"}
+                // "Some maps" starts on the map that's open (or Default).
+                onChange={(v) =>
+                  setMapIds(v === "all" ? [] : defaultMapIds.length ? defaultMapIds : [DEFAULT_MAP])
+                }
+                options={[
+                  { id: "all", label: "All maps" },
+                  { id: "some", label: "Some maps" },
+                ]}
+              />
+              {mapIds.length > 0 && (
+                <ul className="max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-1">
+                  {pickable.map((m) => {
+                    // A draft can't get layers until it's published (one already ticked can be unticked).
+                    const blocked = !m.published && !mapIds.includes(m.id);
+                    return (
                       <li key={m.id}>
-                        <label className="hover:bg-accent flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+                        <label
+                          title={blocked ? "Publish this map first to add layers to it" : undefined}
+                          className={cn(
+                            "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
+                            blocked
+                              ? "cursor-not-allowed opacity-60"
+                              : "hover:bg-accent cursor-pointer",
+                          )}
+                        >
                           <Checkbox
+                            disabled={blocked}
                             checked={mapIds.includes(m.id)}
                             onCheckedChange={(on) =>
                               setMapIds((ids) =>
@@ -237,22 +260,27 @@ export function LayerDialog({
                             }
                           />
                           <span className="min-w-0 flex-1 truncate">{m.name}</span>
-                          <span className="text-muted-foreground text-xs">
-                            {m.creatorId ? "" : "Platform"}
-                            {!m.published && " · draft"}
-                          </span>
+                          {!m.published ? (
+                            <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] leading-4 font-semibold text-amber-700 dark:text-amber-400">
+                              Publish first
+                            </span>
+                          ) : (
+                            m.platform && (
+                              <span className="text-muted-foreground text-xs">Platform</span>
+                            )
+                          )}
                         </label>
                       </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="text-muted-foreground text-xs">
-                  {mapIds.length
-                    ? "Hidden on Default and on maps not ticked."
-                    : "Shown on Default and on every custom map."}
-                </p>
-              </fieldset>
-            )}
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="text-muted-foreground text-xs">
+                {mapIds.length
+                  ? "Shown only on the maps ticked."
+                  : "Shown on Default and on every custom map."}
+              </p>
+            </fieldset>
 
             <DialogFooter className="gap-2 sm:justify-between">
               {layer ? (

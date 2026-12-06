@@ -811,8 +811,10 @@ model PinLayer {
     locationGroups LocationGroup[]
     hotspots       Hotspot[]
     trails         Trail[]
-    /// Maps this layer shows on (docs/map-editor D6). None = all maps.
+    /// Maps this layer shows on (docs/map-editor D6). None (and not onDefault) = all maps.
     maps           PinLayerMap[]
+    /// Shows on the Default map (no custom map). With no `maps` either, the layer is on all maps.
+    onDefault      Boolean       @default(false)
 
     @@index([creatorId])
     @@index([platformId])

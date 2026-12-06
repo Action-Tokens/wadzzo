@@ -56,21 +56,20 @@ export function layerFilterWhere(layer: string | undefined): Prisma.LocationGrou
 
 /**
  * Which drops show on a map (docs/map-editor D6, §6.2): regular ones always; a layer's only when
- * the layer is linked to no map, or to this one. "default" (no custom map) shows unlinked layers
- * only. `undefined` (older app builds that don't send a map) filters nothing, as before.
+ * the layer is on all maps (linked to none and not `onDefault`), or on this one. "default" (no
+ * custom map) takes the layers marked `onDefault`. `undefined` (older app builds that don't send
+ * a map) filters nothing, as before.
  *
  * Works for any model with `layerId` + `layer` (pins' location groups, hotspots, trails).
  */
 export function layerMapWhere(map: string | undefined) {
   if (map === undefined) return {};
-  const unlinked = { layer: { maps: { none: {} } } };
-  return {
-    OR: [
-      { layerId: null },
-      unlinked,
-      ...(map === DEFAULT_MAP ? [] : [{ layer: { maps: { some: { mapId: map } } } }]),
-    ],
-  };
+  const allMaps = { layer: { maps: { none: {} }, onDefault: false } };
+  const onThisMap =
+    map === DEFAULT_MAP
+      ? { layer: { onDefault: true } }
+      : { layer: { maps: { some: { mapId: map } } } };
+  return { OR: [{ layerId: null }, allMaps, onThisMap] };
 }
 
 /** A fan-map chip: one brand's layer, with its brand's name and how many live drops it has. */
@@ -79,6 +78,8 @@ export type MapLayerChip = PinLayerRef & {
   /** The brand's logo, for the fan map's layer list (added later; older clients ignore it). */
   brandImage: string | null;
   pinCount: number;
+  /** On every map (no custom map and not Default-only); added later, older clients ignore it. */
+  allMaps: boolean;
 };
 
 /**
@@ -99,14 +100,20 @@ export async function mapLayerChips(
   if (!countOf.size) return [];
   const layers = await db.pinLayer.findMany({
     where: { id: { in: [...countOf.keys()] } },
-    select: { ...LAYER_REF_SELECT, creator: { select: { name: true, profileUrl: true } } },
+    select: {
+      ...LAYER_REF_SELECT,
+      creator: { select: { name: true, profileUrl: true } },
+      onDefault: true,
+      _count: { select: { maps: true } },
+    },
   });
   return layers
-    .map(({ creator, ...l }) => ({
+    .map(({ creator, onDefault, _count, ...l }) => ({
       ...l,
       brand: creator.name,
       brandImage: creator.profileUrl ?? null,
       pinCount: countOf.get(l.id) ?? 0,
+      allMaps: !onDefault && _count.maps === 0,
     }))
     .sort(
       (a, b) =>

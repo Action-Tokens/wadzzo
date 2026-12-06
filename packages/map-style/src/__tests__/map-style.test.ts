@@ -307,6 +307,11 @@ describe("layerVisibleOnMap (D6 + P3)", () => {
     [["m1"], "m1", true],
     [["m1"], "m2", false],
     [["m1", "m2"], "m2", true],
+    // Default can be one of the maps: Default only, or Default and custom maps.
+    [[DEFAULT_MAP], DEFAULT_MAP, true],
+    [[DEFAULT_MAP], "m1", false],
+    [[DEFAULT_MAP, "m1"], "m1", true],
+    [[DEFAULT_MAP, "m1"], "m2", false],
   ] as const)("links %j on %s → %s", (links, active, shown) => {
     expect(layerVisibleOnMap(links, active)).toBe(shown);
   });

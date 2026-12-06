@@ -91,12 +91,14 @@ export async function checkLayerMaps(
   db: Pick<Db, "customMap">,
   layer: { creatorId: string; platformId: string },
   mapIds: readonly string[],
+  /** Maps the layer is already on: kept even if they're unpublished now. */
+  keep: readonly string[] = [],
 ): Promise<string[]> {
   const ids = [...new Set(mapIds)];
   if (!ids.length) return [];
   const maps = await db.customMap.findMany({
     where: { id: { in: ids } },
-    select: ACCESS_SELECT,
+    select: { ...ACCESS_SELECT, name: true, publishedBy: true },
   });
   const ok = maps.filter(
     (m) =>
@@ -106,6 +108,12 @@ export async function checkLayerMaps(
   if (ok.length !== ids.length)
     throw new AppError(ErrorCodes.VALIDATION_FAILED, {
       message: "A layer can show on the brand's own maps and its platform's maps only",
+    });
+  // A draft has no published look to show the layer on: publish it first.
+  const draft = ok.find((m) => m.publishedBy === null && !keep.includes(m.id));
+  if (draft)
+    throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+      message: `Publish "${draft.name}" first to add layers to it`,
     });
   return ids;
 }

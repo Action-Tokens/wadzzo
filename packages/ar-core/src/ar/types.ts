@@ -123,6 +123,8 @@ export interface ArMapLayer extends ArPinLayer {
   /** The brand's logo (missing from an older server). */
   brandImage?: string | null;
   pinCount: number;
+  /** On every map, not tied to some maps (missing from an older server). */
+  allMaps?: boolean;
 }
 
 export interface ArBrand {
