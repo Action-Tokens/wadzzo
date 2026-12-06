@@ -64,6 +64,16 @@ function previewUrl(base: MapBase, theme: ResolvedTheme, v: PreviewView) {
   return `https://api.mapbox.com/styles/v1/${style}/static/${v.lng.toFixed(4)},${v.lat.toFixed(4)},${zoom}/160x104@2x?attribution=false&logo=false&access_token=${MAPBOX_TOKEN}`;
 }
 
+/** Where the fan last looked (for map pictures). */
+export const previewView = (): PreviewView => lastView;
+
+/** A picture of the Default map (the map type from Settings) where the fan last looked. */
+export function useDefaultMapPreview(): string | null {
+  const base = useMapBase();
+  const theme = useResolvedTheme();
+  return MAPBOX_TOKEN ? previewUrl(base, theme, lastView) : null;
+}
+
 /**
  * The Layers button (a map's control rail, or alone in glass) and its sheet: the map type,
  * 2D / 3D and Terrain. Every map in the app shares the choice.

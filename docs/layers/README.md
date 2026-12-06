@@ -10,14 +10,16 @@ A map layer groups a brand's drops by kind (Hospitals, Schools, Sports…) so fa
   - A hotspot's drops are in the hotspot's layer, later ones included (the worker copies the hotspot's layer onto each drop). Changing a hotspot's layer moves all of its drops.
   - A trail is in a layer as a whole. Its new stops are made in that layer; changing the trail's layer moves the stops it made. Existing pins used as stops keep their own layer.
 - **Deleting a layer** makes what was in it regular again (the foreign keys are `ON DELETE SET NULL`).
-- **Fans see regular things by default.** The Layers button on the fan map's right-hand rail opens a sheet: **Regular drops** (on by default) and one row per brand layer with live drops nearby (its icon and name, the brand's name and logo, how many drops), each ticked on or off, with **Select all** / **Deselect all**. Several layers can be on at once; the map shows regular drops (if on) plus every layer that's on, pins and trail lines. When two layers share a name, the brand is added ("Hospital · Acme"). The button shows how many layers are on. The All / Following / … filter still applies. The map and the AR camera use the same choice. It isn't saved, so the map always opens on regular drops. The Trails list screen still lists every trail.
+- **Fans see regular things by default.** The Layers button on the fan map's right-hand rail opens **Maps & layers** (web), laid out like the brand portal's panel: a small 2D / 3D switch in the header; **Maps** as picture cards in a row (Default, a picture of the map type where the fan is looking; then the published maps, LIVE and "by Brand"), tap one to open it; then **Layers on <map>**: **Regular drops** (on by default) and one row per brand layer on that map with live drops nearby (its icon and name, the brand's name and logo, "1 drop · All maps"), each with an eye to show or hide it, and one **Show all** / **Hide all** button. Skeletons while the maps or the open map's layers load (also after switching maps). Several layers can be on at once; the map shows regular drops (if on) plus every layer that's on, pins and trail lines. When two layers share a name, the brand is added ("Hospital · Acme"). The button shows how many layers are on. The All / Following / … filter still applies. The map and the AR camera use the same choice. It isn't saved, so the map always opens on regular drops. The Trails list screen still lists every trail. (Mobile keeps its own Layers sheet for now.)
 - **Map style.** The map's right-hand rail has a 2D / 3D button, between the compass and Layers (web and mobile). On the web the map type and terrain are under Map in Settings, which also has 2D / 3D (the trail and directions maps keep their own button); on mobile 2D / 3D is also under Map in Settings.
 
 ## Brand portal (Pins › Map)
 
-- **The layer switcher** on the toolbar: **No layer** (the default, the regular map), the brand's layers (each with an edit button: name, icon, colour, delete), and **New layer**. A new layer is picked as soon as it's made.
-- **The layer picked is the one the brand is in**: the map shows its pins, hotspots and trails, and everything made there goes in it: new pins, hotspots drawn, and new trails.
-- **Eye buttons** (all off by default): each row, No layer included, has an eye to show that layer's drops too, so the brand can see several layers at once. New drops still go in the layer picked. The switcher shows "+N" for the others on.
+- **Maps & layers panel** (left of the map; a sheet on phones). One toolbar button names what's open ("Map A · Food stalls") and opens or folds it (remembered per device). It lists **Default**, the brand's custom maps and the platform's, each with its thumbnail, name, Live / Draft tag and layer count. Each map lists the layers that show on it: its own and those on every map (tagged **All maps**), then **No layer** (the regular map). Spec: `docs/superpowers/specs/2026-12-05-maps-and-layers-panel-design.md`.
+- **The map you see is the map you picked**: a map row, or a layer row inside a map that isn't open (that opens the map and picks the layer). Draft maps can't be opened (no published style); their layers are listed and can be edited.
+- **The layer picked is the one the brand is in**: the map shows its pins, hotspots and trails, and everything made there goes in it: new pins, hotspots drawn, and new trails. Each layer has an edit button (name, icon, colour, Show on maps, delete).
+- **Eye buttons** on the open map's rows, No layer included: show or hide that layer's drops, so the brand can see several layers at once. Other layers start off; the picked one starts on, and its eye can hide it too (new drops still go in it; picking a layer shows it again). They never change the map. The toolbar button shows "+N" for the others on. While the maps and layers load, the panel shows a skeleton.
+- **New layer** starts on the map that's open (Some maps → that map, Default included). Draft maps can't get layers: the panel and the layer dialog say "Publish first", and the API refuses new links to unpublished maps (links a layer already has are kept). The panel also has 2D / 3D, New map, Customize (on Default) and Manage (`/pins/editor`). It steps aside while a form card, Trail mode or hotspot drawing uses the left side.
 - **Admins** (Admin › All maps): pick a brand, and the map is the brand's own Map acting for it: its pins, hotspots, trails and layers (create, edit, delete), floating cards that create for it (pins through the admin create, approved straight away), and trails built for it. Templates stay the signed-in brand's own, so they aren't offered there.
 - **Forms open as floating cards** on the left of the map, like the trail builder, instead of going to a new page:
   - Click the map (or **New pin**, or a searched place's drop button): a new-pin card. While it's open, a map click moves the pin.
@@ -31,18 +33,18 @@ A map layer groups a brand's drops by kind (Hospitals, Schools, Sports…) so fa
 
 ## Show on maps (custom maps)
 
-Brands can design their own maps in the map editor (`docs/map-editor/README.md`). A layer's dialog has **Show on maps**: **All maps** (the default: the layer shows on every map, as before) or **Some maps**, which picks custom maps. A layer linked to maps shows only while one of them is the active map (and the layer is switched on). Regular pins show on every map. The link is `PinLayerMap`; the brand map's queries filter with `layerMapWhere`, and the fan web passes the active map as `map` to `pins.list` / `pins.layers` (left out, nothing changes).
+Brands can design their own maps in the map editor (`docs/map-editor/README.md`). A layer's dialog has **Show on maps** (and the Maps & layers panel lists each layer under the maps it shows on): **All maps** (the layer shows on every map, as before) or **Some maps**, which ticks **Default** and/or custom maps. A layer with some maps ticked shows only while one of them is the active map (and the layer is switched on), so a layer can be on Default only. Default is `PinLayer.onDefault`; the API sends it as the map id `"default"` in `mapIds`. Regular pins show on every map. The link is `PinLayerMap`; the brand map's queries filter with `layerMapWhere`, and the fan web passes the active map as `map` to `pins.list` / `pins.layers` (left out, nothing changes).
 
 ## Data
 
 | Model | Field | Notes |
 |---|---|---|
-| `PinLayer` | id, platformId, creatorId, name, icon, color | Owned by a brand (`ON DELETE CASCADE` with the brand) |
+| `PinLayer` | id, platformId, creatorId, name, icon, color, onDefault | Owned by a brand (`ON DELETE CASCADE` with the brand) |
 | `LocationGroup` | `layerId` | Nullable. `ON DELETE SET NULL` |
 | `Hotspot` | `layerId` | Nullable. `ON DELETE SET NULL`. Copied to each drop |
 | `Trail` | `layerId` | Nullable. `ON DELETE SET NULL` |
 
-Migration: `packages/db/prisma/sql/2026-11-11-pin-layers.sql`. It is additive and idempotent. Apply it **before** deploying the code.
+Migrations: `packages/db/prisma/sql/2026-11-11-pin-layers.sql` and `2026-12-05-layer-on-default.sql` (`PinLayer.onDefault`). Both are additive and idempotent. Apply them **before** deploying the code.
 
 ## Where the code is
 
@@ -50,7 +52,8 @@ Migration: `packages/db/prisma/sql/2026-11-11-pin-layers.sql`. It is additive an
 - Brand API: `packages/api/src/brand/routers/maps/layer.ts` (`list`, `create`, `update`, `delete`). The pin, hotspot and trail procedures take `layerId`, checked by `checkLayer` (`packages/api/src/shared/layers.ts`): only the brand's own layers are allowed. Left out means "no change" on edits.
 - Fan helpers: `packages/api/src/shared/layers.ts` (`layerFilterWhere`, `mapLayerChips`).
 - Brand UI:
-  - `apps/brand/src/features/pins/layers/`: the selected-layer store, the switcher, the layer dialog, the form field and `LayerTag`.
+  - `apps/brand/src/features/pins/layers/`: the selected-layer store, the layer dialog, the form field and `LayerTag`.
+  - `apps/brand/src/features/maps/maps-layers-panel.tsx`: the Maps & layers panel and its toolbar button.
   - `apps/brand/src/ui/form-card.tsx` (card mode for `FormPage` and `FormSection`).
   - `features/pins/map-form-card.ts` (which card is open) and `features/pins/last-pin.ts`.
   - The base map (`features/pins/map-view.tsx`) wires them in.
@@ -64,7 +67,7 @@ The App Store build must keep working, so the filter is opt-in:
 
 - `GET /api/mobile/v1/pins` with no `layer` returns every pin, layer pins included, exactly as before. Each pin now also has an optional `layer: { id, name, icon, color } | null`.
 - `?layer=none` returns regular pins only. `?layer=<chip id>` returns only that layer's pins.
-- `GET /api/mobile/v1/layers?lat=&lng=&radiusKm=` returns the layers: `[{ id, name, icon, color, brand, brandImage, pinCount }]`, ordered by name and then brand (`brandImage`, the brand's logo, was added later).
+- `GET /api/mobile/v1/layers?lat=&lng=&radiusKm=` returns the layers: `[{ id, name, icon, color, brand, brandImage, pinCount }]`, ordered by name and then brand (`brandImage`, the brand's logo, and `allMaps`, true when the layer is on every map rather than tied to some, were added later; older apps ignore them).
 - Trails (`/trails`, `/trails/:id`) gain an optional `layerId`. Nothing else changes, and every trail still comes back.
 
 New mobile builds filter on the device, so they also work against an older server. There, every pin counts as regular, and a failed `/layers` request just means no chips. The website embed sends no `layer`, so it shows every pin.

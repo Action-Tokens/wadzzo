@@ -459,7 +459,7 @@ export default function MapScreen() {
           onToggleCompass={handleToggleCompass}
           following={following}
           refetching={refetching}
-          layers={<LayerSheetButton layers={mapLayers} bare />}
+          layers={<LayerSheetButton bare />}
         />
 
         {/* ── Nearby rail ──────────────────────────────────────────── */}
