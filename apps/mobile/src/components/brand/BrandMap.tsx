@@ -166,9 +166,11 @@ export function BrandPinsMap({
 }
 
 const GAP = 6;
+/** The glass pill's padding around the column. */
+const PAD = 5;
 
 /**
- * The brand's maps as picture tiles in a column (the map's right side, top to bottom): Default
+ * The brand's maps as picture tiles in a glass pill (the map's right side, top to bottom): Default
  * and each of the brand's own maps, the open one ringed and ticked. Past `visible` tiles the
  * column scrolls, with chevrons that jump to its top and bottom. Nothing when the brand has no
  * maps of its own (Default is all there is).
@@ -190,13 +192,15 @@ export function BrandMapPicker({
   const { theme } = useColors();
   const scroller = useRef<ScrollView>(null);
   const [edge, setEdge] = useState({ top: true, bottom: false });
+  // The column sits in a glass pill: its ends follow the tiles' corners, PAD around them.
+  const pill = { padding: PAD, gap: 4, alignItems: "center" as const, borderRadius: Math.round(size * 0.26) + PAD };
   if (brandMap.mapsLoading)
     return (
-      <View style={{ gap: GAP }}>
+      <Glass style={pill}>
         {[0, 1].map((i) => (
           <Skeleton key={i} style={{ width: size, height: size, borderRadius: Math.round(size * 0.26) }} />
         ))}
-      </View>
+      </Glass>
     );
   if (brandMap.maps.length === 0) return null;
   const pick = (id: string) => {
@@ -205,7 +209,7 @@ export function BrandMapPicker({
   };
   const many = brandMap.maps.length + 1 > visible;
   return (
-    <View style={{ alignItems: "center", gap: 4 }}>
+    <Glass style={pill}>
       {many && <ColumnChevron up disabled={edge.top} onPress={() => scroller.current?.scrollTo({ y: 0, animated: true })} />}
       <ScrollView
         ref={scroller}
@@ -249,7 +253,7 @@ export function BrandMapPicker({
         ))}
       </ScrollView>
       {many && <ColumnChevron disabled={edge.bottom} onPress={() => scroller.current?.scrollToEnd({ animated: true })} />}
-    </View>
+    </Glass>
   );
 }
 
@@ -267,9 +271,9 @@ function ColumnChevron({ up = false, disabled, onPress }: { up?: boolean; disabl
       accessibilityState={{ disabled }}
       style={{ opacity: disabled ? 0.35 : 1 }}
     >
-      <Glass style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" }}>
-        <Icon size={14} strokeWidth={2.4} color={c("ar-text")} />
-      </Glass>
+      <View style={{ width: 24, height: 22, alignItems: "center", justifyContent: "center" }}>
+        <Icon size={16} strokeWidth={2.4} color={c("ar-text")} />
+      </View>
     </Pressable>
   );
 }
@@ -400,8 +404,8 @@ export function NoBrandDrops() {
  * map's name bottom-left. Tapping it opens the
  * full-screen map.
  */
-/** The hero's map tiles: four (+ chevrons, 234 px) fit between its top buttons and the avatar line (238 px). */
-const TILE = 40;
+/** The hero's map tiles: four (+ chevrons + the pill's padding, 232 px) fit between its top buttons and the avatar line (238 px). */
+const TILE = 38;
 
 export function BrandMapHero({
   brandMap,
@@ -443,7 +447,7 @@ export function BrandMapHero({
       <LinearGradient pointerEvents="none" colors={[c("ar-void", 0.55), c("ar-void", 0)]} style={{ position: "absolute", left: 0, right: 0, top: 0, height: topInset + 64 }} />
       <View style={{ position: "absolute", left: 16, right: 16, top: topInset + 14 }}>{topBar}</View>
       {/* The map column: right side, centred between the top buttons and the avatar line. */}
-      <View style={{ position: "absolute", right: 14, top: topInset + 62, bottom: 50, justifyContent: "center" }}>
+      <View style={{ position: "absolute", right: 12, top: topInset + 62, bottom: 50, justifyContent: "center" }}>
         <BrandMapPicker brandMap={brandMap} size={TILE} />
       </View>
       {/* Which map is open: bottom-left, just above the avatar. */}

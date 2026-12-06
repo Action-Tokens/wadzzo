@@ -56,8 +56,8 @@ library. `KeyboardAvoidingView` for composers.
 List with search + All/Following; detail opens on a **map hero** (mobile only;
 the web brand page has a cover and no map — intentional): only this brand's
 live drops, fitted in and grouped when zoomed out (as on the main map), on the
-brand's live custom map (else Default). Down the map's right side, centred, a
-column of picture tiles picks the map (top to bottom: Default, then the brand's
+brand's live custom map (else Default). Down the map's right side, centred, a glass pill
+with a column of picture tiles picks the map (top to bottom: Default, then the brand's
 own published maps; four show, more scroll, with chevrons to jump to the top /
 bottom); the open map's name and drop count sit bottom-left
 (`/maps?creatorId=`, `/pins?brandId=&map=`; every map's drops load up front, so
