@@ -52,10 +52,17 @@ bottom bar on Chat/Talk, EntrySheet with per-file progress, winner confetti).
 Native additions (approved): attach from **camera** directly, alongside the
 library. `KeyboardAvoidingView` for composers.
 
-## Brands — `/brands`, `/brands/[id]`
-List with search + All/Following; detail with cover, identity, stats, Follow 🔒
-(with phase labels: Preparing → Approve in wallet → Confirming), "On map",
-Live drops / Your cards grids (24 per page).
+## Brands — `/brands`, `/brands/[id]`, `/brands/[id]/map`
+List with search + All/Following; detail opens on a **map hero** (mobile only;
+the web brand page has a cover and no map — intentional): only this brand's
+live drops, fitted in, on the brand's live custom map (else Default), with
+chips for Default + the brand's own published maps (`/maps?creatorId=`,
+`/pins?brandId=&map=`). The choice is the page's alone (the main map's saved
+map is untouched). The hero is still (the page scrolls over it); tap it or ⤢ for
+`/brands/[id]/map`: full screen, pan/zoom, same chips, tap a drop for the pin
+sheet (Capture, Directions). Then identity, stats, Follow 🔒 (with phase
+labels: Preparing → Approve in wallet → Confirming), Live drops / Your cards
+grids (24 per page).
 
 ## Directions — `/directions/[id]`
 Mapbox route line (walking default; driving/cycling toggle) using Mapbox

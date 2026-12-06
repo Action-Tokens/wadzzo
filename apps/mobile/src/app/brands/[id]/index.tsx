@@ -1,24 +1,24 @@
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import { BadgeCheck, Share2 } from "lucide-react-native";
 import { useCallback, useDeferredValue, useState } from "react";
-import { FlatList, Pressable, Share, StyleSheet, View, type ListRenderItem } from "react-native";
+import { FlatList, Pressable, Share, View, type ListRenderItem } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
+import { BrandMapHero } from "~/components/brand/BrandMap";
 import { HoloCard } from "~/components/cards/HoloCard";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
 import { StatBlock } from "~/components/ui/Badges";
 import { SegmentedTabs } from "~/components/ui/SegmentedTabs";
 import { CardSkeleton, Skeleton, SkeletonText, StatRowSkeleton } from "~/components/ui/Skeleton";
-import { Glass, Grid } from "~/components/ui/surfaces";
+import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
 import { useToggleFollow } from "~/lib/api/follow";
 import { useBrandPinsQuery, useBrandQuery } from "~/lib/api/queries";
 import { useSession } from "~/lib/auth/session";
+import { useBrandMap, WORLD_VIEW } from "~/lib/ar/brandMap";
 import type { ArPin } from "~/lib/ar/types";
 import { useColors } from "~/theme/theme";
 
@@ -31,6 +31,9 @@ export default function BrandScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: brand, isLoading } = useBrandQuery(id ?? null);
+  // The hero: this brand's live drops on its live map (else Default), switchable with chips.
+  const brandMap = useBrandMap(brand?.id ?? null);
+  const heroHeight = 300 + insets.top;
   const follow = useToggleFollow();
   const requireAuth = useSession((s) => s.requireAuth);
   const signedIn = useSession((s) => Boolean(s.user));
@@ -56,7 +59,7 @@ export default function BrandScreen() {
   if (isLoading) {
     return (
       <View className="flex-1 bg-ar-bg">
-        <Skeleton className="h-[188px] w-full rounded-none" />
+        <Skeleton className="w-full rounded-none" style={{ height: heroHeight }} />
         <View className="px-5">
           <Skeleton className="-mt-10 h-[76px] w-[76px] rounded-[20px]" />
           <Skeleton className="mt-3 h-5 w-2/3 rounded-full" />
@@ -83,19 +86,23 @@ export default function BrandScreen() {
 
   const header = (
     <View>
-      <View style={{ height: 188 }}>
-        {brand.coverUrl && <Image source={{ uri: brand.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />}
-        <LinearGradient colors={[c("ar-void", 0.7), c("ar-bg", 0), c("ar-bg")]} style={StyleSheet.absoluteFill} />
-        <Grid opacity={0.07 * 0.25 * 4} />
-        <View style={{ position: "absolute", left: 16, right: 16, top: insets.top + 14, flexDirection: "row", justifyContent: "space-between" }}>
-          <BackButton fallback="/brands" />
-          <Pressable onPress={() => void Share.share({ title: brand.name, message: brand.tagline ?? brand.bio })} accessibilityLabel="Share this brand">
-            <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
-              <Share2 size={15} strokeWidth={2.2} color={c("ar-text")} />
-            </Glass>
-          </Pressable>
-        </View>
-      </View>
+      <BrandMapHero
+        brandMap={brandMap}
+        fallback={WORLD_VIEW}
+        height={heroHeight}
+        topInset={insets.top}
+        onExpand={() => router.push({ pathname: "/brands/[id]/map", params: { id: brand.id, map: brandMap.mapId } })}
+        topBar={
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <BackButton fallback="/brands" />
+            <Pressable onPress={() => void Share.share({ title: brand.name, message: brand.tagline ?? brand.bio })} accessibilityLabel="Share this brand">
+              <Glass style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+                <Share2 size={15} strokeWidth={2.2} color={c("ar-text")} />
+              </Glass>
+            </Pressable>
+          </View>
+        }
+      />
 
       <View className="-mt-11 px-5">
         <Animated.View entering={ZoomIn.springify().stiffness(320).damping(24)}>
@@ -141,7 +148,6 @@ export default function BrandScreen() {
             {follow.labelFor(brand)}
           </ArButton>
         </View>
-        <ArLinkButton href="/map">On map</ArLinkButton>
       </View>
       {brand.followed && <Text className="mt-2 px-5 text-[11px] leading-5 text-ar-faint">Their private and members-only drops now show on your map.</Text>}
 
