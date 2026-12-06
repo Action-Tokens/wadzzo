@@ -57,7 +57,7 @@ function ctxFor(callerId: string) {
 }
 
 type Proc = (input: unknown) => Promise<Record<string, unknown>>;
-type Caller = { aiEdit: Proc; aiPoll: Proc; aiPlan: Proc };
+type Caller = { aiEdit: Proc; aiPoll: Proc; aiPlan: Proc; aiLook: Proc };
 let caller: (ctx: ReturnType<typeof ctxFor>) => Caller;
 
 beforeAll(async () => {
@@ -286,5 +286,35 @@ describe("Ask AI plans (maps.custom.aiPlan / aiEdit with a plan)", () => {
         plan,
       }),
     ).rejects.toMatchObject({ message: "That plan has already been run. Ask again." });
+  });
+});
+
+describe("Ask AI snapshot check (maps.custom.aiLook)", () => {
+  const image = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+
+  it("queues a look at the picture, counting the quota", async () => {
+    await caller(ctxFor("BRAND")).aiLook({ id: "own", theme: "dark", prompt: "night", image });
+    expect(withAiQuota).toHaveBeenCalledTimes(1);
+    expect(queue.enqueue).toHaveBeenCalledWith(
+      "map_style",
+      "BRAND",
+      { mapId: "own", theme: "dark", prompt: "night", mode: "look", image },
+      1,
+    );
+  });
+
+  it("refuses another brand's map and anything that isn't a picture", async () => {
+    await expect(
+      caller(ctxFor("BRAND")).aiLook({ id: "other", theme: "dark", prompt: "x", image }),
+    ).rejects.toMatchObject({ message: "Map not found" });
+    await expect(
+      caller(ctxFor("BRAND")).aiLook({
+        id: "own",
+        theme: "dark",
+        prompt: "x",
+        image: "https://example.com/a.jpg",
+      }),
+    ).rejects.toThrow();
+    expect(queue.enqueue).not.toHaveBeenCalled();
   });
 });

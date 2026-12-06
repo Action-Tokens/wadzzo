@@ -87,6 +87,9 @@ const aiRequestInput = z.object({
   scope: z.array(z.string().max(120)).max(40).optional(),
 });
 
+/** Longest picture (a data URL) the snapshot check takes; a 1024px JPEG is well under. */
+const MAX_LOOK_IMAGE = 3_000_000;
+
 /** The person's extra inputs for the worker, without empty lists. */
 type Extras = Pick<MapStylePayload, "history" | "palette" | "scope">;
 const extras = (input: Extras): Extras => ({
@@ -377,6 +380,36 @@ export const customMapRouter = createTRPCRouter({
         };
         // The job is the asker's (platform maps have no brand); only they can read it back.
         return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
+      });
+    }),
+
+  /**
+   * Ask AI's snapshot check: the AI looks at a picture of the previewed changes and says what
+   * looks off, each with a follow-up request that would fix it. One generation.
+   */
+  aiLook: protectedProcedure
+    .input(
+      z.object({
+        id: z.string().min(1),
+        theme: z.enum(["light", "dark"]),
+        prompt: z.string().trim().min(1).max(2000),
+        image: z
+          .string()
+          .max(MAX_LOOK_IMAGE)
+          .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const map = await loadMapForEdit(ctx, input.id);
+      return withAiQuota(ctx.session.user.id, "text", async () => {
+        const payload: MapStylePayload = {
+          mapId: map.id,
+          theme: input.theme,
+          prompt: input.prompt,
+          mode: "look",
+          image: input.image,
+        };
+        return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
       });
     }),
 

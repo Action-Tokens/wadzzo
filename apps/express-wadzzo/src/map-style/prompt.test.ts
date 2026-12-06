@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { planPrompt, requestText, withHistory } from "./prompt";
+import { lookPrompt, mapStylePrompt, planPrompt, requestText, withHistory } from "./prompt";
 
 describe("withHistory", () => {
   it("leaves a first request as it is", () => {
@@ -52,5 +52,22 @@ describe("requestText", () => {
     expect(text.startsWith("a calm look")).toBe(true);
     expect(text).toContain("Their palette: #0b1f3a, #f2e8d5.");
     expect(text).toContain("Only change these parts of the map: Water, Road network.");
+  });
+});
+
+describe("readability", () => {
+  it("tells the edit model to keep labels readable and the parts apart", () => {
+    const text = mapStylePrompt(
+      { kind: "classic", layerGroups: [], settingsInUse: [], fonts: [] } as never,
+      "dark",
+    );
+    expect(text).toContain("contrast of at least 4.5:1");
+    expect(text).toContain("water must look clearly different from land");
+  });
+
+  it("asks the snapshot check for notes with a follow-up request each", () => {
+    const text = lookPrompt("dark");
+    expect(text).toContain("dark version");
+    expect(text).toContain('"ask" is a short follow-up request');
   });
 });

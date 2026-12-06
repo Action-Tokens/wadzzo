@@ -4,10 +4,26 @@ import { layerFolderOf, type StyleSpecification } from "@wadzzo/map-style";
 
 import type { ModelEdit } from "./convert";
 
-vi.mock("../lib/db", () => ({ db: {} }));
+const jobUpdate = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("../lib/db", () => ({ db: { job: { update: jobUpdate } } }));
 vi.mock("../lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
+vi.mock("@wadzzo/jobs", () => ({ setJobProgress: vi.fn(async () => undefined) }));
+// The model: each structured call answers with `answer` and records what it was sent.
+const model = vi.hoisted((): { answer: unknown; sent: unknown[] } => ({ answer: {}, sent: [] }));
+vi.mock("@langchain/openai", () => ({
+  ChatOpenAI: class {
+    withStructuredOutput() {
+      return {
+        invoke: async (messages: unknown) => {
+          model.sent.push(messages);
+          return model.answer;
+        },
+      };
+    }
+  },
+}));
 
-const { checkAnswer } = await import("./run");
+const { checkAnswer, runMapStyleJob } = await import("./run");
 
 const style = {
   version: 8,
@@ -60,5 +76,48 @@ describe("checkAnswer with a scope", () => {
     const r = checkAnswer("job", style, [set("water", "fill-color"), set("road", "line-color")]);
     expect(r.ok).toHaveLength(2);
     expect(r.skipped).toEqual([]);
+  });
+});
+
+describe("the snapshot check (mode look)", () => {
+  const image = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  const job = (payload: Record<string, unknown>) =>
+    ({ id: "job", payload: { mapId: "m", theme: "dark", prompt: "night", ...payload } }) as never;
+
+  it("shows the model the picture and returns its notes", async () => {
+    model.sent = [];
+    model.answer = {
+      good: false,
+      notes: [
+        { text: " Street names are hard to read. ", ask: "Make street names lighter" },
+        { text: "", ask: "dropped: no text" },
+      ],
+    };
+    const out = await runMapStyleJob(job({ mode: "look", image }));
+    expect(out.look).toEqual({
+      good: false,
+      notes: [{ text: "Street names are hard to read.", ask: "Make street names lighter" }],
+    });
+    expect(out.edits).toEqual([]);
+    expect(JSON.stringify(model.sent[0])).toContain(image);
+    // The picture isn't kept in the job afterwards.
+    expect(jobUpdate).toHaveBeenCalledWith({
+      where: { id: "job" },
+      data: { payload: { mapId: "m", theme: "dark", prompt: "night", mode: "look" } },
+    });
+  });
+
+  it("says it looks right when there's nothing to note", async () => {
+    model.answer = { good: true, notes: [] };
+    const out = await runMapStyleJob(job({ mode: "look", image }));
+    expect(out.look).toEqual({ good: true, notes: [] });
+    expect(out.summary).toMatch(/looks right/);
+  });
+
+  it("refuses a look without a picture, or with a link instead of one", async () => {
+    await expect(runMapStyleJob(job({ mode: "look" }))).rejects.toThrow();
+    await expect(
+      runMapStyleJob(job({ mode: "look", image: "https://example.com/a.jpg" })),
+    ).rejects.toThrow();
   });
 });

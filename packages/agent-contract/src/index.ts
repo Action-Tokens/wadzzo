@@ -418,14 +418,16 @@ export type MapStylePlan = { summary: string; parts: MapStylePlanPart[] };
 /**
  * What the brand app queues: the map and which of its styles to change. The draft is read from
  * the database. mode "plan" only plans; mode "edit" (the default) makes the edits, part by part
- * when a plan is given.
+ * when a plan is given; mode "look" looks at a picture of the previewed map and says what's off.
  */
 export type MapStylePayload = {
   mapId: string;
   theme: "light" | "dark";
   prompt: string;
-  mode?: "plan" | "edit";
+  mode?: "plan" | "edit" | "look";
   plan?: MapStylePlan;
+  /** mode "look": the previewed map as a JPEG or PNG data URL. */
+  image?: string;
   /** The plan job the plan came from (each plan runs once, without using another generation). */
   planJobId?: string;
   /** Earlier turns of this conversation (oldest first), so "a bit darker" has something to refer to. */
@@ -442,6 +444,13 @@ export type MapStyleTurn = { prompt: string; summary: string };
 /** A short question when a request is too vague to act on, with 2–4 answers to pick from. */
 export type MapStyleQuestion = { text: string; options: string[] };
 
+/** What the AI saw in a picture of the previewed map: a verdict and up to 4 notes. */
+export type MapStyleLook = {
+  good: boolean;
+  /** A problem it saw, and a follow-up request that would fix it. */
+  notes: { text: string; ask: string }[];
+};
+
 /** A finished run: a short summary and the edits that passed the checks. */
 export type MapStyleResult = {
   summary: string;
@@ -452,4 +461,6 @@ export type MapStyleResult = {
   plan?: MapStylePlan;
   /** Planning runs: set instead of a plan when the request is too vague. */
   question?: MapStyleQuestion;
+  /** "look" runs: what the AI saw. */
+  look?: MapStyleLook;
 };

@@ -43,7 +43,14 @@ import {
   toStyleEdit,
   type ModelEdit,
 } from "./convert";
-import { mapStylePrompt, partRequest, planPrompt, repairPrompt, requestText } from "./prompt";
+import {
+  lookPrompt,
+  mapStylePrompt,
+  partRequest,
+  planPrompt,
+  repairPrompt,
+  requestText,
+} from "./prompt";
 
 const partSchema = z.object({
   id: z.string(),
@@ -52,11 +59,20 @@ const partSchema = z.object({
   groups: z.array(z.string()).max(40),
 });
 
+/** Longest picture data URL "look" takes (a 1024px JPEG is well under). */
+export const MAX_IMAGE_CHARS = 3_000_000;
+
 const payloadSchema = z.object({
   mapId: z.string().min(1),
   theme: z.enum(["light", "dark"]),
   prompt: z.string().trim().min(1).max(2000),
-  mode: z.enum(["plan", "edit"]).optional(),
+  mode: z.enum(["plan", "edit", "look"]).optional(),
+  /** mode "look": a picture of the previewed map (about 1024px across). */
+  image: z
+    .string()
+    .max(MAX_IMAGE_CHARS)
+    .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
+    .optional(),
   history: z
     .array(z.object({ prompt: z.string().max(600), summary: z.string().max(600) }))
     .max(4)
@@ -176,6 +192,53 @@ const planAnswer = z.object({
     .describe("Only for a request too vague to act on; null otherwise"),
 });
 
+const lookAnswer = z.object({
+  good: z.boolean().describe("True when nothing needs fixing"),
+  notes: z
+    .array(
+      z.object({
+        text: z.string().describe("The problem, one short sentence"),
+        ask: z.string().describe("A follow-up request that fixes it"),
+      }),
+    )
+    .max(4),
+});
+
+/** The snapshot check: what the model sees in a picture of the previewed map. */
+async function lookAt(
+  payload: z.infer<typeof payloadSchema>,
+  image: string,
+): Promise<MapStyleResult> {
+  const answer = await new ChatOpenAI({
+    model: AGENT_MODEL,
+    maxTokens: 6000,
+    reasoning: { effort: "medium" },
+  })
+    .withStructuredOutput(lookAnswer, { name: "map_look", strict: true })
+    .invoke([
+      new SystemMessage(lookPrompt(payload.theme)),
+      new HumanMessage({
+        content: [
+          { type: "text", text: `They asked for: ${JSON.stringify(payload.prompt)}` },
+          { type: "image_url", image_url: { url: image, detail: "high" } },
+        ],
+      }),
+    ]);
+  const notes = answer.notes
+    .map((n) => ({ text: n.text.trim().slice(0, 300), ask: n.ask.trim().slice(0, 300) }))
+    .filter((n) => n.text && n.ask)
+    .slice(0, 4);
+  const good = answer.good || !notes.length;
+  return {
+    summary: good
+      ? "It looks right: readable labels, and the parts sit well together."
+      : `${notes.length} thing${notes.length === 1 ? "" : "s"} to look at.`,
+    edits: [],
+    skipped: [],
+    look: { good, notes: good ? [] : notes },
+  };
+}
+
 type Outcome = {
   summary: string;
   ok: StyleEdit[];
@@ -243,6 +306,22 @@ const NOTHING_CHANGES =
 export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
   const payload = payloadSchema.parse(job.payload);
   const p = progress(job.id);
+
+  /* ---- The snapshot check: no map reading, just the picture. ---- */
+  if (payload.mode === "look") {
+    if (!payload.image)
+      throw new AppError(ErrorCodes.VALIDATION_FAILED, { message: "map_style look: no picture" });
+    const looking = p.step("Looking at the map");
+    const out = await lookAt(payload, payload.image);
+    looking("done", out.look?.good ? "looks right" : `${out.look?.notes.length ?? 0} notes`);
+    await p.flush();
+    // The picture has done its job: don't keep a copy of it in the jobs table.
+    const { image: _image, ...rest } = payload;
+    await db.job
+      .update({ where: { id: job.id }, data: { payload: rest } })
+      .catch((e: unknown) => logger.warn(`[map-style] couldn't drop the picture: ${String(e)}`));
+    return out;
+  }
 
   const reading = p.step("Reading your map");
   const map = await db.customMap.findUnique({

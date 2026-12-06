@@ -7,12 +7,16 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 
-import type { AgentStep, MapStylePlan, MapStyleResult } from "@wadzzo/agent-contract";
+import type { AgentStep, MapStylePlan, MapStyleResult, StyleEdit } from "@wadzzo/agent-contract";
 import {
   applyStyleEdit,
+  editLabel,
   groupEditsForReview,
   planGroupNames,
+  qualityCheckable,
+  qualityIssues,
   type MapDoc,
+  type QualityIssue,
   type Theme,
 } from "@wadzzo/map-style";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -24,6 +28,7 @@ import { isDirty, useEditor } from "../state/editor-store";
 import { MoodChips, PaletteInput, ScopePicker } from "./ai-inputs";
 import { EditReview } from "./edit-review";
 import { PlanCard } from "./plan-card";
+import { QualityCard } from "./quality-card";
 
 const EXAMPLES = [
   "Make the water a deep navy blue",
@@ -42,13 +47,16 @@ const GIVE_UP_MS = 3 * 60_000;
 /** A plan this small runs straight away; bigger ones are shown for review first. */
 const AUTO_RUN_PARTS = 2;
 
-/** "plan": working out the parts; "edit" (or unset, from before plans): making the edits. */
+/**
+ * "plan": working out the parts; "edit" (or unset, from before plans): making the edits; "look":
+ * the AI looking at a picture of the preview.
+ */
 type Run = {
   jobId: string;
   theme: Theme;
   prompt: string;
   startedAt: number;
-  kind?: "plan" | "edit";
+  kind?: "plan" | "edit" | "look";
 } & Inputs;
 
 /**
@@ -105,6 +113,33 @@ function storeRun(mapId: string, run: Run | null) {
     // Storage blocked: a reload just loses the request.
   }
 }
+
+/** Longest side of the picture the AI looks at (its detailed view works in 512px tiles). */
+const LOOK_PX = 1024;
+
+/** A JPEG of the map as drawn, once the preview has reached it and finished drawing. */
+async function snapshot(map: mapboxgl.Map): Promise<string> {
+  // Let React hand the preview to the map, then wait for the map to finish drawing it.
+  await new Promise((r) => setTimeout(r, 300));
+  await new Promise<void>((resolve) => {
+    const done = () => resolve();
+    map.once("idle", done);
+    map.triggerRepaint();
+    setTimeout(done, 8000);
+  });
+  // The map keeps its drawing buffer (preserveDrawingBuffer), so it can be copied.
+  const src = map.getCanvas();
+  const k = Math.min(1, LOOK_PX / Math.max(src.width, src.height));
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, Math.round(src.width * k));
+  out.height = Math.max(1, Math.round(src.height * k));
+  out.getContext("2d")?.drawImage(src, 0, 0, out.width, out.height);
+  return out.toDataURL("image/jpeg", 0.85);
+}
+
+/** What a setProperty edit sets (a later one on the same thing replaces it). */
+const propertyKey = (e: StyleEdit) =>
+  e.op === "setProperty" ? `${e.layer}|${e.kind}|${e.name}` : null;
 
 const isNotFound = (e: unknown) =>
   typeof e === "object" &&
@@ -240,8 +275,12 @@ export function AiPanel({
   const utils = api.useUtils();
   const ask = api.maps.custom.aiEdit.useMutation();
   const askPlan = api.maps.custom.aiPlan.useMutation();
+  const askLook = api.maps.custom.aiLook.useMutation();
+  /** Taking the picture for the AI to look at (before its run starts). */
+  const [capturing, setCapturing] = useState(false);
 
-  const busy = preparing || Boolean(run);
+  const busy = preparing || capturing || Boolean(run);
+  const looking = capturing || run?.kind === "look";
   const chosen = result ? result.edits.filter((e) => keep.has(e.id)) : [];
   // Grouped against the map as it is (not the preview), so "before" is what's there now.
   const groups = useMemo(() => (doc ? planGroupNames(doc.styles[theme]) : []), [doc, theme]);
@@ -250,22 +289,31 @@ export function AiPanel({
     [result, doc],
   );
 
-  // The map shows the ticked changes (on top of the current doc) until they're applied or
-  // dropped. Recomputed when the doc changes too, so edits made meanwhile stay visible.
-  useEffect(() => {
-    const { setPreview } = useEditor.getState();
-    if (!result || !open || before || !doc || !chosen.length) {
-      setPreview(null);
-      return;
-    }
-    setPreview(
-      produce(doc, (d) => {
-        for (const { edit } of chosen) applyStyleEdit(d.styles[result.theme], edit);
-      }),
-    );
+  // The map with the ticked changes (on top of the current doc). Recomputed when the doc
+  // changes too, so edits made meanwhile stay visible.
+  const previewDoc = useMemo(
+    () =>
+      result && doc && chosen.length
+        ? produce(doc, (d) => {
+            for (const { edit } of chosen) applyStyleEdit(d.styles[result.theme], edit);
+          })
+        : null,
     // `chosen` follows result + keep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, keep, open, before, doc]);
+    [result, keep, doc],
+  );
+  // What the ticked changes do to readability and to the parts standing apart.
+  const issues = useMemo(
+    () =>
+      result && doc && previewDoc
+        ? qualityIssues(doc.styles[result.theme], previewDoc.styles[result.theme])
+        : [],
+    [result, doc, previewDoc],
+  );
+  // The map shows the preview until the changes are applied or dropped.
+  useEffect(() => {
+    useEditor.getState().setPreview(open && !before ? previewDoc : null);
+  }, [previewDoc, open, before]);
   useEffect(() => () => useEditor.getState().setPreview(null), []);
 
   /** The worker reads the saved draft: save what's on screen first. False when that failed. */
@@ -276,8 +324,11 @@ export function AiPanel({
     return false;
   };
 
-  /** Step one: plan the request (its parts), shown for review unless it's small. */
-  const send = async (text = prompt, on: Theme = theme, label?: string) => {
+  /**
+   * Step one: plan the request (its parts), shown for review unless it's small. `also` is a turn
+   * applied just now (not in `turns` yet), for the history.
+   */
+  const send = async (text = prompt, on: Theme = theme, label?: string, also?: Turn) => {
     // Typing after the AI asked a question answers it: the detail joins the original request.
     const q = asking && text === prompt ? `${asking.prompt}. ${text.trim()}` : text.trim();
     if (!text.trim() || busy) return;
@@ -290,7 +341,7 @@ export function AiPanel({
     setSending(label ?? q);
     try {
       if (!(await saved())) return;
-      const history = turns
+      const history = [...turns, ...(also ? [also] : [])]
         .filter((t) => t.state === "applied")
         .slice(-HISTORY_TURNS)
         .map((t) => ({ prompt: t.prompt.slice(0, 600), summary: t.summary.slice(0, 600) }));
@@ -374,6 +425,13 @@ export function AiPanel({
         const data = await utils.client.maps.custom.aiPoll.query({ jobId: run.jobId });
         if (stopped) return;
         setSteps(data.steps);
+        if (data.status === "completed" && run.kind === "look") {
+          const look = data.result?.look;
+          // Kept with the changes it looked at (gone if they were applied or dropped meanwhile).
+          setResult((r) => (r && look && r.prompt === run.prompt ? { ...r, look } : r));
+          setRun(null);
+          return;
+        }
         if (data.status === "completed" && data.result?.question && run.kind === "plan") {
           const { text, options } = data.result.question;
           setAsking({ prompt: run.prompt, text, options });
@@ -436,8 +494,61 @@ export function AiPanel({
     };
   }, [run, utils, setRun]);
 
-  const apply = () => {
-    if (!result || !chosen.length) return;
+  /** Adds a check's fix to the changes, in place of the AI's own edits to the same things. */
+  const fixIssue = (issue: QualityIssue) => {
+    if (!result) return;
+    const fixed = new Set(issue.fix.map(propertyKey));
+    const dropped = result.edits.filter((e) => fixed.has(propertyKey(e.edit)));
+    const added = issue.fix.map((edit) => ({
+      id: crypto.randomUUID().slice(0, 8),
+      label: editLabel(edit),
+      edit,
+    }));
+    // A look at the old preview no longer applies.
+    setResult({
+      ...result,
+      look: undefined,
+      edits: [...result.edits.filter((e) => !dropped.includes(e)), ...added],
+    });
+    setKeep((k) => {
+      const next = new Set(k);
+      for (const d of dropped) next.delete(d.id);
+      for (const a of added) next.add(a.id);
+      return next;
+    });
+  };
+
+  /** The snapshot check: a picture of the preview, for the AI to look at (one generation). */
+  const lookAtIt = async () => {
+    if (!result || !mapInstance || busy) return;
+    setError(null);
+    setBefore(false);
+    if (useEditor.getState().theme !== result.theme) useEditor.getState().setTheme(result.theme);
+    setCapturing(true);
+    try {
+      const image = await snapshot(mapInstance);
+      const { jobId } = await askLook.mutateAsync({
+        id: mapId,
+        theme: result.theme,
+        prompt: result.prompt,
+        image,
+      });
+      setRun({
+        jobId,
+        theme: result.theme,
+        prompt: result.prompt,
+        startedAt: Date.now(),
+        kind: "look",
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The AI couldn't look at the map. Try again.");
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const apply = (): Turn | null => {
+    if (!result || !chosen.length) return null;
     let failed = 0;
     const before = useEditor.getState().doc;
     useEditor.getState().apply((d) => {
@@ -448,22 +559,21 @@ export function AiPanel({
     const done = chosen.length - failed;
     toast.success(`Applied ${done} change${done === 1 ? "" : "s"}. ⌘Z undoes them.`);
     if (failed) toast.error(`${failed} no longer fit the map (it changed meanwhile).`);
-    setTurns((t) => [
-      ...t,
-      {
-        id: crypto.randomUUID(),
-        prompt: result.prompt,
-        label: result.label,
-        summary: result.summary,
-        state: "applied",
-        count: done,
-        theme: result.theme,
-        after,
-        before,
-      },
-    ]);
+    const turn: Turn = {
+      id: crypto.randomUUID(),
+      prompt: result.prompt,
+      label: result.label,
+      summary: result.summary,
+      state: "applied",
+      count: done,
+      theme: result.theme,
+      after,
+      before,
+    };
+    setTurns((t) => [...t, turn]);
     setResult(null);
     setPrompt("");
+    return turn;
   };
 
   const discard = () => {
@@ -641,7 +751,7 @@ export function AiPanel({
           </div>
         )}
 
-        {busy && (
+        {busy && !looking && (
           <div className="space-y-2 rounded-lg border p-3">
             <p className="text-xs font-semibold">
               “{run?.label ?? run?.prompt ?? sending ?? prompt}”
@@ -739,6 +849,20 @@ export function AiPanel({
                       {TERRAIN_BLOCKED_NOTE}
                     </p>
                   )}
+                {chosen.length > 0 && doc && (
+                  <QualityCard
+                    checkable={qualityCheckable(doc.styles[result.theme])}
+                    issues={issues}
+                    onFix={fixIssue}
+                    look={result.look}
+                    looking={looking}
+                    onLook={() => void lookAtIt()}
+                    onFollow={(ask) => {
+                      const turn = apply();
+                      if (turn) void send(ask, turn.theme, undefined, turn);
+                    }}
+                  />
+                )}
               </>
             ) : null}
             {result.skipped.length > 0 && (
@@ -770,7 +894,7 @@ export function AiPanel({
                 <button
                   type="button"
                   disabled={!keep.size}
-                  onClick={apply}
+                  onClick={() => apply()}
                   className="bg-primary text-primary-foreground flex-1 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
                 >
                   Apply {keep.size} change{keep.size === 1 ? "" : "s"}
