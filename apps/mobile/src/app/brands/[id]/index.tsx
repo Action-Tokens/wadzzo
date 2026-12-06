@@ -10,9 +10,8 @@ import { BrandMapHero } from "~/components/brand/BrandMap";
 import { HoloCard } from "~/components/cards/HoloCard";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
-import { StatBlock } from "~/components/ui/Badges";
 import { SegmentedTabs } from "~/components/ui/SegmentedTabs";
-import { CardSkeleton, Skeleton, SkeletonText, StatRowSkeleton } from "~/components/ui/Skeleton";
+import { CardSkeleton, Skeleton, SkeletonText } from "~/components/ui/Skeleton";
 import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
 import { useToggleFollow } from "~/lib/api/follow";
@@ -64,15 +63,17 @@ export default function BrandScreen() {
     return (
       <View className="flex-1 bg-ar-bg">
         <Skeleton className="w-full rounded-none" style={{ height: heroHeight }} />
-        <View className="px-5">
-          <Skeleton className="-mt-10 h-[76px] w-[76px] rounded-[20px]" />
-          <Skeleton className="mt-3 h-5 w-2/3 rounded-full" />
-          <Skeleton className="mt-2 h-3 w-1/3 rounded-full" />
-          <SkeletonText lines={2} className="mt-3.5" />
-          <View className="mt-4">
-            <StatRowSkeleton count={3} />
+        <View className="flex-row items-end gap-3 px-5" style={{ marginTop: -30 }}>
+          <Skeleton className="h-[60px] w-[60px] rounded-[17px]" />
+          <View className="flex-1 pb-1">
+            <Skeleton className="h-4 w-2/3 rounded-full" />
+            <Skeleton className="mt-2 h-2.5 w-1/3 rounded-full" />
           </View>
-          <Skeleton className="mt-4 h-10 w-full rounded-full" />
+          <Skeleton className="mb-1 h-9 w-24 rounded-[11px]" />
+        </View>
+        <View className="px-5">
+          <Skeleton className="mt-4 h-3 w-1/2 rounded-full" />
+          <SkeletonText lines={2} className="mt-3" />
         </View>
       </View>
     );
@@ -115,40 +116,27 @@ export default function BrandScreen() {
         }
       />
 
-      <View className="-mt-11 px-5">
+      {/* One identity row: the avatar on the map's lower edge, name beside it, Follow at the end. */}
+      <View className="flex-row items-end gap-3 px-5" style={{ marginTop: -30 }}>
         <Animated.View entering={ZoomIn.springify().stiffness(320).damping(24)}>
-          <BrandAvatar src={brand.avatarUrl} style={{ width: 84, height: 84, borderRadius: 22, borderWidth: 3, borderColor: c("ar-bg") }} />
+          <BrandAvatar src={brand.avatarUrl} style={{ width: 60, height: 60, borderRadius: 17, borderWidth: 3, borderColor: c("ar-bg") }} />
         </Animated.View>
-        <View className="mt-3 flex-row items-center gap-1.5">
-          <Text numberOfLines={1} className="shrink text-[21px] font-semibold text-ar-text">{brand.name}</Text>
-          {brand.verified && <BadgeCheck size={17} strokeWidth={2.4} color={c("ar-green-hot")} accessibilityLabel="Verified" />}
+        <View className="flex-1 pb-1">
+          <View className="flex-row items-center gap-1">
+            <Text numberOfLines={1} className="shrink text-[18px] font-semibold text-ar-text">
+              {brand.name}
+            </Text>
+            {brand.verified && <BadgeCheck size={15} strokeWidth={2.4} color={c("ar-green-hot")} accessibilityLabel="Verified" />}
+          </View>
+          <Text numberOfLines={1} className="font-hud text-[10.5px] uppercase tracking-[1.4px] text-ar-faint">
+            @{brand.handle}
+            {brand.region ? ` · ${brand.region}` : ""}
+          </Text>
         </View>
-        <Text className="font-hud mt-0.5 text-[11px] uppercase tracking-[1.5px] text-ar-faint">
-          @{brand.handle}
-          {brand.region ? ` · ${brand.region}` : ""}
-        </Text>
-        {(brand.tagline ?? brand.bio) ? <Text className="mt-2.5 text-[13px] leading-5 text-ar-dim">{brand.tagline ?? brand.bio}</Text> : null}
-      </View>
-
-      <View className="mx-5 mt-4 flex-row items-center justify-around rounded-ar border border-ar-line bg-ar-text/5 py-3">
-        <StatBlock label="Followers" value={compact(brand.followers)} />
-        <View className="h-8 w-px bg-ar-line" />
-        <StatBlock label="Live now" value={live.total} accent />
-        <View className="h-8 w-px bg-ar-line" />
-        <StatBlock label="You hold" value={yours.total} />
-      </View>
-
-      {follow.error && (
-        <View className="mx-5 mt-3 rounded-ar border border-ar-danger/40 bg-ar-danger/10 px-3.5 py-2.5">
-          <Text className="text-[12px] leading-5 text-ar-danger">{follow.error}</Text>
-        </View>
-      )}
-
-      <View className="mt-3 flex-row gap-2 px-5">
-        <View className="flex-1">
+        <View className="pb-1">
           <ArButton
+            size="sm"
             variant={brand.followed ? "outline" : "primary"}
-            block
             busy={follow.pendingId === brand.id}
             onPress={() => {
               const go = () => follow.toggle(brand);
@@ -160,15 +148,31 @@ export default function BrandScreen() {
           </ArButton>
         </View>
       </View>
-      {brand.followed && <Text className="mt-2 px-5 text-[11px] leading-5 text-ar-faint">Their private and members-only drops now show on your map.</Text>}
 
-      <View className="mt-6 px-5">
-        <Text className="font-hud mb-2 text-[9.5px] font-semibold uppercase tracking-[2.4px] text-ar-faint">About</Text>
-        <Text className="text-[13px] leading-5 text-ar-dim">{brand.bio}</Text>
+      {/* Stats on one line; the live count in the accent. */}
+      <View className="mt-3.5 flex-row flex-wrap items-baseline px-5" accessibilityRole="summary">
+        <Stat value={compact(brand.followers)} label={brand.followers === 1 ? "follower" : "followers"} />
+        <Dot />
+        <Stat value={String(live.total)} label="live" accent />
+        {signedIn && (
+          <>
+            <Dot />
+            <Stat value={String(yours.total)} label="you hold" />
+          </>
+        )}
       </View>
 
+      <About tagline={brand.tagline} bio={brand.bio} />
+
+      {follow.error && (
+        <View className="mx-5 mt-3 rounded-ar border border-ar-danger/40 bg-ar-danger/10 px-3.5 py-2.5">
+          <Text className="text-[12px] leading-5 text-ar-danger">{follow.error}</Text>
+        </View>
+      )}
+      {brand.followed && <Text className="mt-2 px-5 text-[11px] leading-5 text-ar-faint">Their private and members-only drops now show on your map.</Text>}
+
       <SegmentedTabs
-        className="mx-5 mt-6"
+        className="mx-5 mt-5"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -224,5 +228,44 @@ export default function BrandScreen() {
         ) : null
       }
     />
+  );
+}
+
+function Stat({ value, label, accent = false }: { value: string; label: string; accent?: boolean }) {
+  const { c } = useColors();
+  return (
+    <Text className="text-[12.5px] text-ar-dim">
+      <Text className="font-semibold" style={{ color: accent ? c("ar-green-hot") : c("ar-text") }}>
+        {value}
+      </Text>{" "}
+      {label}
+    </Text>
+  );
+}
+
+function Dot() {
+  return <Text className="px-1.5 text-[12.5px] text-ar-faint">·</Text>;
+}
+
+/** The tagline, two lines; "more" opens the full bio under it (the old About section). */
+function About({ tagline, bio }: { tagline: string | null | undefined; bio: string | null | undefined }) {
+  const [open, setOpen] = useState(false);
+  const lead = tagline || bio;
+  if (!lead) return null;
+  const rest = tagline && bio && bio !== tagline ? bio : null;
+  const long = Boolean(rest) || lead.length > 90;
+  return (
+    <Pressable
+      className="mt-2 px-5"
+      disabled={!long}
+      onPress={() => setOpen((o) => !o)}
+      accessibilityRole={long ? "button" : undefined}
+      accessibilityLabel={long ? (open ? "Show less about this brand" : "Show more about this brand") : undefined}
+    >
+      <Text numberOfLines={open ? undefined : 2} className="text-[13px] leading-5 text-ar-dim">
+        {open && rest ? `${lead}\n\n${rest}` : lead}
+      </Text>
+      {long && <Text className="mt-0.5 text-[12px] font-semibold text-ar-green-hot">{open ? "less" : "more"}</Text>}
+    </Pressable>
   );
 }

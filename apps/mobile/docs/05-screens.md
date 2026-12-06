@@ -65,8 +65,11 @@ switching is instant). The choice is the page's alone (the main map's saved map
 is untouched). The hero is still (the page scrolls over it); tap it, ⤢ (by Share) or a drop
 for `/brands/[id]/map`: full screen, pan/zoom, the same column (bigger, named tiles), the
 pin sheet (Capture, Directions; a drop tapped on the hero opens with its sheet
-up). Then identity, stats, Follow 🔒 (with phase labels: Preparing → Approve in
-wallet → Confirming), Live drops / Your cards grids (24 per page).
+up). Then one compact identity row: avatar on the map's edge, name ✓ +
+@handle · region, a small Follow 🔒 at the end (with phase labels: Preparing →
+Approve in wallet → Confirming); stats on one line (followers · live · you
+hold); the bio in two lines with more / less; Live drops / Your cards grids
+(24 per page).
 
 ## Directions — `/directions/[id]`
 Mapbox route line (walking default; driving/cycling toggle) using Mapbox
