@@ -147,7 +147,7 @@ returns `needed` + `account.{needsRealEmail, profileStep}`.
 - Never commit a `Co-Authored-By: Claude` trailer or any Claude attribution.
 - Never change an existing `/api/mobile/v1` contract; add routes instead.
 - Platform copy comes from `@wadzzo/platform/branding`.
-- Commit only when asked; never commit `docs/map-editor/`.
+- Commit only when asked.
 - Mobile uses npm / `npx expo install`, never pnpm.
 - Never `prisma db push`; diff with `prisma migrate diff` and apply reviewed
   SQL that removes no data.
