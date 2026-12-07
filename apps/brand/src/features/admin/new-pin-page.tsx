@@ -436,7 +436,6 @@ export default function AdminNewPinPage() {
         </FormSection>
 
         <FormSection title="Schedule" icon={Calendar}>
-          <PinKindField landmark />
           <div className="grid gap-4 sm:grid-cols-2">
             {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
               (name) => (
@@ -464,6 +463,7 @@ export default function AdminNewPinPage() {
             )}
             {landmark && <LandmarkEnds />}
           </div>
+          <PinKindField landmark />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}

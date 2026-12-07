@@ -558,7 +558,6 @@ function HotspotForm({
           icon={CalendarClock}
           description="When the hotspot is active, how often it drops, and how long each pin stays live."
         >
-          <PinKindField landmark={false} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Drop frequency" hint="How often new pins appear inside the area.">
               <Controller
@@ -637,6 +636,7 @@ function HotspotForm({
               />
             </Field>
           </div>
+          <PinKindField landmark={false} />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}

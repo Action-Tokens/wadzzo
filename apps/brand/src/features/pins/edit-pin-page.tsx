@@ -371,7 +371,6 @@ function EditPinForm({ pin }: { pin: Pin }) {
         </FormSection>
 
         <FormSection title="Schedule" icon={Calendar} tab="schedule">
-          <PinKindField landmark />
           <div className="grid gap-4 @md:grid-cols-2">
             {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
               (name) => (
@@ -398,6 +397,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
             )}
             {landmark && <LandmarkEnds />}
           </div>
+          <PinKindField landmark />
         </FormSection>
 
         {update.isError && <p className="text-destructive text-sm">{update.error.message}</p>}

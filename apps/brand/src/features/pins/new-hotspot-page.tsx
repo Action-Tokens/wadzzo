@@ -802,7 +802,6 @@ function HotspotForm({
           icon={CalendarClock}
           description="When the hotspot runs and how often it drops a new pin."
         >
-          <PinKindField landmark={false} />
           <div className="grid gap-4 @md:grid-cols-2">
             {editing && (
               <Field
@@ -890,6 +889,7 @@ function HotspotForm({
               />
             </Field>
           </div>
+          <PinKindField landmark={false} />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}

@@ -802,7 +802,6 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
             icon={Calendar}
             description={landmark ? undefined : "How long each pin runs, from when it's dropped."}
           >
-            <PinKindField landmark />
             {landmark ? (
               <p className="text-muted-foreground text-sm">No expiry date (Landmark).</p>
             ) : (
@@ -840,10 +839,10 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
                 </p>
               </>
             )}
+            <PinKindField landmark />
           </FormSection>
         ) : (
           <FormSection title="Schedule" icon={Calendar} tab="schedule">
-            <PinKindField landmark />
             <div className="grid gap-4 @md:grid-cols-2">
               {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
                 (name) => (
@@ -871,6 +870,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
               )}
               {landmark && <LandmarkEnds />}
             </div>
+            <PinKindField landmark />
           </FormSection>
         )}
 

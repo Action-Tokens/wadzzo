@@ -26,8 +26,8 @@ the Schedule tab inside a stray "Advanced Settings" heading, and the Edit pin pa
   - Look: cover image, then the pin look.
   - Collect: manual / auto collect, radius (map card), reward / amount / number of pins / limit /
     tier (new pin) or collections left (edit), multi pin.
-  - Schedule: pin type + the Landmark tick (it decides the end date), starts, ends (or "No expiry
-    date"). The template editor's run length lives here too.
+  - Schedule: starts, ends (or "No expiry date"), then pin type + the Landmark tick (it decides
+    the end date). The template editor's run length lives here too.
   The "Advanced Settings" heading goes; Multi pin is a plain row in Collect. In a card, a section
   heading that only repeats its tab's name is left out.
 - **Templates**: a landmark template saves no run length and makes landmark pins (end = start +
@@ -36,7 +36,7 @@ the Schedule tab inside a stray "Advanced Settings" heading, and the Edit pin pa
 - **Hotspot forms** (new and edit, brand and admin) get the General / Event picker without the tick
   (hotspot drops are short-lived by design), and the same four sections: Details (title,
   description, link, layer on edit), Look (cover image + pin look), Collect (manual / auto, limits,
-  multi pin), Schedule (pin type, dates, drop frequency, how long each pin stays).
+  multi pin), Schedule (dates, drop frequency, how long each pin stays, then pin type).
 - Trail stops (the quick "New stop" dialog) and events keep their own short layouts: a stop runs
   until its trail ends and has no type picker.
 - **Showing "No expiry date"**: anywhere the portal shows a drop's end date (pins list, pin review),

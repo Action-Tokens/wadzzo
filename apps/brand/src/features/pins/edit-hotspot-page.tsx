@@ -361,7 +361,6 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
           icon={CalendarClock}
           description="When the hotspot runs and how often it drops a new pin."
         >
-          <PinKindField landmark={false} />
           <div className="grid gap-4 @md:grid-cols-2">
             <Field label="Starts" required error={errors.hotspotStartDate?.message}>
               <Input
@@ -472,6 +471,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
               ))}
             </div>
           </Field>
+          <PinKindField landmark={false} />
         </FormSection>
       </FormPage>
     </FormProvider>
