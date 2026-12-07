@@ -4,9 +4,13 @@ import { useEffect } from "react";
 import { useMap } from "react-map-gl/mapbox";
 
 import { AppError, ErrorCodes } from "@wadzzo/errors";
-import { syncDrawings, type Drawings, type StyleSpecification } from "@wadzzo/map-style";
-
-import { loadOverlayDrawings, type DesignRef } from "./layer-designs";
+import {
+  loadOverlayDrawings,
+  syncDrawings,
+  type DesignRef,
+  type Drawings,
+  type StyleSpecification,
+} from "@wadzzo/map-style";
 
 const fetchStyle = async (path: string): Promise<StyleSpecification> => {
   const res = await fetch(window.location.origin + path);

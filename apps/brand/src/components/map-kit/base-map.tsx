@@ -16,7 +16,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 
 import type { IControl } from "mapbox-gl";
 
-import type { DesignRef } from "./layer-designs";
+import type { DesignRef } from "@wadzzo/map-style";
 import { OverlayDrawings } from "./overlay-drawings";
 import { mapStylePath, styleSupports3d } from "@wadzzo/map-style";
 

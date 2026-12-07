@@ -74,3 +74,17 @@ describe("the layer choice", () => {
     expect(st().view).toEqual({ regular: true, layers: ["a"] });
   });
 });
+
+describe("the on order (layer designs)", () => {
+  it("turning a layer on appends it; on again keeps one copy at the end", () => {
+    const st = useMapLayer.getState;
+    st().setAll(false, []);
+    st().toggleLayer("a");
+    st().toggleLayer("b");
+    st().toggleLayer("a"); // off
+    st().toggleLayer("a"); // on again
+    expect(st().view.layers).toEqual(["b", "a"]);
+    st().reveal("b");
+    expect(st().view.layers).toEqual(["b", "a"]);
+  });
+});

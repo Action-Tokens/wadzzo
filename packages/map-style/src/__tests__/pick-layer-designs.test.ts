@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { StyleSpecification } from "@wadzzo/map-style";
-
-import { loadOverlayDrawings, pickLayerDesigns, type DesignRef } from "../layer-designs";
+import { loadOverlayDrawings, pickLayerDesigns, type DesignRef, type StyleSpecification } from "..";
 
 const d = (id: string, published = true): DesignRef & { published: boolean } => ({
   id,

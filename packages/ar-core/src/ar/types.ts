@@ -125,6 +125,11 @@ export interface ArMapLayer extends ArPinLayer {
   pinCount: number;
   /** On every map, not tied to some maps (missing from an older server). */
   allMaps?: boolean;
+  /**
+   * The layer's published map design (docs/layers, layer designs): turning the layer on loads
+   * it. Null = none; missing from an older server.
+   */
+  design?: { id: string; version: number; has3d: boolean } | null;
 }
 
 export interface ArBrand {

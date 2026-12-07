@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { pickLayerDesigns, type DesignRef } from "~/components/map-kit/layer-designs";
+import { pickLayerDesigns, type DesignRef } from "@wadzzo/map-style";
 import { REGULAR, useBrandLayers, useSelectedLayer } from "~/features/pins/layers/selected-layer";
 import { api } from "~/utils/api";
 
@@ -21,9 +21,7 @@ export function useLayerDesigns(creatorId?: string): {
   const order = useSelectedLayer((s) => s.order);
   return useMemo(() => {
     const list = layers.data ?? [];
-    const designs = new Map(
-      list.flatMap((l) => (l.design ? [[l.id, l.design] as const] : [])),
-    );
+    const designs = new Map(list.flatMap((l) => (l.design ? [[l.id, l.design] as const] : [])));
     const { look, overlays } = pickLayerDesigns({ order, designs, base: base.data });
     const owner = look && list.find((l) => l.design?.id === look.id);
     return {

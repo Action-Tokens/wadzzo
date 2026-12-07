@@ -35,12 +35,12 @@ type Loaded = {
 const load = cache(async (id: string, c: string | undefined): Promise<Loaded> => {
   if (id === "preview") {
     const config = normalizeConfig(decodePreview(c) ?? {}, "preview");
-    return { config, previewOrigins: brandOrigins(), customMap: await embedMap(db, config) };
+    return { config, previewOrigins: brandOrigins(), customMap: await embedMap(db, { creatorId: config.creatorId }) };
   }
   const row = id ? await db.mapEmbed.findUnique({ where: { id } }) : null;
   if (!row?.enabled) return null;
   const config = normalizeConfig(row, row.id);
-  return { config, customMap: await embedMap(db, config) };
+  return { config, customMap: await embedMap(db, { creatorId: config.creatorId }) };
 });
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);

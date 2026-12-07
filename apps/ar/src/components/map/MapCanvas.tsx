@@ -26,10 +26,11 @@ import {
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { mapStylePath, styleSupports3d } from "@wadzzo/map-style";
-import { useActiveMap } from "~/lib/ar/active-map";
+import { useFanLayerDesigns } from "~/lib/ar/layer-designs";
 
 import { DrawNotes } from "./DrawNotes";
 import { MapViewProbe } from "./MapLayersSheet";
+import { OverlayDrawings } from "./OverlayDrawings";
 import { StyleGate } from "./StyleGate";
 import { MapTerrain } from "./MapTerrain";
 import { ClusterBillboard } from "./ClusterBillboard";
@@ -217,15 +218,18 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   const themeRead = useThemeRead();
   const chosenMode = useMapMode();
   const mapBase = useMapBase();
-  // A custom map (docs/map-editor §7.2) replaces the map type and terrain.
-  const active = useActiveMap();
+  // A layer's map design (docs/layers, layer designs) replaces the map type and terrain: the
+  // last designed layer turned on gives the look (else the platform's base look); the other
+  // designed layers on add their drawings.
+  const designs = useFanLayerDesigns();
+  const look = designs.look;
   // What the loaded custom style says about 3D, over the template's guess (per map version).
   const [styled3d, setStyled3d] = useState<{ key: string; has3d: boolean } | null>(null);
-  const activeKey = active.map ? `${active.map.id}@${active.map.publishedVersion}` : null;
-  const supports3d = active.map
+  const activeKey = look ? `${look.id}@${look.version}` : null;
+  const supports3d = look
     ? styled3d?.key === activeKey
       ? styled3d.has3d
-      : active.map.has3d
+      : look.has3d
     : baseSupports3d(mapBase);
   // A map without a 3D view is always flat: 3D is locked (the choice is kept for other maps).
   const mapMode = effectiveMode(chosenMode, supports3d);
@@ -391,10 +395,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
 
   // Don't create the map until the real theme is known (see useThemeRead).
   if (!themeRead) return <div className="absolute inset-0" />;
-  // Nor until it's known which map to show (so Default doesn't load first).
-  if (active.loading) return <div className="absolute inset-0" />;
-  const mapStyle = active.map
-    ? window.location.origin + mapStylePath(active.map.id, theme, active.map.publishedVersion)
+  // Nor until it's known which look to show (so the app's own map doesn't load first).
+  if (designs.loading) return <div className="absolute inset-0" />;
+  const mapStyle = look
+    ? window.location.origin + mapStylePath(look.id, theme, look.version)
     : mapStyleFor(mapMode, theme, mapBase);
 
   const mpp = metersPerPixel(fix?.lat ?? center.lat, zoom);
@@ -439,11 +443,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         reuseMaps
         style={{ width: "100%", height: "100%" }}
       >
-        {(!active.map || terrain) && <MapTerrain force={terrain} mode={mapMode} />}
+        {(!look || terrain) && <MapTerrain force={terrain} mode={mapMode} />}
         <MapViewProbe />
         <StyleGate>
           {overlay}
-          {active.map && <DrawNotes />}
+          {(Boolean(look) || designs.overlays.length > 0) && <DrawNotes />}
+          <OverlayDrawings overlays={designs.overlays} theme={theme} />
         </StyleGate>
 
         {muralLayer.groups.map((g) => (
