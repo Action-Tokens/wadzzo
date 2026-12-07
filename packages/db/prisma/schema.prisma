@@ -815,6 +815,8 @@ model PinLayer {
     maps           PinLayerMap[]
     /// Shows on the Default map (no custom map). With no `maps` either, the layer is on all maps.
     onDefault      Boolean       @default(false)
+    /// This layer's own map design, if it has one (docs/layers, layer designs).
+    design         CustomMap?    @relation("LayerDesign")
 
     @@index([creatorId])
     @@index([platformId])
@@ -2022,6 +2024,11 @@ model CustomMap {
     isLive           Boolean   @default(false)
 
     thumbnailUrl String?
+
+    /// The layer this design belongs to (docs/layers, layer designs): turning the layer on loads
+    /// it. Null = its owner's base look when `isLive`.
+    layerId String?    @unique
+    layer   PinLayer? @relation("LayerDesign", fields: [layerId], references: [id], onDelete: Cascade)
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
