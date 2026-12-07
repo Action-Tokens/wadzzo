@@ -1,7 +1,7 @@
 "use client";
 
 import { Image as ImageIcon, Pencil, RotateCcw, Shapes } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import {
   BUILTIN_SHAPES,
@@ -170,7 +170,15 @@ type PinLookProps = {
 };
 
 /** "Pin look" as a form section. */
-export function PinLookSection({ tab, ...props }: PinLookProps & { tab?: string }) {
+export function PinLookSection({
+  tab,
+  children,
+  ...props
+}: PinLookProps & {
+  tab?: string;
+  /** Shown above the look (the pin's cover image). */
+  children?: ReactNode;
+}) {
   // In a narrow map card the preview sits above the controls (as in the trail builder).
   const card = useFormCard();
   return (
@@ -180,6 +188,7 @@ export function PinLookSection({ tab, ...props }: PinLookProps & { tab?: string 
       tab={tab}
       description="How the pin shows on the map. Fans see exactly this."
     >
+      {children}
       <PinLookEditor {...props} compact={Boolean(card)} />
     </FormSection>
   );

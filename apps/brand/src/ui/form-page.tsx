@@ -237,13 +237,18 @@ export function FormSection({
     // Flat in the card (as the trail builder's sections): a small label, no box of its own.
     return (
       <section data-card-tab={tab} className={cn(className, !shown && "hidden")}>
-        <div className="mb-3">
-          <h2 className="text-muted-foreground flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase">
-            {Icon && <Icon className="size-3.5" strokeWidth={2.4} aria-hidden />}
-            {title}
-          </h2>
-          {description && <div className="text-muted-foreground mt-1 text-xs">{description}</div>}
-        </div>
+        {/* A heading that only repeats the tab's name ("Schedule", "Pin look") is left out. */}
+        {tab && title.toLowerCase().endsWith(tab) ? (
+          description && <div className="text-muted-foreground mb-3 text-xs">{description}</div>
+        ) : (
+          <div className="mb-3">
+            <h2 className="text-muted-foreground flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase">
+              {Icon && <Icon className="size-3.5" strokeWidth={2.4} aria-hidden />}
+              {title}
+            </h2>
+            {description && <div className="text-muted-foreground mt-1 text-xs">{description}</div>}
+          </div>
+        )}
         <div className="space-y-3">{children}</div>
       </section>
     );

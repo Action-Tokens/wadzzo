@@ -287,16 +287,6 @@ function EditPinForm({ pin }: { pin: Pin }) {
               {...register("description")}
             />
           </Field>
-          <ImageUploadField
-            value={values.image}
-            onChange={(url) => setValue("image", url ?? "", { shouldDirty: true })}
-            ai={{
-              form: "pin",
-              suggestedPrompt: [values.title, values.description?.slice(0, 400)]
-                .filter(Boolean)
-                .join(". "),
-            }}
-          />
           <Field
             label="Link"
             htmlFor="url"
@@ -312,7 +302,6 @@ function EditPinForm({ pin }: { pin: Pin }) {
               })}
             />
           </Field>
-          <PinKindField landmark />
           {pin.hotspotId ? null : <LayerField creatorId={pin.creatorId} />}
         </FormSection>
 
@@ -324,7 +313,18 @@ function EditPinForm({ pin }: { pin: Pin }) {
           pinImage={values.image || null}
           creatorId={pin.creatorId}
           brandImage={pin.brandImage}
-        />
+        >
+          <ImageUploadField
+            value={values.image}
+            onChange={(url) => setValue("image", url ?? "", { shouldDirty: true })}
+            ai={{
+              form: "pin",
+              suggestedPrompt: [values.title, values.description?.slice(0, 400)]
+                .filter(Boolean)
+                .join(". "),
+            }}
+          />
+        </PinLookSection>
 
         <FormSection title="Collect" icon={Settings} tab="collect">
           <Field
@@ -371,6 +371,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
         </FormSection>
 
         <FormSection title="Schedule" icon={Calendar} tab="schedule">
+          <PinKindField landmark />
           <div className="grid gap-4 @md:grid-cols-2">
             {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
               (name) => (

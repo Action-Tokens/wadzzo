@@ -925,17 +925,11 @@ export function TagsSection({ suggestions }: { suggestions?: string[] } = {}) {
       )}
     </>
   );
-  // In a map card the section around it is already titled: no card of its own.
-  if (card) return <div className="space-y-4">{content}</div>;
+  // A field of the Details section (the section around it is the box).
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Tag className="text-primary h-5 w-5" />
-          Tags
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">{content}</CardContent>
-    </Card>
+    <div className="space-y-2">
+      <p className="text-sm font-medium">Tags</p>
+      <div className="space-y-3">{content}</div>
+    </div>
   );
 }

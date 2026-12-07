@@ -4,7 +4,7 @@ import type { z } from "zod";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
-import { Calendar, Loader2, MapPin, Settings, Sparkles, UserRound } from "lucide-react";
+import { Calendar, ImageIcon, Loader2, MapPin, Settings, Sparkles, UserRound } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Controller, FormProvider, useForm } from "react-hook-form";
@@ -354,11 +354,6 @@ export default function AdminNewPinPage() {
               {...register("description")}
             />
           </Field>
-          <ImageUploadField
-            value={values.image}
-            onChange={(url) => setValue("image", url)}
-            ai={{ form: "pin", suggestedPrompt: imagePrompt }}
-          />
           <Field
             label="Link"
             htmlFor="url"
@@ -367,11 +362,10 @@ export default function AdminNewPinPage() {
           >
             <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
           </Field>
-          <PinKindField landmark />
           <TagsSection suggestions={tagIdeas} />
         </FormSection>
 
-        {selectedCreatorId && (
+        {selectedCreatorId ? (
           <PinLookSection
             value={look}
             onChange={setLook}
@@ -379,7 +373,22 @@ export default function AdminNewPinPage() {
             pinImage={values.image}
             creatorId={selectedCreatorId}
             brandImage={selectedCreator?.profileUrl ?? null}
-          />
+          >
+            <ImageUploadField
+              value={values.image}
+              onChange={(url) => setValue("image", url)}
+              ai={{ form: "pin", suggestedPrompt: imagePrompt }}
+            />
+          </PinLookSection>
+        ) : (
+          // The look needs the brand's shapes; the cover image doesn't.
+          <FormSection title="Look" icon={ImageIcon}>
+            <ImageUploadField
+              value={values.image}
+              onChange={(url) => setValue("image", url)}
+              ai={{ form: "pin", suggestedPrompt: imagePrompt }}
+            />
+          </FormSection>
         )}
 
         <FormSection
@@ -427,6 +436,7 @@ export default function AdminNewPinPage() {
         </FormSection>
 
         <FormSection title="Schedule" icon={Calendar}>
+          <PinKindField landmark />
           <div className="grid gap-4 sm:grid-cols-2">
             {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
               (name) => (

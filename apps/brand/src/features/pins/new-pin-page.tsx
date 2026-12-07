@@ -653,24 +653,27 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
             </Field>
           </FormSection>
         ) : (
-          <CardTab tab="details">
-            <div className="flex flex-wrap items-center gap-2 empty:hidden">
-              {card && fromLast && (
-                <span className="bg-muted text-muted-foreground flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs">
-                  <span className="flex-1">Filled in from your last pin. Change anything.</span>
-                  <Button type="button" size="sm" variant="ghost" onClick={clearForm}>
-                    <Eraser /> Clear
-                  </Button>
-                </span>
-              )}
-              {!card && templatePicker}
-              {appliedName && (
-                <span className="text-muted-foreground text-xs">
-                  From template <strong className="text-foreground">{appliedName}</strong>
-                </span>
-              )}
-            </div>
-          </CardTab>
+          // In a card only when there's something to say (a blank row would leave a gap).
+          (!card || (fromLast && Boolean(last)) || appliedName) && (
+            <CardTab tab="details">
+              <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                {card && fromLast && (
+                  <span className="bg-muted text-muted-foreground flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs">
+                    <span className="flex-1">Filled in from your last pin. Change anything.</span>
+                    <Button type="button" size="sm" variant="ghost" onClick={clearForm}>
+                      <Eraser /> Clear
+                    </Button>
+                  </span>
+                )}
+                {!card && templatePicker}
+                {appliedName && (
+                  <span className="text-muted-foreground text-xs">
+                    From template <strong className="text-foreground">{appliedName}</strong>
+                  </span>
+                )}
+              </div>
+            </CardTab>
+          )
         )}
         {!card && aiFill}
 
@@ -715,13 +718,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
               {...register("description")}
             />
           </Field>
-          <ImageUploadField
-            value={values.image}
-            onChange={(url) => setValue("image", url)}
-            ai={{ form: "pin", suggestedPrompt: imagePrompt }}
-          />
           {linkField}
-          <PinKindField landmark />
           <TagsSection suggestions={tagIdeas} />
         </FormSection>
 
@@ -733,7 +730,13 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
           pinImage={values.image}
           creatorId={brand?.id}
           brandImage={brand ? brand.profileUrl : undefined}
-        />
+        >
+          <ImageUploadField
+            value={values.image}
+            onChange={(url) => setValue("image", url)}
+            ai={{ form: "pin", suggestedPrompt: imagePrompt }}
+          />
+        </PinLookSection>
 
         <FormSection
           tab="collect"
@@ -795,12 +798,11 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
 
         {editing ? (
           <FormSection
-            title="How long each pin runs"
+            title="Schedule"
             icon={Calendar}
-            description={
-              landmark ? undefined : "Counted from when a pin is dropped from this template."
-            }
+            description={landmark ? undefined : "How long each pin runs, from when it's dropped."}
           >
+            <PinKindField landmark />
             {landmark ? (
               <p className="text-muted-foreground text-sm">No expiry date (Landmark).</p>
             ) : (
@@ -841,6 +843,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
           </FormSection>
         ) : (
           <FormSection title="Schedule" icon={Calendar} tab="schedule">
+            <PinKindField landmark />
             <div className="grid gap-4 @md:grid-cols-2">
               {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
                 (name) => (
