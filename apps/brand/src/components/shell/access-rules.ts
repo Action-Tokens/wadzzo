@@ -25,6 +25,18 @@ export function canAccessAdminSide(isAdmin: boolean): boolean {
 /** Where an admin without a working brand of their own lands: the admin map. */
 export const ADMIN_HOME = "/admin/maps";
 
+/** Where the map editor exits back to: the admin screen that opened it, or the brand's map. */
+export function editorExitRoute({
+  viaAdmin,
+  creatorId,
+}: {
+  viaAdmin: boolean;
+  creatorId: string | null;
+}): string {
+  if (!viaAdmin) return "/pins";
+  return creatorId ? `${ADMIN_HOME}?brand=${encodeURIComponent(creatorId)}` : "/admin/platforms";
+}
+
 /**
  * Default landing route: a brand (with or without admin access) gets its map, /pins;
  * an admin without an approved brand gets the admin map.

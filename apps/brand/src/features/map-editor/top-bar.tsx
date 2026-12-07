@@ -270,7 +270,7 @@ export function TopBar({
         {!compact && (
           <>
             <button type="button" onClick={onExit} className="rounded px-1 hover:underline">
-              Layers
+              {map.viaAdmin && !map.creatorId ? "Platforms" : "Layers"}
             </button>
             <ChevronRight className="size-3.5 shrink-0 text-zinc-500" />
           </>

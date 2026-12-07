@@ -102,7 +102,7 @@ function useWide() {
 /* ---------------------------------------------------------------------------------------- */
 /* The toolbar button                                                                         */
 
-/** Names the layer you're in ("Hospitals +2") and opens or folds the panel. */
+/** Names the picked layer ("Hospitals +2"), or "Layers" when no layer is selected, and opens or folds the panel. */
 export function MapsLayersButton({
   creatorId,
   open,
@@ -118,14 +118,14 @@ export function MapsLayersButton({
   const order = useSelectedLayer((s) => s.order);
   const list = useBrandLayers(creatorId);
   const layer = (list.data ?? []).find((l) => l.id === selected) ?? null;
-  const name = layer?.name ?? "Regular pins";
+  const label = layer?.name ?? "Layers";
   const alsoOn = order.filter((k) => k !== (selected ?? REGULAR)).length;
   return (
     <Button
       type="button"
       variant="outline"
       aria-expanded={open}
-      aria-label={`Layers: ${name}`}
+      aria-label={layer ? `Layers: ${layer.name}` : "Layers"}
       onClick={onToggle}
       className={cn(className, layer && "border-2")}
       style={layer ? { borderColor: layer.color } : undefined}
@@ -137,7 +137,7 @@ export function MapsLayersButton({
       ) : (
         <Layers />
       )}
-      <span className="hidden max-w-48 truncate sm:inline">{name}</span>
+      <span className="hidden max-w-48 truncate sm:inline">{label}</span>
       {alsoOn > 0 && (
         <span
           className="bg-primary text-primary-foreground rounded-full px-1.5 text-[10px] leading-4 font-semibold"

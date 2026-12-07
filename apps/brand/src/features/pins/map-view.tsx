@@ -776,7 +776,7 @@ export default function MapView({
             {/* Templates are the signed-in brand's own: not offered when acting for a brand. */}
             {!formCard && !brand && (
               <TemplatePicker
-                label="Templates"
+                label="Pin templates"
                 align="end"
                 className={TOOLBAR_BUTTON}
                 onPick={pickTemplate}

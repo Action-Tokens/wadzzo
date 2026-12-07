@@ -145,6 +145,17 @@ export function AdminGate({ access, children }: { access: Access; children: Reac
 }
 
 /**
+ * Map editor (`/pins/editor/<id>`): open to approved brands AND platform admins (who open
+ * brand layer designs from `/admin/maps` and platform base looks from `/admin/platforms`).
+ * Per-map edit access is enforced on the server by `loadMapForEdit`.
+ */
+export function MapEditorGate({ access, children }: { access: Access; children: ReactNode }) {
+  if (access.adminLoading && !access.approved) return <PageSkeleton />;
+  if (access.isAdmin) return <>{children}</>;
+  return <CreatorGate access={access}>{children}</CreatorGate>;
+}
+
+/**
  * Onboarding gate: Only accessible if the user hasn't submitted the form yet
  * or isn't a creator yet (!c?.id && !c?.aprovalSend). If they already submitted or
  * are already a creator, redirect them to their portal.

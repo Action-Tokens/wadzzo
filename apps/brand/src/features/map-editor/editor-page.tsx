@@ -10,6 +10,7 @@ import { CenteredSpinner } from "@wadzzo/ui/patterns/spinner";
 import { buttonVariants } from "@wadzzo/ui/poster/button";
 import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 
+import { getPortalLandingRoute } from "~/components/shell/access-rules";
 import { api } from "~/utils/api";
 
 import { readCrashCopy } from "./state/autosave";
@@ -72,8 +73,13 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 function BackToMaps() {
+  const admin = api.wallet.admin.checkAdmin.useQuery(undefined, { enabled: false });
+  const creator = api.fan.creator.meCreator.useQuery(undefined, { enabled: false });
+  const c = creator.data;
+  const approved = Boolean(c?.aprovalSend && c?.approved === true && c?.onThisPlatform);
+  const href = getPortalLandingRoute({ isAdmin: Boolean(admin.data), isApprovedCreator: approved });
   return (
-    <Link href="/pins" className={buttonVariants({ variant: "outline" })}>
+    <Link href={href} className={buttonVariants({ variant: "outline" })}>
       Back to the map
     </Link>
   );

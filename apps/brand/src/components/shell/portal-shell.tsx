@@ -8,7 +8,7 @@ import { CenteredSpinner } from "@wadzzo/ui/patterns/spinner";
 import { isMapEditorRoute } from "~/features/maps/feature-flag";
 
 import { getPortalLandingRoute } from "./access-rules";
-import { AdminGate, CreatorGate, OnboardingGate, SignInScreen } from "./gates";
+import { AdminGate, CreatorGate, MapEditorGate, OnboardingGate, SignInScreen } from "./gates";
 import { MobileTabBar, MobileTopBar } from "./mobile-nav";
 import { PortalMark, Sidebar } from "./sidebar";
 import { usePortalAccess } from "./use-portal-access";
@@ -76,6 +76,15 @@ export function PortalShell({ children }: { children: ReactNode }) {
     );
   }
 
+  // The map editor is full screen (docs/map-editor D11): no sidebar, mobile nav or header,
+  // and open to platform admins as well as approved brands.
+  if (isMapEditorRoute(pathname))
+    return (
+      <main className="bg-background h-dvh w-dvw overflow-hidden">
+        <MapEditorGate access={access}>{children}</MapEditorGate>
+      </main>
+    );
+
   const page = isAdminRoute ? (
     <AdminGate access={access}>{children}</AdminGate>
   ) : UNGATED.some((p) => pathname === p || pathname.startsWith(p + "/")) ? (
@@ -83,11 +92,6 @@ export function PortalShell({ children }: { children: ReactNode }) {
   ) : (
     <CreatorGate access={access}>{children}</CreatorGate>
   );
-
-  // The map editor is full screen (docs/map-editor D11): no sidebar, mobile nav or header,
-  // but the same gates in front of it.
-  if (isMapEditorRoute(pathname))
-    return <main className="bg-background h-dvh w-dvw overflow-hidden">{page}</main>;
 
   const homeHref = getPortalLandingRoute({
     isAdmin: access.isAdmin,

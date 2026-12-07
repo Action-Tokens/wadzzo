@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 
 import { ConfirmDialog } from "@wadzzo/ui/poster/confirm-dialog";
 
+import { editorExitRoute } from "~/components/shell/access-rules";
 import type { RouterOutputs } from "~/utils/api";
 
 import { CompareView } from "./compare-view";
@@ -67,10 +68,11 @@ export function Editor({ map }: { map: EditorMap }) {
   const [jsonOpen, setJsonOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
 
+  const exitHref = editorExitRoute({ viaAdmin: map.viaAdmin, creatorId: map.creatorId });
   const exit = () => {
     const s = useEditor.getState();
     if (isDirty(s) || s.saveState === "saving") setConfirmExit(true);
-    else router.push("/pins");
+    else router.push(exitHref);
   };
 
   const drawing = useDrawing(mapInstance);
@@ -161,7 +163,7 @@ export function Editor({ map }: { map: EditorMap }) {
         title="Leave the editor?"
         description="Some changes haven't been saved yet. They're kept on this device and come back next time you open the map."
         confirmLabel="Leave"
-        onConfirm={() => router.push("/pins")}
+        onConfirm={() => router.push(exitHref)}
       />
     </div>
   );
