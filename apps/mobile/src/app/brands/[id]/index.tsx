@@ -30,18 +30,17 @@ export default function BrandScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: brand, isLoading } = useBrandQuery(id ?? null);
-  // The hero: this brand's live drops on its live map (else Default), switched with the map column on its right.
+  // The hero: this brand's live drops on its base look.
   const brandMap = useBrandMap(brand?.id ?? null);
   const heroHeight = 350 + insets.top;
-  // The full-screen brand map, on the open map (and a drop tapped on the hero).
+  // The full-screen brand map (on a drop tapped on the hero).
   // Stable (like the rest of the hero's props), so a tab switch doesn't redraw the map.
   const brandIdOf = brand?.id;
-  const mapIdNow = brandMap.mapId;
   const openMap = useCallback(
     (pin?: string) => {
-      if (brandIdOf) router.push({ pathname: "/brands/[id]/map", params: { id: brandIdOf, map: mapIdNow, ...(pin ? { pin } : {}) } });
+      if (brandIdOf) router.push({ pathname: "/brands/[id]/map", params: { id: brandIdOf, ...(pin ? { pin } : {}) } });
     },
-    [brandIdOf, mapIdNow],
+    [brandIdOf],
   );
   const topBar = useMemo(() => (brand ? <HeroTopBar brand={brand} onExpand={openMap} /> : null), [brand, openMap]);
   const follow = useToggleFollow();

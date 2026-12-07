@@ -474,6 +474,26 @@ describe("mobile /pins contract", () => {
     expect(list.mock.calls.at(-1)).toEqual([]);
   });
 
+  it("/maps/base gives the base look, a brand's first with ?creatorId=", async () => {
+    const look = { id: "M1", version: 2, has3d: true };
+    const base = vi.fn(async (_input?: unknown) => look);
+    const m = matchRoute("GET", "/maps/base");
+    if (!m || typeof m === "string") throw new Error("no /maps/base route");
+    const run = (query: Record<string, string | undefined>) =>
+      m.route.handler({
+        req: new Request("http://x/api/mobile/v1/maps/base"),
+        params: {},
+        query,
+        body: undefined,
+        caller: { maps: { base } } as never,
+        session: null,
+      });
+    expect(await run({})).toBe(look);
+    expect(base.mock.calls.at(-1)).toEqual([]);
+    await run({ creatorId: "C1" });
+    expect(base).toHaveBeenLastCalledWith({ creatorId: "C1" });
+  });
+
   it("has a /maps route that lists the fan's maps", async () => {
     const answer = { maps: [], defaultId: null };
     const list = vi.fn(async (_input?: unknown) => answer);

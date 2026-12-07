@@ -221,6 +221,14 @@ export const ROUTES: Route[] = [
     // `?creatorId=` (added later): one brand's maps for its page, its live map as defaultId.
     handler: ({ caller, query }) => (query.creatorId ? caller.maps.list({ creatorId: query.creatorId }) : caller.maps.list()),
   },
+  // The base look (docs/layers, layer designs): `{ id, version, has3d }` or null for the app's
+  // own map. `?creatorId=` → that brand's base look first (a brand page's map).
+  {
+    method: "GET",
+    path: "/maps/base",
+    auth: "optional",
+    handler: ({ caller, query }) => (query.creatorId ? caller.maps.base({ creatorId: query.creatorId }) : caller.maps.base()),
+  },
   // Before /pins/:id — both are two segments and the first match wins.
   {
     method: "GET",

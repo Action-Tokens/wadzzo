@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
-import { BrandMapPicker, BrandPinsMap, NoBrandDrops } from "~/components/brand/BrandMap";
+import { BrandPinsMap, NoBrandDrops } from "~/components/brand/BrandMap";
 import { PinSheet } from "~/components/map/PinSheet";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { Skeleton } from "~/components/ui/Skeleton";
@@ -17,15 +17,15 @@ import type { ArPin, TravelMode } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
 
 /**
- * A brand's drops, full screen (from the brand page's map): pan and zoom, switch maps with the
- * map column (right side), tap a drop for its sheet (capture, directions). Only this brand's live drops; the map
- * the brand page had picked comes along (`?map=`), and the drop tapped there (`?pin=`).
+ * A brand's drops, full screen (from the brand page's map): pan and zoom, tap a drop for its
+ * sheet (capture, directions). Only this brand's live drops, on its base look; the drop tapped
+ * on the brand page comes along (`?pin=`).
  */
 export default function BrandMapScreen() {
   const insets = useSafeAreaInsets();
-  const { id, map, pin } = useLocalSearchParams<{ id: string; map?: string; pin?: string }>();
+  const { id, pin } = useLocalSearchParams<{ id: string; pin?: string }>();
   const { data: brand } = useBrandQuery(id ?? null);
-  const brandMap = useBrandMap(brand?.id ?? null, map);
+  const brandMap = useBrandMap(brand?.id ?? null);
   // For the sheet's distance and "in range"; the camera follows the drops, not the fan.
   const geo = useGeolocation();
   const requireAuth = useSession((s) => s.requireAuth);
@@ -59,7 +59,7 @@ export default function BrandMapScreen() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onPress={() => setSelectedId(null)}
-          padding={{ top: insets.top + 64 + 56, right: brandMap.maps.length > 0 ? 96 : 48, bottom: insets.bottom + 60, left: 48 }}
+          padding={{ top: insets.top + 64 + 56, right: 48, bottom: insets.bottom + 60, left: 48 }}
         />
       )}
       {!brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0 && <NoBrandDrops />}
@@ -77,11 +77,6 @@ export default function BrandMapScreen() {
             </Text>
           </Glass>
         )}
-      </View>
-
-      {/* The map column: right side, centred, four tiles at a time. */}
-      <View style={{ position: "absolute", right: 14, top: insets.top + 64, bottom: insets.bottom + 24, justifyContent: "center" }}>
-        <BrandMapPicker brandMap={brandMap} size={56} showNames onPick={() => setSelectedId(null)} />
       </View>
 
       <PinSheet pin={selected} fix={geo.fix} onClose={() => setSelectedId(null)} onCapture={capture} onDirections={directions} />

@@ -1,4 +1,4 @@
-import { Camera, MapView, MarkerView, LocationPuck, UserTrackingMode } from "@rnmapbox/maps";
+import { Camera, MapView, MarkerView, LocationPuck, Style, UserTrackingMode } from "@rnmapbox/maps";
 import {
   forwardRef,
   type ReactNode,
@@ -17,7 +17,7 @@ import Supercluster, { type ClusterProperties } from "supercluster";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import type { ArPin, Coords, GeoFix } from "~/lib/ar/types";
 import type { AreaMural } from "~/lib/murals/api";
-import { useShownMap } from "~/lib/ar/activeMap";
+import { useShownMap } from "~/lib/ar/layerDesigns";
 
 import { ClusterBillboard } from "./ClusterBillboard";
 import { MuralMarker } from "./MuralMarker";
@@ -110,11 +110,11 @@ export const MapCanvas = forwardRef<
   },
   ref,
 ) {
-  // The picked custom map's style, or the app's own (docs/map-editor §7.4).
+  // The look from the layers turned on (docs/layers, layer designs), or the app's own map.
   const shown = useShownMap();
   const { is3d } = shown;
-  // A custom style that fails to load (map unpublished since the list was fetched, server
-  // error) falls back to the app's own map for this run, and the map list is fetched again.
+  // A design's style that fails to load (unpublished since the layers were fetched, server
+  // error) falls back to the app's own map for this run, and layers / base look are fetched again.
   const queryClient = useQueryClient();
   const [badStyle, setBadStyle] = useState<string | null>(null);
   const styleLoaded = useRef<string | null>(null);
@@ -416,7 +416,8 @@ export const MapCanvas = forwardRef<
         // Tile errors fire this too: only act when the custom style itself never finished.
         if (styleURL !== shown.fallbackStyleURL && styleLoaded.current !== styleURL) {
           setBadStyle(styleURL);
-          void queryClient.invalidateQueries({ queryKey: ["maps"] });
+          void queryClient.invalidateQueries({ queryKey: ["layers"] });
+          void queryClient.invalidateQueries({ queryKey: ["mapBase"] });
         }
       }}
       logoEnabled={false}
@@ -468,6 +469,10 @@ export const MapCanvas = forwardRef<
         if (b) onBoundsIdle?.({ n: b.ne[1], e: b.ne[0], s: b.sw[1], w: b.sw[0] });
       }}
     >
+      {/* Other designed layers that are on: their drawings over the look (no style reload). */}
+      {shown.overlays.map((d) => (
+        <Style key={d.ns} json={{ sources: d.sources, layers: d.layers } as never} />
+      ))}
       <Camera
         ref={camera}
         defaultSettings={{

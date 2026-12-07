@@ -24,7 +24,7 @@ import { useFeedback, useSettings } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import { warmArTextures } from "~/lib/ar/arTexture";
 import { FALLBACK_CENTER, useGeolocation, useHeading } from "~/lib/ar/location";
-import { useShownMap } from "~/lib/ar/activeMap";
+import { useShownMap } from "~/lib/ar/layerDesigns";
 import { inLayer, useMapLayer, useMapLayers } from "~/lib/ar/layers";
 import { filterPins, NEAR_RADIUS_KM, PIN_FILTERS, pinArea, sortByDistance, useDiscoveryPins, type PinFilterId } from "~/lib/ar/pins";
 import { pinStatus } from "~/lib/ar/rarity";
@@ -112,17 +112,12 @@ export default function MapScreen() {
 
   const mapRef = useRef<MapCanvasHandle>(null);
   const { toggle: toggleMapMode } = useMapMode();
-  // A custom map without a 3D view is always flat (docs/map-editor §7.4).
+  // A look without a 3D view is always flat (docs/layers, layer designs).
   const { mode: mapMode, is3d, supports3d } = useShownMap();
   const { focus, mural: focusMural } = useLocalSearchParams<{ focus?: string; mural?: string }>();
   const [filter, setFilter] = useState<PinFilterId>("all");
   const { layers: mapLayers, loaded: layersLoaded } = useMapLayers();
 
-  // The map cards are drawn where the map is looking.
-  const pictureAt = useMemo(
-    () => (viewport ? { lng: viewport.center.lng, lat: viewport.center.lat, zoom: viewport.zoom } : fix ? { lng: fix.lng, lat: fix.lat, zoom: 16.4 } : null),
-    [viewport, fix],
-  );
   // Which drops show (docs/layers): regular ones, plus the layers turned on in the Layers sheet.
   const layerView = useMapLayer((s) => s.view);
   // A layer with no live drops here any more isn't listed: forget it.
@@ -407,7 +402,7 @@ export default function MapScreen() {
             setToast(is3d ? "2D map" : "3D map");
           }}
           // Below 2D / 3D: the map layers (docs/layers).
-          layers={<LayerSheetButton layers={mapLayers} loaded={layersLoaded} regularCount={regularCount} at={pictureAt} />}
+          layers={<LayerSheetButton layers={mapLayers} loaded={layersLoaded} regularCount={regularCount} />}
           onRecenter={handleRecenter}
           compassMode={settings.compassMode}
           onToggleCompass={() => {

@@ -1,111 +1,59 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import { api } from "~/lib/api/client";
 import { useUid } from "~/lib/api/queries";
 import { mapStyleFor, useResolvedTheme } from "~/theme/theme";
 
-import { DEFAULT_MAP, mapStyleUrl, type ViewerMap } from "./activeMap";
-import type { PictureAt } from "./mapPicture";
+import { mapStyleUrl, useBaseLook } from "./layerDesigns";
 import type { ArPin, Coords } from "./types";
 
 /**
  * A brand page's map (mobile only; the web brand page is a list): only this brand's live drops,
- * on Default or one of the brand's own published maps. It opens on the brand's live map, else
- * Default. The choice is this page's alone: the main map's saved map isn't touched.
+ * on the brand's base look (docs/layers, layer designs), else the platform's, else the app's own map.
  */
 
-type MapsAnswer = { maps: ViewerMap[]; defaultId: string | null };
-const NO_MAPS: ViewerMap[] = [];
 const NO_PINS: ArPin[] = [];
 
 export type BrandMap = {
-  /** The brand's own published maps (Default isn't in here). */
-  maps: ViewerMap[];
-  /** The picked map's id, or "default". */
-  mapId: string;
-  setMapId: (id: string) => void;
-  map: ViewerMap | null;
   pins: ArPin[];
-  /** First load (the brand, its maps or the opening map's drops): the skeleton. */
+  /** First load (the brand, its base look or its drops): the skeleton. */
   loading: boolean;
-  /** The picked map's drops not in yet (after a switch): the map stays, without "No drops". */
+  /** The drops not in yet: the map stays, without "No drops". */
   pinsLoading: boolean;
-  /** The maps themselves still loading (the cards' skeleton). */
-  mapsLoading: boolean;
-  /** Drops per map id ("default" included); undefined while that map's drops load. */
-  counts: Record<string, number | undefined>;
-  /** Where the map cards' pictures look: around all the brand's drops (null until they're in). */
-  pictureAt: PictureAt | null;
   styleURL: string;
 };
 
-export function useBrandMap(brandId: string | null, initialMapId?: string): BrandMap {
+export function useBrandMap(brandId: string | null): BrandMap {
   const theme = useResolvedTheme();
   // Lock / collected states are the viewer's: keyed by them, and under "brandPins" so Follow and
   // a capture (which refresh "brandPins") refresh these too.
   const uid = useUid();
-  const mapsQ = useQuery({
-    queryKey: ["brandMaps", brandId] as const,
-    // A server without `?creatorId=` would list the fan's maps; it ships before this build does.
-    queryFn: ({ signal }) => api<MapsAnswer>("/maps", { signal, query: { creatorId: brandId } }),
+  const { base, loading: baseLoading } = useBaseLook(brandId);
+  const q = useQuery({
+    queryKey: ["brandPins", "map", brandId, uid] as const,
+    queryFn: ({ signal }) => api<ArPin[]>("/pins", { signal, query: { brandId } }),
     enabled: Boolean(brandId),
-    staleTime: 5 * 60_000,
-    retry: false,
+    staleTime: 30_000,
   });
-  // The brand's own maps; the platform's maps also in the answer aren't the brand's.
-  const mapsData = mapsQ.data?.maps;
-  const maps = useMemo(() => (mapsData ?? NO_MAPS).filter((m) => m.owner.kind === "brand"), [mapsData]);
-  // The brand's live map opens first; the platform's live map doesn't count here.
-  const opening = mapsQ.data?.defaultId && maps.some((m) => m.id === mapsQ.data!.defaultId) ? mapsQ.data.defaultId : DEFAULT_MAP;
-  const [picked, setMapId] = useState<string | null>(initialMapId ?? null);
-  const mapId = picked && (picked === DEFAULT_MAP || maps.some((m) => m.id === picked)) ? picked : opening;
-  const map = maps.find((m) => m.id === mapId) ?? null;
-  const mapsLoading = mapsQ.isLoading;
-
-  // Every map's drops (a brand has a few maps): the cards show each count and switching is instant.
-  const ids = [DEFAULT_MAP, ...maps.map((m) => m.id)];
-  const pinQs = useQueries({
-    queries: ids.map((mapKey) => ({
-      queryKey: ["brandPins", "map", brandId, mapKey, uid] as const,
-      queryFn: ({ signal }: { signal: AbortSignal }) => api<ArPin[]>("/pins", { signal, query: { brandId, map: mapKey } }),
-      enabled: Boolean(brandId) && !mapsLoading,
-      staleTime: 30_000,
-    })),
-  });
-  const shown = pinQs[ids.indexOf(mapId)];
-  const shownData = shown?.data;
-  const pins = useMemo(() => ownPins(shownData, brandId), [shownData, brandId]);
-  // Counts as a string key, so the object only changes when a count does.
-  const countsKey = JSON.stringify(ids.map((mapKey, i) => [mapKey, pinQs[i]?.data ? ownPins(pinQs[i]!.data, brandId).length : null]));
-  const counts = useMemo(() => {
-    const out: Record<string, number | undefined> = {};
-    for (const [mapKey, n] of JSON.parse(countsKey) as [string, number | null][]) out[mapKey] = n ?? undefined;
-    return out;
-  }, [countsKey]);
-  // Once every map has answered (a failed one counts): the brand's drops, for the pictures.
-  const allIn = !mapsLoading && pinQs.every((q) => q.data !== undefined || q.isError);
-  const everyPin = allIn ? pinQs.flatMap((q) => ownPins(q.data, brandId)) : null;
-  const atKey = everyPin ? JSON.stringify(pictureAtFor(everyPin)) : null;
-  const pictureAt = useMemo(() => (atKey ? (JSON.parse(atKey) as PictureAt) : null), [atKey]);
-
-  // Brand not in yet (query off) counts as loading too, so "No drops" never flashes. After the
-  // first drops are in, switching maps keeps the map up (no skeleton, no rebuild).
-  const loading = !brandId || mapsLoading || !pinQs.some((q) => q.data !== undefined || q.isError);
-  const pinsLoading = !shown || (shown.data === undefined && !shown.isError);
-  const styleURL = map ? mapStyleUrl(map, theme) : mapStyleFor("2d", theme);
+  const data = q.data;
+  const pins = useMemo(() => ownPins(data, brandId), [data, brandId]);
+  // Brand not in yet (query off) counts as loading too, so "No drops" never flashes.
+  const pinsLoading = data === undefined && !q.isError;
+  const loading = !brandId || baseLoading || pinsLoading;
+  const styleURL = base ? mapStyleUrl(base, theme) : mapStyleFor("2d", theme);
   // One stable object while nothing changes: the hero is memoised on it, so a re-render of the
   // page (a tab switch) doesn't redraw the map and its markers.
-  return useMemo(
-    () => ({ maps, mapId, setMapId, map, pins, loading, pinsLoading, mapsLoading: !brandId || mapsLoading, counts, pictureAt, styleURL }),
-    [maps, mapId, map, pins, loading, pinsLoading, brandId, mapsLoading, counts, pictureAt, styleURL],
-  );
+  return useMemo(() => ({ pins, loading, pinsLoading, styleURL }), [pins, loading, pinsLoading, styleURL]);
 }
 
 /** An older server ignores `?brandId=`: keep only this brand's drops on the device too. */
 function ownPins(list: ArPin[] | undefined, brandId: string | null): ArPin[] {
   return (list ?? NO_PINS).filter((p) => p.brandId === brandId);
 }
+
+/** Where a map looks: centre and zoom. */
+export type PictureAt = { lng: number; lat: number; zoom: number };
 
 export type MapFit =
   | { kind: "bounds"; ne: [number, number]; sw: [number, number] }

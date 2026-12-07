@@ -44,13 +44,12 @@ import { create } from "zustand";
 
 import { api } from "~/lib/api/client";
 
-import { useActiveMap } from "./activeMap";
-
 import type { ArMapLayer, ArPin } from "./types";
 
 /**
- * Map layers (docs/layers). Brands make their own (Hospital, School…) on their base map and put
- * drops in one. The map shows regular (layer-less) drops by default; in the Layers sheet the fan
+ * Map layers (docs/layers). Brands make their own (Hospital, School…) and put drops in one; a
+ * layer can have its own map design, which loads when the layer is on (layerDesigns.ts). The
+ * `layers` array is in on order: turning a layer on puts it last. The map shows regular (layer-less) drops by default; in the Layers sheet the fan
  * turns layers on (several at once) and regular drops off. The map and the AR camera read the
  * same choice. Not persisted: the map always opens on regular drops.
  *
@@ -99,17 +98,14 @@ export const useMapLayer = create<{
 const NO_LAYERS: ArMapLayer[] = [];
 
 /**
- * The layers fans can turn on: brands' layers with live pins on the open map (anywhere, as on
- * the web), by name. `loaded` is false until the first answer for this map (so a picked layer
- * isn't dropped while the row is loading, or early after switching maps).
+ * The layers fans can turn on: brands' layers with live pins (anywhere, as on the web), by name,
+ * each with its map design when it has one. `loaded` is false until the first answer (so a
+ * picked layer isn't dropped while the row is loading).
  */
 export function useMapLayers(): { layers: ArMapLayer[]; loaded: boolean } {
-  // The layers on the map the fan picked (a layer can be on some maps only).
-  const active = useActiveMap();
   const q = useQuery({
-    queryKey: ["layers", active.id] as const,
-    queryFn: ({ signal }) => api<ArMapLayer[]>("/layers", { signal, query: { map: active.id } }).catch(() => NO_LAYERS),
-    enabled: !active.loading,
+    queryKey: ["layers"] as const,
+    queryFn: ({ signal }) => api<ArMapLayer[]>("/layers", { signal }).catch(() => NO_LAYERS),
     staleTime: 5 * 60_000,
     retry: false,
   });
