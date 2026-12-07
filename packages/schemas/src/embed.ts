@@ -95,5 +95,5 @@ export const PIN_TYPE_LABEL: Record<PinType, string> = {
   EXPERIENCE: "Experiences",
   LAUNCH: "Launches",
   BOUNTY: "Bounties",
-  OTHER: "Other",
+  OTHER: "General",
 };

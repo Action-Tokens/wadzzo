@@ -42,7 +42,7 @@ export const PIN_TYPE_LABEL: Record<ArPinType, string> = {
   EXPERIENCE: "Experiences",
   LAUNCH: "Launches",
   BOUNTY: "Bounties",
-  OTHER: "Other",
+  OTHER: "General",
 };
 export const ALL_PIN_TYPES = Object.keys(PIN_TYPE_LABEL) as ArPinType[];
 

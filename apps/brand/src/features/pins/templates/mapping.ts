@@ -9,6 +9,7 @@ import {
   type HotspotTemplateData,
   type PinTemplateData,
 } from "@wadzzo/schemas/pin-template";
+import { isLandmark, landmarkEnd } from "@wadzzo/schemas/pin-kind";
 
 /**
  * Between the pin / hotspot forms and a saved template. Saving keeps what the
@@ -94,9 +95,11 @@ export function pinFormToTemplate(
     token: int(v.token, -1_000),
     multiPin: typeof v.multiPin === "boolean" ? v.multiPin : undefined,
     tags: v.tags?.length ? v.tags.slice(0, 50) : undefined,
-    durationMinutes:
-      opts.durationMinutes ??
-      (start && end && end > start ? minutesBetween(start, end) : undefined),
+    // A landmark never expires: it keeps no run length (and opens 100 years long).
+    durationMinutes: isLandmark(v.type)
+      ? undefined
+      : (opts.durationMinutes ??
+        (start && end && end > start ? minutesBetween(start, end) : undefined)),
     location:
       opts.includeLocation &&
       lat !== undefined &&
@@ -118,7 +121,11 @@ export function templateToPinForm(
   at?: { lat: number; lng: number } | null,
 ): { values: PinFormLike; mode: CollectionMode; look?: TemplateLook } {
   const where = at ?? d.location ?? null;
-  const dates = d.durationMinutes ? datesFromMinutes(d.durationMinutes, now) : null;
+  const dates = isLandmark(d.type)
+    ? { start: now, end: landmarkEnd(now) }
+    : d.durationMinutes
+      ? datesFromMinutes(d.durationMinutes, now)
+      : null;
   return {
     mode: d.autoCollect ? "auto" : "manual",
     look: d.look,
