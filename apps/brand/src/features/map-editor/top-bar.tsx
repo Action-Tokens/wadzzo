@@ -22,7 +22,6 @@ import {
   Upload,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import toast from "react-hot-toast";
 
 import { cn } from "@wadzzo/ui/lib/cn";
 import {
@@ -34,7 +33,6 @@ import {
 } from "@wadzzo/ui/poster/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@wadzzo/ui/poster/popover";
 
-import { api } from "~/utils/api";
 
 import type { EditorMap } from "./editor";
 import { isDirty, useEditor, type SaveState } from "./state/editor-store";
@@ -228,20 +226,13 @@ export function TopBar({
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
   const { undo, redo } = useEditor.getState();
-  const utils = api.useUtils();
-  const setLive = api.maps.custom.setLive.useMutation({
-    onSuccess: async () => {
-      toast.success("This is now the live map");
-      await utils.maps.custom.get.invalidate({ id: map.id });
-      await utils.maps.custom.list.invalidate();
-    },
-    onError: (e) => toast.error(e.message),
-  });
-  const status = map.isLive
-    ? "Live"
-    : map.published
-      ? `Published v${map.publishedVersion}`
-      : "Draft";
+  const status = map.published ? `Published v${map.publishedVersion}` : "Draft";
+  // What this design is for (docs/layers, layer designs): a layer, or the base look.
+  const owner = map.layer
+    ? `Design for layer ${map.layer.name}`
+    : map.isBase
+      ? "Base look"
+      : null;
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-zinc-800 bg-zinc-900 px-2 text-zinc-100">
@@ -251,7 +242,7 @@ export function TopBar({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-56">
           <DropdownMenuItem onSelect={onExit}>
-            <MapIcon /> All maps
+            <MapIcon /> Back to the map
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onSettings}>
             <Settings /> Map settings
@@ -279,13 +270,13 @@ export function TopBar({
         {!compact && (
           <>
             <button type="button" onClick={onExit} className="rounded px-1 hover:underline">
-              Maps
+              Layers
             </button>
             <ChevronRight className="size-3.5 shrink-0 text-zinc-500" />
           </>
         )}
-        <span className="max-w-56 truncate" title={map.name}>
-          {map.name}
+        <span className="max-w-56 truncate" title={owner ?? map.name}>
+          {owner ?? map.name}
         </span>
       </nav>
       <DropdownMenu>
@@ -311,7 +302,7 @@ export function TopBar({
         <span
           className={cn(
             "text-[11px] font-semibold",
-            map.isLive ? "text-emerald-400" : "text-zinc-300",
+            map.published ? "text-emerald-400" : "text-zinc-300",
           )}
         >
           {status}
@@ -389,15 +380,6 @@ export function TopBar({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => onPublish(false)}>Publish</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onPublish(true)}>
-            Publish &amp; set live
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!map.published || map.isLive || setLive.isPending}
-            onSelect={() => setLive.mutate({ id: map.id })}
-          >
-            Set live
-          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onVersions}>
             <History /> Version history

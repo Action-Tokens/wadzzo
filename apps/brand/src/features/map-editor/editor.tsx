@@ -73,7 +73,7 @@ export function Editor({ map }: { map: EditorMap }) {
   const exit = () => {
     const s = useEditor.getState();
     if (isDirty(s) || s.saveState === "saving") setConfirmExit(true);
-    else router.push("/pins/editor");
+    else router.push("/pins");
   };
 
   const drawing = useDrawing(mapInstance);
@@ -153,7 +153,6 @@ export function Editor({ map }: { map: EditorMap }) {
         map={map}
         mapInstance={mapInstance}
         open={publish.open}
-        defaultSetLive={publish.setLive}
         saveNow={saveNow}
         onOpenChange={(open) => setPublish((p) => ({ ...p, open }))}
         onErrors={() => setErrorsOpen(true)}
@@ -166,7 +165,7 @@ export function Editor({ map }: { map: EditorMap }) {
         title="Leave the editor?"
         description="Some changes haven't been saved yet. They're kept on this device and come back next time you open the map."
         confirmLabel="Leave"
-        onConfirm={() => router.push("/pins/editor")}
+        onConfirm={() => router.push("/pins")}
       />
     </div>
   );

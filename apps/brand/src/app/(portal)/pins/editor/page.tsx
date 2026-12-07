@@ -1,7 +1,9 @@
-import MapsPage from "~/features/maps/maps-page";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Maps" };
-
+/**
+ * Map designs now live in their layers (docs/layers, layer designs): there is no list of maps.
+ * Old links land on the map, where each layer's design is opened from the Layers panel.
+ */
 export default function Page() {
-  return <MapsPage />;
+  redirect("/pins");
 }

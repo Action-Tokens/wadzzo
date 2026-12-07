@@ -15,6 +15,7 @@ import {
   clearLiveSchema,
   createMapSchema,
   listMapsSchema,
+  mapOwnerSchema,
   mapIdInput,
   publishMapSchema,
   renameMapSchema,
@@ -213,6 +214,23 @@ export const customMapRouter = createTRPCRouter({
         mine: rows.filter((r) => r.creatorId === brand.creatorId),
         platform: rows.filter((r) => r.creatorId === null),
       };
+    }),
+
+  /** The owner's base look (docs/layers, layer designs), to open or make it: its id, or null. */
+  baseId: protectedProcedure
+    .input(z.object({ owner: mapOwnerSchema, platformId: z.string().optional() }))
+    .query(async ({ ctx, input }) => {
+      const owner = await resolveOwner(ctx, input.owner, input.platformId);
+      const row = await ctx.db.customMap.findFirst({
+        where: {
+          platformId: owner.platformId,
+          creatorId: owner.creatorId,
+          layerId: null,
+          isLive: true,
+        },
+        select: { id: true },
+      });
+      return row?.id ?? null;
     }),
 
   /** A map with its draft, for the editor. */

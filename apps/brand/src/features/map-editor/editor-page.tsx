@@ -73,8 +73,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 function BackToMaps() {
   return (
-    <Link href="/pins/editor" className={buttonVariants({ variant: "outline" })}>
-      Back to maps
+    <Link href="/pins" className={buttonVariants({ variant: "outline" })}>
+      Back to the map
     </Link>
   );
 }

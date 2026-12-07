@@ -1,6 +1,7 @@
 "use client";
 
-import { Building2, Loader2, Pencil, Plus } from "lucide-react";
+import { Building2, Loader2, Map as MapIcon, Pencil, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import toast from "react-hot-toast";
 
@@ -48,6 +49,31 @@ export default function PlatformsPage() {
     refetchOnWindowFocus: false,
   });
   const [editing, setEditing] = useState<{ form: Form; isNew: boolean } | null>(null);
+  const router = useRouter();
+  const utils = api.useUtils();
+  const makeBase = api.maps.custom.create.useMutation();
+  /**
+   * The platform's base look (docs/layers, layer designs): what fans see when no designed layer
+   * is on. Opens it in the editor, making it first if the platform has none.
+   */
+  const designBase = async (p: Platform) => {
+    try {
+      const owner = "platform" as const;
+      const id =
+        (await utils.maps.custom.baseId.fetch({ owner, platformId: p.id })) ??
+        (
+          await makeBase.mutateAsync({
+            name: `${p.name} base look`,
+            owner,
+            platformId: p.id,
+            for: { base: true },
+          })
+        ).id;
+      router.push(`/pins/editor/${id}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't open the base look");
+    }
+  };
 
   const n = (v: number) => <span className="tabular-nums">{v.toLocaleString()}</span>;
   const columns: Column<Platform>[] = [
@@ -146,6 +172,11 @@ export default function PlatformsPage() {
         error={platforms.error?.message}
         onRetry={() => void platforms.refetch()}
         actions={(p) => [
+          {
+            label: "Design base look",
+            icon: MapIcon,
+            onSelect: () => void designBase(p),
+          },
           {
             label: "Edit",
             icon: Pencil,

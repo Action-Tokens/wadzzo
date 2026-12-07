@@ -28,13 +28,6 @@ import {
   previewUrl,
   WADZZO_AR_URL,
 } from "@wadzzo/schemas/embed";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@wadzzo/ui/poster/select";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
@@ -269,7 +262,6 @@ function Settings({
         />
       </Section>
 
-      <EmbedMapField draft={draft} set={set} />
 
       <Section title="Look">
         <div className="space-y-1.5">
@@ -475,8 +467,8 @@ function Preview({
     lng: number;
     zoom: number;
   } | null>(null);
-  // Loaded with the settings at open; later edits go in by postMessage. The map is chosen on the
-  // server (docs/map-editor §7.3), so a different map reloads the preview.
+  // Loaded with the settings at open; later edits go in by postMessage. The map's look is the
+  // brand's base look, chosen on the server (docs/layers, layer designs).
   const [src, setSrc] = useState(() => previewUrl(draft, creatorId));
   const latest = useRef({ ...draft, creatorId });
   useEffect(() => {
@@ -716,51 +708,4 @@ function firstError(error: {
   const z = error.data?.zodError;
   const field = z?.fieldErrors && Object.values(z.fieldErrors).find((v) => v?.length)?.[0];
   return field ?? z?.formErrors?.[0] ?? error.message;
-}
-
-/** Which custom map the embed shows (docs/map-editor §7.3). Hidden until the brand has maps. */
-function EmbedMapField({
-  draft,
-  set,
-}: {
-  draft: EmbedDraft;
-  set: <K extends keyof EmbedDraft>(k: K, v: EmbedDraft[K]) => void;
-}) {
-  const maps = api.maps.custom.available.useQuery(undefined, { staleTime: 60_000 });
-  const published = [...(maps.data?.mine ?? []), ...(maps.data?.platform ?? [])].filter(
-    (m) => m.published,
-  );
-  if (!published.length && !draft.mapId) return null;
-  const LIVE = "__live";
-  return (
-    <Section title="Map">
-      <div className="space-y-1.5">
-        <Label htmlFor="em-map">Map style</Label>
-        <Select
-          value={draft.mapId ?? LIVE}
-          onValueChange={(v) => set("mapId", v === LIVE ? null : v)}
-        >
-          <SelectTrigger id="em-map" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={LIVE}>Your live map</SelectItem>
-            {published.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-                {m.creatorId ? "" : " (platform)"}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-muted-foreground text-xs">
-          &ldquo;Your live map&rdquo; follows whichever map you set live (or the default map when
-          none is).{" "}
-          <Link href="/pins/editor" className="underline">
-            Manage maps
-          </Link>
-        </p>
-      </div>
-    </Section>
-  );
 }

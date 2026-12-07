@@ -149,6 +149,10 @@ function makeDb(
       findMany: vi.fn(async ({ where }: { where?: Row } = {}) =>
         maps.filter((r) => matches(r, where)).map(withCreator),
       ),
+      findFirst: vi.fn(async ({ where }: { where?: Row } = {}) => {
+        const m = maps.find((r) => matches(r, where));
+        return m ? withCreator(m) : null;
+      }),
       count: vi.fn(
         async ({ where }: { where?: Row }) => maps.filter((r) => matches(r, where)).length,
       ),
@@ -792,5 +796,15 @@ describe("layer designs", () => {
       isBase: false,
     });
     expect(await c.get({ id: base.id })).toMatchObject({ layer: null, isBase: true });
+  });
+});
+
+describe("finding a base look", () => {
+  it("gives the platform's base look to its admins, or null; brands can't ask for it", async () => {
+    const admin = makeCaller("CLINTON_ADMIN", CLINTON, db);
+    await expect(admin.baseId({ owner: "platform" })).resolves.toBeNull();
+    const { id } = await admin.create({ name: "Base", owner: "platform", for: { base: true } });
+    await expect(admin.baseId({ owner: "platform" })).resolves.toBe(id);
+    await expect(makeCaller("BRAND_A", CLINTON, db).baseId({ owner: "platform" })).rejects.toThrow();
   });
 });

@@ -5,7 +5,6 @@ import type mapboxgl from "mapbox-gl";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
-import { Checkbox } from "@wadzzo/ui/components/checkbox";
 import { Label } from "@wadzzo/ui/components/label";
 import { Button } from "@wadzzo/ui/poster/button";
 import {
@@ -57,13 +56,12 @@ type Step = "checking" | "ready" | "publishing";
 
 /**
  * Publishing (docs/map-editor §8.7): save, check for style errors (they open the errors list and
- * stop here), then a note, "set as live" and a thumbnail of the current view.
+ * stop here), then a note and a thumbnail of the current view.
  */
 export function PublishDialog({
   map,
   mapInstance,
   open,
-  defaultSetLive,
   saveNow,
   onOpenChange,
   onErrors,
@@ -71,7 +69,6 @@ export function PublishDialog({
   map: EditorMap;
   mapInstance: mapboxgl.Map | null;
   open: boolean;
-  defaultSetLive: boolean;
   saveNow: () => Promise<void>;
   onOpenChange: (open: boolean) => void;
   onErrors: () => void;
@@ -79,7 +76,6 @@ export function PublishDialog({
   const utils = api.useUtils();
   const [step, setStep] = useState<Step>("checking");
   const [note, setNote] = useState("");
-  const [setLive, setSetLive] = useState(defaultSetLive);
   const [thumb, setThumb] = useState<{ file: File; url: string } | null>(null);
   const upload = useS3Upload("imageUploader");
   const publish = api.maps.custom.publish.useMutation();
@@ -90,7 +86,6 @@ export function PublishDialog({
     let cancelled = false;
     setStep("checking");
     setNote("");
-    setSetLive(defaultSetLive);
     void (async () => {
       await saveNow();
       const s = useEditor.getState();
@@ -133,14 +128,14 @@ export function PublishDialog({
       const res = await publish.mutateAsync({
         id: map.id,
         note: note || undefined,
-        setLive,
         thumbnailUrl,
       });
-      toast.success(`Published v${res.version}${res.isLive ? " — it's live" : ""}`);
+      toast.success(`Published v${res.version}`);
       await Promise.all([
         utils.maps.custom.get.invalidate({ id: map.id }),
         utils.maps.custom.list.invalidate(),
-        utils.maps.custom.available.invalidate(),
+        utils.maps.layer.list.invalidate(),
+        utils.maps.layer.base.invalidate(),
         utils.maps.custom.versions.invalidate({ id: map.id }),
       ]);
       onOpenChange(false);
@@ -184,10 +179,6 @@ export function PublishDialog({
                 placeholder="Darker water, new festival zone"
               />
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={setLive} onCheckedChange={(v) => setSetLive(v === true)} />
-              Set as the live map (the one viewers see first)
-            </label>
           </div>
         )}
         <DialogFooter>
