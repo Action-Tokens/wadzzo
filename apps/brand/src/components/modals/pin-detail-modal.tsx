@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNoExpiry } from "@wadzzo/schemas/pin-kind";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   BarChart3,
@@ -226,10 +227,14 @@ export default function PinDetailPanel() {
                   value={left === null ? "∞" : left.toLocaleString()}
                   hint={g && g.limit > 0 ? `of ${g.limit.toLocaleString()}` : "no limit"}
                 />
-                <Stat
-                  label={start > now ? "Starts in" : end < now ? "Ended" : "Ends in"}
-                  value={g ? formatDistanceToNow(start > now ? start : end) : "—"}
-                />
+                {g && start <= now && hasNoExpiry(g.endDate) ? (
+                  <Stat label="Ends" value="Never" />
+                ) : (
+                  <Stat
+                    label={start > now ? "Starts in" : end < now ? "Ended" : "Ends in"}
+                    value={g ? formatDistanceToNow(start > now ? start : end) : "—"}
+                  />
+                )}
               </dl>
 
               <DialogDescription asChild>
@@ -239,7 +244,7 @@ export default function PinDetailPanel() {
                   )}
                   <Row icon={CalendarDays}>
                     {g
-                      ? `${format(start, "MMM d, yyyy · p")} → ${format(end, "MMM d, yyyy · p")}`
+                      ? `${format(start, "MMM d, yyyy · p")} → ${hasNoExpiry(g.endDate) ? "No expiry date" : format(end, "MMM d, yyyy · p")}`
                       : "—"}
                   </Row>
                   <Row icon={Navigation}>

@@ -1,8 +1,7 @@
 "use client";
 
-
 import { keepPreviousData } from "@tanstack/react-query";
-import { formatDistanceToNowStrict } from "date-fns";
+import { addYears, formatDistanceToNowStrict } from "date-fns";
 import {
   Frame,
   CalendarDays,
@@ -616,7 +615,10 @@ function PreviewCard({
           <div className="text-ar-faint mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
             <RarityPlate rarity={pin.rarity} size="sm" />
             {distance != null && <span>{formatDistance(distance)} away</span>}
-            {ends && ends > new Date() && <span>Ends in {formatDistanceToNowStrict(ends)}</span>}
+            {/* A landmark (ends 50+ years away) never expires: no countdown. */}
+            {ends && ends > new Date() && ends < addYears(new Date(), 50) && (
+              <span>Ends in {formatDistanceToNowStrict(ends)}</span>
+            )}
           </div>
         </div>
       </div>

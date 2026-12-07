@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNoExpiry } from "@wadzzo/schemas/pin-kind";
 import {
   CalendarClock,
   Hexagon,
@@ -147,7 +148,10 @@ export default function HotspotDetailModal({ isOpen, setIsOpen, hotspotId }: Pro
 
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <Row label="Starts" value={fmt(h.hotspotStartDate)} />
-                <Row label="Ends" value={fmt(h.hotspotEndDate)} />
+                <Row
+                  label="Ends"
+                  value={hasNoExpiry(h.hotspotEndDate) ? "No expiry date" : fmt(h.hotspotEndDate)}
+                />
                 <Row icon={Repeat} label="New pin" value={every(h.dropEveryDays)} />
                 <Row
                   icon={Timer}

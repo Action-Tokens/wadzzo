@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNoExpiry } from "@wadzzo/schemas/pin-kind";
 import { format } from "date-fns";
 import { ChevronDown, Clock, Hexagon, MapPin, Users } from "lucide-react";
 import { memo, useMemo, useState } from "react";
@@ -116,7 +117,7 @@ export const NearbyLocationsPanel = memo(function NearbyLocationsPanel({
                         <span className="inline-flex items-center gap-1">
                           <Users className="size-3" /> {pin._count.consumers}
                         </span>
-                        {pin.locationGroup?.endDate && (
+                        {pin.locationGroup?.endDate && !hasNoExpiry(pin.locationGroup.endDate) && (
                           <span className="inline-flex items-center gap-1 truncate">
                             <Clock className="size-3" /> Ends{" "}
                             {format(new Date(pin.locationGroup.endDate), "MMM d")}

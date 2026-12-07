@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNoExpiry } from "@wadzzo/schemas/pin-kind";
 import { format } from "date-fns";
 import {
   Calendar,
@@ -75,6 +76,8 @@ const KINDS: { id: Kind; label: string; icon: typeof MapIcon; hint: string }[] =
 ];
 
 const fmt = (d: Date | string) => format(new Date(d), "MMM d, yyyy");
+/** An end date; a landmark's (50+ years away) has none. */
+const fmtEnd = (d: Date | string) => (hasNoExpiry(d) ? "No expiry date" : fmt(d));
 const coords = (lat: number, lng: number) => `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -410,7 +413,7 @@ function GroupRow({
             <LayerTag layer={g.layer} />
           </span>
           <span className="text-muted-foreground mt-0.5 block truncate text-xs">
-            {fmt(g.startDate)} → {fmt(g.endDate)} · {plural(g.locations.length, "pin")} ·{" "}
+            {fmt(g.startDate)} → {fmtEnd(g.endDate)} · {plural(g.locations.length, "pin")} ·{" "}
             {collected.toLocaleString()} collected
           </span>
         </button>
@@ -716,7 +719,7 @@ function HotspotRow({
           </span>
           <span className="text-muted-foreground mt-0.5 block truncate text-xs">
             Every {plural(h.dropEveryDays, "day")} · pins last {plural(h.pinDurationDays, "day")} ·
-            until {fmt(h.hotspotEndDate)} · {plural(h.locationGroups.length, "drop")} ·{" "}
+            until {fmtEnd(h.hotspotEndDate)} · {plural(h.locationGroups.length, "drop")} ·{" "}
             {collected.toLocaleString()} collected
           </span>
         </button>
@@ -903,7 +906,7 @@ function HotspotDropRow({
         aria-label={`Select drop from ${fmt(g.startDate)}`}
       />
       <span className="min-w-0 flex-1 truncate">
-        {fmt(g.startDate)} → {fmt(g.endDate)}
+        {fmt(g.startDate)} → {fmtEnd(g.endDate)}
         <span className="text-muted-foreground">
           {" "}
           · {plural(g.locations.length, "pin")} · {got.toLocaleString()} collected

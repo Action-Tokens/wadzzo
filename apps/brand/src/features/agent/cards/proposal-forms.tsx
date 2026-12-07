@@ -1,5 +1,6 @@
 "use client";
 
+import { pinKindChoices, pinTypeLabel } from "@wadzzo/schemas/pin-kind";
 import { format } from "date-fns";
 import { useState } from "react";
 
@@ -190,7 +191,9 @@ export const HOTSPOT_FIELDS: FieldSpec[] = [
 
 // ─── New pins: which places, with which settings ────────────────────────────
 
-const PIN_TYPES: PinDefaults["type"][] = ["LANDMARK", "EVENT", "EXPERIENCE", "LAUNCH", "OTHER"];
+/** General and Event, Landmark for places that never expire, and a type the place already has. */
+const pinTypes = (current: PinDefaults["type"]) =>
+  [...new Set([...pinKindChoices(current), "LANDMARK"])] as PinDefaults["type"][];
 
 export function PlacePicker({
   items,
@@ -316,9 +319,9 @@ export function PinSettings({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {PIN_TYPES.map((t) => (
+                {pinTypes(value.type).map((t) => (
                   <SelectItem key={t} value={t}>
-                    {t.charAt(0) + t.slice(1).toLowerCase()}
+                    {pinTypeLabel(t)}
                   </SelectItem>
                 ))}
               </SelectContent>

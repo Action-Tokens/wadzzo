@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNoExpiry } from "@wadzzo/schemas/pin-kind";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   Check as CheckIcon,
@@ -196,7 +197,11 @@ function Body({
 
               <dl className="bg-card border-foreground/10 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[1.4rem] border-2 p-4 text-sm">
                 <Item label="Starts">{format(new Date(g.startDate), "MMM d, yyyy · p")}</Item>
-                <Item label="Ends">{format(new Date(g.endDate), "MMM d, yyyy · p")}</Item>
+                <Item label="Ends">
+                  {hasNoExpiry(g.endDate)
+                    ? "No expiry date"
+                    : format(new Date(g.endDate), "MMM d, yyyy · p")}
+                </Item>
                 <Item label="Collection limit">
                   {g.limit > 0
                     ? `${g.remaining.toLocaleString()} of ${g.limit.toLocaleString()} left`
