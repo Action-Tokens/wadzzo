@@ -34,7 +34,11 @@ the Schedule tab inside a stray "Advanced Settings" heading, and the Edit pin pa
   100 years); its "How long each pin runs" shows "No expiry date".
 - **Fill with AI**: if it picks Landmark, the tick turns on.
 - **Hotspot forms** (new and edit, brand and admin) get the General / Event picker without the tick
-  (hotspot drops are short-lived by design).
+  (hotspot drops are short-lived by design), and the same four sections: Details (title,
+  description, link, layer on edit), Look (cover image + pin look), Collect (manual / auto, limits,
+  multi pin), Schedule (pin type, dates, drop frequency, how long each pin stays).
+- Trail stops (the quick "New stop" dialog) and events keep their own short layouts: a stop runs
+  until its trail ends and has no type picker.
 - **Showing "No expiry date"**: anywhere the portal shows a drop's end date (pins list, pin review),
   an end date 50+ years away reads "No expiry date" instead of "2126". This also covers the
   Clinton drops extended by hand. The website embed hides "Ends in …" for them.

@@ -2,7 +2,15 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
-import { CalendarClock, Hexagon, Loader2, Settings, Sparkles, UserRound } from "lucide-react";
+import {
+  CalendarClock,
+  Hexagon,
+  ImageIcon,
+  Loader2,
+  Settings,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -421,7 +429,92 @@ function HotspotForm({
           }}
         />
 
-        <FormSection title="How fans collect it" icon={Settings}>
+        <FormSection
+          title="Pin details"
+          icon={Sparkles}
+          description="Every drop from this hotspot shares these details."
+        >
+          <Field
+            label="Title"
+            htmlFor="title"
+            required
+            error={errors.title?.message}
+            action={
+              <AiTextButton
+                form="hotspot"
+                field="title"
+                maxChars={60}
+                value={values.title ?? ""}
+                context={aiContext}
+                onChange={(t) => setValue("title", t, { shouldValidate: true })}
+              />
+            }
+          >
+            <Input id="title" placeholder="A catchy name fans will see" {...register("title")} />
+          </Field>
+          <Field
+            label="Description"
+            htmlFor="description"
+            error={errors.description?.message}
+            action={
+              <AiTextButton
+                form="hotspot"
+                field="description"
+                value={values.description ?? ""}
+                context={aiContext}
+                onChange={(t) => setValue("description", t)}
+              />
+            }
+          >
+            <Textarea
+              id="description"
+              rows={4}
+              className="resize-none"
+              placeholder="What makes this drop worth walking to?"
+              {...register("description")}
+            />
+          </Field>
+          <Field
+            label="Link"
+            htmlFor="url"
+            error={errors.url?.message}
+            hint="Optional — where the pin sends fans."
+          >
+            <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
+          </Field>
+        </FormSection>
+
+        {selectedCreatorId ? (
+          <PinLookSection
+            value={look}
+            onChange={setLook}
+            autoCollect={collectionMode === "auto"}
+            pinImage={values.image}
+            creatorId={selectedCreatorId}
+            brandImage={selectedCreator?.profileUrl ?? null}
+          >
+            <ImageUploadField
+              value={values.image}
+              onChange={(url) => setValue("image", url)}
+              ai={{ form: "hotspot", suggestedPrompt: imagePrompt }}
+            />
+          </PinLookSection>
+        ) : (
+          // The look needs the brand's shapes; the cover image doesn't.
+          <FormSection title="Look" icon={ImageIcon}>
+            <ImageUploadField
+              value={values.image}
+              onChange={(url) => setValue("image", url)}
+              ai={{ form: "hotspot", suggestedPrompt: imagePrompt }}
+            />
+          </FormSection>
+        )}
+
+        <FormSection
+          title="Collect"
+          icon={Settings}
+          description="How fans collect it, who can, how many, and what they get."
+        >
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Collection mode">
             {(
               [
@@ -447,6 +540,17 @@ function HotspotForm({
               </button>
             ))}
           </div>
+          <TiersOptions creatorId={selectedCreatorId} />
+          {assetsQuery.data && (
+            <CollectionInputs
+              setSelectedToken={setSelectedToken}
+              setRemainingBalance={setRemainingBalance}
+              assetsQuery={assetsQuery as Parameters<typeof CollectionInputs>[0]["assetsQuery"]}
+              selectedToken={selectedToken}
+              remainingBalance={remainingBalance}
+            />
+          )}
+          <MultiPinRow />
         </FormSection>
 
         <FormSection
@@ -454,6 +558,7 @@ function HotspotForm({
           icon={CalendarClock}
           description="When the hotspot is active, how often it drops, and how long each pin stays live."
         >
+          <PinKindField landmark={false} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Drop frequency" hint="How often new pins appear inside the area.">
               <Controller
@@ -532,96 +637,6 @@ function HotspotForm({
               />
             </Field>
           </div>
-        </FormSection>
-
-        <FormSection
-          title="Pin details"
-          icon={Sparkles}
-          description="Every drop from this hotspot shares these details."
-        >
-          <Field
-            label="Title"
-            htmlFor="title"
-            required
-            error={errors.title?.message}
-            action={
-              <AiTextButton
-                form="hotspot"
-                field="title"
-                maxChars={60}
-                value={values.title ?? ""}
-                context={aiContext}
-                onChange={(t) => setValue("title", t, { shouldValidate: true })}
-              />
-            }
-          >
-            <Input id="title" placeholder="A catchy name fans will see" {...register("title")} />
-          </Field>
-          <Field
-            label="Description"
-            htmlFor="description"
-            error={errors.description?.message}
-            action={
-              <AiTextButton
-                form="hotspot"
-                field="description"
-                value={values.description ?? ""}
-                context={aiContext}
-                onChange={(t) => setValue("description", t)}
-              />
-            }
-          >
-            <Textarea
-              id="description"
-              rows={4}
-              className="resize-none"
-              placeholder="What makes this drop worth walking to?"
-              {...register("description")}
-            />
-          </Field>
-          <Field
-            label="Link"
-            htmlFor="url"
-            error={errors.url?.message}
-            hint="Optional — where the pin sends fans."
-          >
-            <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
-          </Field>
-          <PinKindField landmark={false} />
-          <ImageUploadField
-            value={values.image}
-            onChange={(url) => setValue("image", url)}
-            ai={{ form: "hotspot", suggestedPrompt: imagePrompt }}
-          />
-        </FormSection>
-
-        {selectedCreatorId && (
-          <PinLookSection
-            value={look}
-            onChange={setLook}
-            autoCollect={collectionMode === "auto"}
-            pinImage={values.image}
-            creatorId={selectedCreatorId}
-            brandImage={selectedCreator?.profileUrl ?? null}
-          />
-        )}
-
-        <FormSection
-          title="Collection & tier"
-          icon={Settings}
-          description="Who can collect it, how many, and what they get."
-        >
-          <TiersOptions creatorId={selectedCreatorId} />
-          {assetsQuery.data && (
-            <CollectionInputs
-              setSelectedToken={setSelectedToken}
-              setRemainingBalance={setRemainingBalance}
-              assetsQuery={assetsQuery as Parameters<typeof CollectionInputs>[0]["assetsQuery"]}
-              selectedToken={selectedToken}
-              remainingBalance={remainingBalance}
-            />
-          )}
-          <MultiPinRow />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
