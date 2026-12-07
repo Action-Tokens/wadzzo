@@ -42,7 +42,7 @@ export function presentDesign(
   if (!row) return null;
   return {
     id: row.id,
-    // Unpublishing clears publishedBy (see customMaps().summaries).
+    // Unpublishing clears publishedBy (see customMaps().unpublish).
     published: row.publishedBy !== null,
     version: row.publishedVersion,
     has3d: templateSupports3d(row.template),
@@ -93,19 +93,6 @@ export function layerFilterWhere(layer: string | undefined): Prisma.LocationGrou
     .filter(Boolean)
     .slice(0, 50);
   return ids.length ? { layerId: { in: ids } } : { layerId: null };
-}
-
-/**
- * Which drops show on a map (docs/map-editor D6, §6.2): regular ones always; a layer's only when
- * the layer is on all maps (linked to none and not `onDefault`), or on this one. "default" (no
- * custom map) takes the layers marked `onDefault`. `undefined` (older app builds that don't send
- * a map) filters nothing, as before.
- *
- * Works for any model with `layerId` + `layer` (pins' location groups, hotspots, trails).
- */
-export function layerMapWhere(_map: string | undefined): Record<string, never> {
-  // Layers no longer pick maps (docs/layers, layer designs): an older app's `map` filters nothing.
-  return {};
 }
 
 /** A fan-map chip: one brand's layer, with its brand's name and how many live drops it has. */

@@ -12,9 +12,7 @@ import {
 } from "@wadzzo/map-style";
 import { logAudit } from "@wadzzo/platform/server";
 import {
-  clearLiveSchema,
   createMapSchema,
-  listMapsSchema,
   mapOwnerSchema,
   mapIdInput,
   publishMapSchema,
@@ -181,41 +179,6 @@ export const customMapRouter = createTRPCRouter({
     })),
   ),
 
-  /**
-   * Maps without their documents. `owner`: "me" (default), "platform" (admins), a brand an
-   * admin acts for, or "all" (admins: every map on the platform).
-   */
-  list: protectedProcedure.input(listMapsSchema.optional()).query(async ({ ctx, input }) => {
-    const owner = input?.owner ?? "me";
-    if (owner === "all") {
-      if (!(await getPlatformAdmin(ctx)))
-        throw new AppError(ErrorCodes.AUTH_ADMIN_ONLY, {
-          message: "Only admins can see every map",
-        });
-      const platformId = ctx.platform.isRoot ? input?.platformId : ctx.platform.id;
-      return service(ctx).summaries(platformId ? { platformId } : {});
-    }
-    return service(ctx).list(await resolveOwner(ctx, owner, input?.platformId));
-  }),
-
-  /**
-   * The maps a brand's switcher and layer dialog offer (docs/map-editor P2, §7.1): the brand's
-   * own maps (drafts too, so they can be opened) and its platform's published maps.
-   */
-  available: protectedProcedure
-    .input(z.object({ creatorId: z.string().optional() }).optional())
-    .query(async ({ ctx, input }) => {
-      const brand = await resolveActingBrand(ctx, input?.creatorId);
-      const rows = await service(ctx).summaries({
-        platformId: brand.platformId,
-        OR: [{ creatorId: brand.creatorId }, { creatorId: null, publishedBy: { not: null } }],
-      });
-      return {
-        mine: rows.filter((r) => r.creatorId === brand.creatorId),
-        platform: rows.filter((r) => r.creatorId === null),
-      };
-    }),
-
   /** The owner's base look (docs/layers, layer designs), to open or make it: its id, or null. */
   baseId: protectedProcedure
     .input(z.object({ owner: mapOwnerSchema, platformId: z.string().optional() }))
@@ -260,8 +223,8 @@ export const customMapRouter = createTRPCRouter({
       description: input.description,
       doc,
       userId: ctx.session.user.id,
-      layerId: input.for && "layerId" in input.for ? input.for.layerId : undefined,
-      base: Boolean(input.for && "base" in input.for),
+      layerId: "layerId" in input.for ? input.for.layerId : undefined,
+      base: "base" in input.for,
     });
   }),
 
@@ -283,37 +246,18 @@ export const customMapRouter = createTRPCRouter({
     return service(ctx).validate(map.id);
   }),
 
-  /** Publishes the saved draft as a new version (and makes it live when asked). */
+  /** Publishes the saved draft as a new version. */
   publish: protectedProcedure.input(publishMapSchema).mutation(async ({ ctx, input }) => {
     const map = await loadMapForEdit(ctx, input.id);
     if (input.thumbnailUrl && !isOwnS3Url(input.thumbnailUrl))
       throw new AppError(ErrorCodes.VALIDATION_FAILED, { message: "Upload the thumbnail first" });
-    const maps = service(ctx);
-    const result = await maps.publish(map.id, {
+    const result = await service(ctx).publish(map.id, {
       note: input.note,
       thumbnailUrl: input.thumbnailUrl,
       userId: ctx.session.user.id,
     });
-    if (input.setLive) await maps.setLive(map.id);
-    await auditIfAdmin(ctx, map, "publish", {
-      version: result.version,
-      setLive: Boolean(input.setLive),
-    });
-    return { ...result, isLive: Boolean(input.setLive) };
-  }),
-
-  /** Makes a published map its owner's live map. */
-  setLive: protectedProcedure.input(mapIdInput).mutation(async ({ ctx, input }) => {
-    const map = await loadMapForEdit(ctx, input.id);
-    const result = await service(ctx).setLive(map.id);
-    await auditIfAdmin(ctx, map, "setLive");
+    await auditIfAdmin(ctx, map, "publish", { version: result.version });
     return result;
-  }),
-
-  /** The owner goes back to the Default map (no live custom map). */
-  clearLive: protectedProcedure.input(clearLiveSchema).mutation(async ({ ctx, input }) => {
-    const owner = await resolveOwner(ctx, input.owner, input.platformId);
-    return service(ctx).clearLive(owner);
   }),
 
   /** Takes a map off every viewer (it stays as a draft). */
@@ -333,12 +277,6 @@ export const customMapRouter = createTRPCRouter({
   revert: protectedProcedure.input(revertMapSchema).mutation(async ({ ctx, input }) => {
     const map = await loadMapForEdit(ctx, input.id);
     return service(ctx).revert(map.id, input.version, ctx.session.user.id);
-  }),
-
-  /** What deleting would change, for the confirmation ("3 layers will show on all maps"). */
-  deletePreview: protectedProcedure.input(mapIdInput).query(async ({ ctx, input }) => {
-    const map = await loadMapForEdit(ctx, input.id);
-    return service(ctx).deletePreview(map.id);
   }),
 
   delete: protectedProcedure.input(mapIdInput).mutation(async ({ ctx, input }) => {

@@ -811,10 +811,6 @@ model PinLayer {
     locationGroups LocationGroup[]
     hotspots       Hotspot[]
     trails         Trail[]
-    /// Maps this layer shows on (docs/map-editor D6). None (and not onDefault) = all maps.
-    maps           PinLayerMap[]
-    /// Shows on the Default map (no custom map). With no `maps` either, the layer is on all maps.
-    onDefault      Boolean       @default(false)
     /// This layer's own map design, if it has one (docs/layers, layer designs).
     design         CustomMap?    @relation("LayerDesign")
 
@@ -1585,10 +1581,6 @@ model MapEmbed {
     // Hostnames allowed to frame this embed; empty = any site.
     allowedDomains String[] @default([])
 
-    /// The custom map shown (docs/map-editor §7.3). Null = the brand's live map, or Default.
-    mapId String?
-    map   CustomMap? @relation(fields: [mapId], references: [id], onDelete: SetNull)
-
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
@@ -2034,8 +2026,6 @@ model CustomMap {
     updatedAt DateTime @updatedAt
 
     versions CustomMapVersion[]
-    layers   PinLayerMap[]
-    embeds   MapEmbed[]
 
     @@index([platformId])
     @@index([creatorId])
@@ -2056,15 +2046,4 @@ model CustomMapVersion {
     createdAt   DateTime  @default(now())
 
     @@unique([mapId, version])
-}
-
-/// Which maps a pin layer shows on (docs/map-editor D6). No rows = all maps.
-model PinLayerMap {
-    layerId String
-    layer   PinLayer  @relation(fields: [layerId], references: [id], onDelete: Cascade)
-    mapId   String
-    map     CustomMap @relation(fields: [mapId], references: [id], onDelete: Cascade)
-
-    @@id([layerId, mapId])
-    @@index([mapId])
 }

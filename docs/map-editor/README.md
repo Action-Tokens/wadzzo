@@ -5,6 +5,13 @@ picking up this work: read this file top to bottom, then the "Before you start" 
 from the first unchecked task in [Phases](#phases). Update the checkboxes and the
 [Progress log](#progress-log) as you go. Code comments that say `docs/map-editor` point here.
 
+> **Superseded in part (2026-12-07): layer designs.** A map design now belongs to a pin layer (turning
+> the layer on loads it) or is its owner's base look; layers no longer pick maps and there is no map
+> switcher. D6, D7, P1–P3 and §7 below are replaced by
+> `docs/superpowers/specs/2026-12-07-layers-own-map-designs-design.md` and `docs/layers/README.md`
+> (Layer designs). `PinLayerMap`, `PinLayer.onDefault`, `MapEmbed.mapId`, `maps.custom.list` /
+> `available` / `setLive` / `clearLive` and `layerVisibleOnMap` are gone. The editor itself (§8) is unchanged.
+
 ---
 
 ## 1. Goal in one paragraph
@@ -26,8 +33,8 @@ our database and are served by our API, so only our platforms can use them.
 | D3 | **Several maps per owner, one is live** (the default). Every publish keeps a version, so rollback is possible. |
 | D4 | Published maps show in the **brand portal, public web app (apps/ar) and embeds**. |
 | D5 | **Mobile: not now.** Mobile keeps today's map. Design the API so mobile can adopt it later (`@rnmapbox` `styleJSON`). Never break the App Store build's API contract. |
-| D6 | **Layers pick their maps.** A `PinLayer` can be linked to one or more maps, or none, which means **All maps**. A linked layer's pins show only when one of those maps is active and the layer is on. Regular pins (no layer) show on every map. |
-| D7 | Viewers get a **map switcher** next to the layer switcher. The live map is the default. The layer list filters to fit the active map. |
+| D6 | *(Superseded 2026-12-07: layer designs.)* **Layers pick their maps.** A `PinLayer` can be linked to one or more maps, or none, which means **All maps**. A linked layer's pins show only when one of those maps is active and the layer is on. Regular pins (no layer) show on every map. |
+| D7 | *(Superseded 2026-12-07: layer designs.)* Viewers get a **map switcher** next to the layer switcher. The live map is the default. The layer list filters to fit the active map. |
 | D8 | **Build our own editor UI** on mapbox-gl, using open-source libraries (terra-draw, `@mapbox/mapbox-gl-style-spec`, etc.) and **borrowing ideas and small code pieces from Maputnik** (MIT, with credit). Don't fork or embed Maputnik as a whole, and don't embed Mapbox Studio (it can't be embedded, and doing so would share our account). |
 | D9 | **Two editor modes:** **Simple** (brand-friendly controls) and **Advanced** (Maputnik parity: every layer property, expressions, filters, sources, JSON editor, inspect, debug). Advanced is open to admins and to any brand that turns it on. |
 | D10 | Each map has a **light** and a **dark** look, edited in the same editor with a theme toggle. Drawn content is shared by both; its colours can be set per theme. |
@@ -37,9 +44,9 @@ our database and are served by our API, so only our platforms can use them.
 
 | # | Default | Why |
 |---|---|---|
-| P1 | Fan-facing switcher (apps/ar) lists the platform's **published platform maps**, plus **brand maps the brand marked "Listed"** (`listed = true`). Unlisted brand maps are used only by that brand's portal and embeds. | Stops the fan switcher filling up with brand drafts. |
-| P2 | A brand's layer can link to the brand's **own maps** and to its **platform's maps**. | A brand's layers usually belong on its own maps; platform maps are shared. |
-| P3 | The **"Default" map** (today's Wadzzo 3D style, with no custom map) is always in the switcher. Layers with no links show on it; layers with links don't. | Keeps today's behaviour for everything not linked. |
+| P1 | *(Superseded 2026-12-07.)* Fan-facing switcher (apps/ar) lists the platform's **published platform maps**, plus **brand maps the brand marked "Listed"** (`listed = true`). Unlisted brand maps are used only by that brand's portal and embeds. | Stops the fan switcher filling up with brand drafts. |
+| P2 | *(Superseded 2026-12-07.)* A brand's layer can link to the brand's **own maps** and to its **platform's maps**. | A brand's layers usually belong on its own maps; platform maps are shared. |
+| P3 | *(Superseded 2026-12-07.)* The **"Default" map** (today's Wadzzo 3D style, with no custom map) is always in the switcher. Layers with no links show on it; layers with links don't. | Keeps today's behaviour for everything not linked. |
 | P4 | Limits: 20 maps per brand, 50 platform maps per platform, draft document ≤ 2 MB, ≤ 5,000 drawn features per map, 50 versions kept per map (oldest pruned, except the live one). | Keeps the database and page loads small. |
 | P5 | No real-time collaboration. One person edits at a time; saves use an optimistic revision number and show a conflict dialog. | Much simpler; good enough for v1. |
 
@@ -360,6 +367,8 @@ config properties, plus the user's own layers in slots. The Standard style JSON 
 ---
 
 ## 7. Viewer integration (non-editor)
+
+> Superseded 2026-12-07 by layer designs (`docs/layers/README.md`). Kept for history.
 
 ### 7.1 Brand portal `/pins`
 
@@ -1028,3 +1037,8 @@ Add one line per working session: date, agent/person, what was done, what's next
 - "AI test" was published to v1 on the local-dev DB by a script: that database is ~12 KB/s from
   the owner's machine, so the Publish button's 5 s transaction times out there (not a code bug;
   production is near its database).
+- 2026-12-07: **Layer designs** (spec `docs/superpowers/specs/2026-12-07-layers-own-map-designs-design.md`,
+  plan `docs/superpowers/plans/2026-12-07-layers-own-map-designs.md`). Every design belongs to a layer
+  or is a base look; the brand portal's Layers panel, the fan web and mobile load a layer's design
+  when it's turned on. Map lists, Show on maps, set live and the map switchers are removed;
+  `2026-12-07-drop-layer-map-links.sql` drops the old links after deploy.

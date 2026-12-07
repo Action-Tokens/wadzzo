@@ -21,12 +21,6 @@ export const mapIdInput = z.object({ id: z.string().min(1) });
 const name = z.string().trim().min(1, "Give the map a name").max(MAP_LIMITS.nameLength);
 const description = z.string().trim().max(MAP_LIMITS.descriptionLength);
 
-export const listMapsSchema = z.object({
-  owner: z.union([mapOwnerSchema, z.literal("all")]).default("me"),
-  /** Root admins on the root deployment: which platform. */
-  platformId: z.string().optional(),
-});
-
 export const createMapSchema = z.object({
   name,
   description: description.optional(),
@@ -41,9 +35,7 @@ export const createMapSchema = z.object({
    * What the design is for (docs/layers, layer designs): a pin layer (the owner is the layer's
    * brand), or the owner's base look (shown when no designed layer is on).
    */
-  for: z
-    .union([z.object({ layerId: z.string().min(1) }), z.object({ base: z.literal(true) })])
-    .optional(),
+  for: z.union([z.object({ layerId: z.string().min(1) }), z.object({ base: z.literal(true) })]),
 });
 
 export const renameMapSchema = z.object({
@@ -67,12 +59,6 @@ export const publishMapSchema = z.object({
   note: z.string().trim().max(500).optional(),
   /** Uploaded first through the S3 router; must be one of our bucket's URLs. */
   thumbnailUrl: z.string().url().optional(),
-  setLive: z.boolean().optional(),
-});
-
-export const clearLiveSchema = z.object({
-  owner: mapOwnerSchema.default("me"),
-  platformId: z.string().optional(),
 });
 
 export const revertMapSchema = z.object({
@@ -80,5 +66,3 @@ export const revertMapSchema = z.object({
   version: z.number().int().min(1),
 });
 
-/** The maps a layer shows on (docs/map-editor D6): empty = all maps. */
-export const layerMapIdsSchema = z.array(z.string().min(1)).max(50);

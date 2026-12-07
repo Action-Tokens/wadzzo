@@ -80,25 +80,12 @@ export const layerFieldsSchema = z.object({
 });
 export type LayerFields = z.infer<typeof layerFieldsSchema>;
 
-/**
- * The maps a layer shows on (docs/map-editor D6): custom map ids, plus "default" for the Default
- * map. Empty = all maps. Left out on an update = no change.
- */
-export const layerMapIds = z.array(z.string().min(1).max(64)).max(50).optional();
-
-/**
- * A new layer: an admin working on a brand's map passes the brand; brands leave it out. A layer
- * no longer picks maps (docs/layers, layer designs); `mapIds` from an older client is dropped.
- */
+/** A new layer: an admin working on a brand's map passes the brand; brands leave it out. */
 export const createLayerSchema = layerFieldsSchema.extend({
   creatorId: z.string().min(1).optional(),
-  /** @deprecated Ignored: layers no longer pick maps. Removed once no client sends it. */
-  mapIds: layerMapIds,
 });
 export const updateLayerSchema = layerFieldsSchema.extend({
   id: z.string().min(1),
-  /** @deprecated Ignored: layers no longer pick maps. Removed once no client sends it. */
-  mapIds: layerMapIds,
 });
 
 /**

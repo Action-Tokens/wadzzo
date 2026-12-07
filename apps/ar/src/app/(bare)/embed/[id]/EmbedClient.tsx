@@ -1,6 +1,5 @@
 "use client";
 
-import { DEFAULT_MAP } from "@wadzzo/map-style";
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns";
@@ -147,8 +146,6 @@ export function EmbedClient({
       ...(area ?? {}),
       types: config.pinTypes.length ? config.pinTypes : undefined,
       brandId: brandFilter(config),
-      // Layers linked to other maps stay off this one (docs/map-editor D6).
-      map: customMap?.id ?? DEFAULT_MAP,
     },
     {
       enabled: area != null,

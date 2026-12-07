@@ -17,7 +17,6 @@ import { AppError, ErrorCodes } from "@wadzzo/errors";
 import {
   LAYER_REF_SELECT,
   layerFilterWhere,
-  layerMapWhere,
   mapLayerChips,
 } from "../../shared/layers";
 
@@ -201,10 +200,7 @@ const areaInput = z.object({
    * getting layer pins (its contract doesn't change).
    */
   layer: z.string().min(1).max(1000).optional(),
-  /**
-   * The map shown (docs/map-editor §6.2): a custom map's id or "default". Layers linked to other
-   * maps are left out. Left out = no map filtering (older app builds), as before.
-   */
+  /** Sent by older app builds (the map they showed). Ignored: layers no longer pick maps. */
   map: z.string().min(1).max(64).optional(),
 });
 
@@ -622,7 +618,6 @@ export const pinsRouter = createTRPCRouter({
           ...(input?.types?.length ? { type: { in: input.types } } : {}),
           ...(input?.brandId ? { creatorId: input.brandId } : {}),
           ...layerFilterWhere(input?.layer),
-          ...layerMapWhere(input?.map),
           locations: { some: locationWhere },
         },
         include: box
@@ -661,7 +656,6 @@ export const pinsRouter = createTRPCRouter({
       const box = area ? boundingBox(area) : null;
       return mapLayerChips(ctx.db, {
         ...liveGroupWhere(ctx),
-        ...layerMapWhere(input?.map),
         locations: { some: { hidden: false, ...(box ?? {}) } },
       });
     }),

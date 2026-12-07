@@ -215,7 +215,7 @@ export function TopBar({
   onErrorsOpen: (open: boolean) => void;
   onCompare: () => void;
   onExit: () => void;
-  onPublish: (setLive: boolean) => void;
+  onPublish: () => void;
   onVersions: () => void;
   onSettings: () => void;
   onHelp: () => void;
@@ -379,7 +379,7 @@ export function TopBar({
           <Upload className="size-4" /> Publish <ChevronDown className="size-3.5" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => onPublish(false)}>Publish</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onPublish}>Publish</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onVersions}>
             <History /> Version history

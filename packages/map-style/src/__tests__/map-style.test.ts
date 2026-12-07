@@ -5,9 +5,7 @@ import {
   buildMap,
   buildStyle,
   cleanImportedStyle,
-  DEFAULT_MAP,
   isAllowedStyleUrl,
-  layerVisibleOnMap,
   MAP_LIMITS,
   mapDocSchema,
   resolveDrawStyle,
@@ -296,24 +294,6 @@ describe("mapDocSchema", () => {
     expect(() =>
       mapDocSchema.parse({ ...doc(), drawings: [{ ...drawLayer(), id: "bad id" }] }),
     ).toThrow();
-  });
-});
-
-describe("layerVisibleOnMap (D6 + P3)", () => {
-  it.each([
-    [[], DEFAULT_MAP, true],
-    [[], "m1", true],
-    [["m1"], DEFAULT_MAP, false],
-    [["m1"], "m1", true],
-    [["m1"], "m2", false],
-    [["m1", "m2"], "m2", true],
-    // Default can be one of the maps: Default only, or Default and custom maps.
-    [[DEFAULT_MAP], DEFAULT_MAP, true],
-    [[DEFAULT_MAP], "m1", false],
-    [[DEFAULT_MAP, "m1"], "m1", true],
-    [[DEFAULT_MAP, "m1"], "m2", false],
-  ] as const)("links %j on %s → %s", (links, active, shown) => {
-    expect(layerVisibleOnMap(links, active)).toBe(shown);
   });
 });
 

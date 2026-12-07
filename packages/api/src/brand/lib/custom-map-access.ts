@@ -103,38 +103,3 @@ export async function loadMapForEdit(ctx: MapCtx, id: string) {
   if (!access) throw notFound();
   return { ...map, viaAdmin: access.viaAdmin };
 }
-
-/**
- * Checks the maps a layer may be linked to (docs/map-editor P2): the layer's brand's own maps and
- * its platform's maps. Returns the ids, deduplicated.
- */
-export async function checkLayerMaps(
-  db: Pick<Db, "customMap">,
-  layer: { creatorId: string; platformId: string },
-  mapIds: readonly string[],
-  /** Maps the layer is already on: kept even if they're unpublished now. */
-  keep: readonly string[] = [],
-): Promise<string[]> {
-  const ids = [...new Set(mapIds)];
-  if (!ids.length) return [];
-  const maps = await db.customMap.findMany({
-    where: { id: { in: ids } },
-    select: { ...ACCESS_SELECT, name: true, publishedBy: true },
-  });
-  const ok = maps.filter(
-    (m) =>
-      m.platformId === layer.platformId &&
-      (m.creatorId === null || m.creatorId === layer.creatorId),
-  );
-  if (ok.length !== ids.length)
-    throw new AppError(ErrorCodes.VALIDATION_FAILED, {
-      message: "A layer can show on the brand's own maps and its platform's maps only",
-    });
-  // A draft has no published look to show the layer on: publish it first.
-  const draft = ok.find((m) => m.publishedBy === null && !keep.includes(m.id));
-  if (draft)
-    throw new AppError(ErrorCodes.VALIDATION_FAILED, {
-      message: `Publish "${draft.name}" first to add layers to it`,
-    });
-  return ids;
-}

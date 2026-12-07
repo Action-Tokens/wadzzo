@@ -17,42 +17,6 @@ import {
 
 import type { MapOwner } from "../lib/custom-map-access";
 
-/** The columns of a map without its (big) draft and published styles. */
-export const MAP_SUMMARY_SELECT = {
-  id: true,
-  platformId: true,
-  creatorId: true,
-  name: true,
-  description: true,
-  template: true,
-  listed: true,
-  isLive: true,
-  publishedVersion: true,
-  publishedAt: true,
-  draftUpdatedAt: true,
-  thumbnailUrl: true,
-  createdAt: true,
-  updatedAt: true,
-  creator: { select: { name: true, profileUrl: true } },
-} as const;
-
-type SummaryRow = Prisma.CustomMapGetPayload<{ select: typeof MAP_SUMMARY_SELECT }>;
-
-/** A map row as list views show it. */
-export function presentSummary(row: SummaryRow & { published?: unknown }, hasPublished: boolean) {
-  const { creator, ...rest } = row;
-  return {
-    ...rest,
-    published: hasPublished,
-    owner: creator
-      ? { kind: "brand" as const, name: creator.name, logo: creator.profileUrl ?? null }
-      : { kind: "platform" as const, name: null, logo: null },
-    /** The draft changed after the last publish (or was never published). */
-    hasUnpublishedChanges: !row.publishedAt || row.draftUpdatedAt > row.publishedAt,
-  };
-}
-export type CustomMapSummary = ReturnType<typeof presentSummary>;
-
 const ownerWhere = (o: MapOwner) => ({ platformId: o.platformId, creatorId: o.creatorId });
 
 const invalid = (message: string, details?: Record<string, unknown>) =>
@@ -80,9 +44,6 @@ const emptyToNull = (s: string | null | undefined) => {
   return t === undefined || t === "" ? null : t;
 };
 
-const isUniqueViolation = (e: unknown) =>
-  e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
-
 export function customMaps(db: Db, opts: SanitizeOptions = {}) {
   async function find(id: string) {
     const row = await db.customMap.findUnique({ where: { id } });
@@ -97,23 +58,8 @@ export function customMaps(db: Db, opts: SanitizeOptions = {}) {
       throw invalid(`You can have up to ${limit} maps. Delete one you no longer use first.`);
   }
 
-  async function summaries(where: Prisma.CustomMapWhereInput) {
-    const rows = await db.customMap.findMany({
-      where,
-      select: { ...MAP_SUMMARY_SELECT, publishedBy: true },
-      orderBy: [{ isLive: "desc" }, { updatedAt: "desc" }],
-    });
-    // `published` is big; whether a map has one is publishedAt + version (unpublish clears publishedBy).
-    return rows.map(({ publishedBy, ...r }) => presentSummary(r, Boolean(publishedBy)));
-  }
-
   return {
     find,
-    summaries,
-
-    list(owner: MapOwner) {
-      return summaries(ownerWhere(owner));
-    },
 
     async get(id: string) {
       const row = await find(id);
@@ -286,38 +232,6 @@ export function customMaps(db: Db, opts: SanitizeOptions = {}) {
       });
     },
 
-    /** Makes a published map its owner's live (default) map. */
-    async setLive(id: string) {
-      const row = await find(id);
-      if (!row.published) throw invalid("Publish the map before making it live");
-      const owner = { platformId: row.platformId, creatorId: row.creatorId };
-      const run = () =>
-        db.$transaction(async (tx) => {
-          await tx.customMap.updateMany({
-            where: { ...ownerWhere(owner), isLive: true, NOT: { id } },
-            data: { isLive: false },
-          });
-          await tx.customMap.update({ where: { id }, data: { isLive: true } });
-        });
-      try {
-        await run();
-      } catch (e) {
-        // Two "set live" at once: the partial unique index stops the second; try once more.
-        if (!isUniqueViolation(e)) throw e;
-        await run();
-      }
-      return { id, isLive: true };
-    },
-
-    /** Back to Default: the owner has no live map. */
-    async clearLive(owner: MapOwner) {
-      await db.customMap.updateMany({
-        where: { ...ownerWhere(owner), isLive: true },
-        data: { isLive: false },
-      });
-      return { ok: true };
-    },
-
     /**
      * Takes a map off viewers. A base look stays the base look (live): unpublished, it just shows
      * nothing until it's published again.
@@ -358,25 +272,7 @@ export function customMaps(db: Db, opts: SanitizeOptions = {}) {
       return { rev: updated.draftRev };
     },
 
-    /** What deleting a map changes: layers that go back to "All maps", embeds that fall back. */
-    async deletePreview(id: string) {
-      const row = await db.customMap.findUnique({ where: { id }, select: { isLive: true } });
-      if (!row) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Map not found" });
-      const links = await db.pinLayerMap.findMany({
-        where: { mapId: id },
-        select: { layer: { select: { _count: { select: { maps: true } } } } },
-      });
-      const affectedEmbeds = await db.mapEmbed.count({ where: { mapId: id } });
-      return {
-        /** Linked only to this map: they show on every map once it's gone. */
-        affectedLayers: links.filter((l) => l.layer._count.maps === 1).length,
-        linkedLayers: links.length,
-        affectedEmbeds,
-        isLive: row.isLive,
-      };
-    },
-
-    /** Deletes a map; layer links cascade, embeds fall back to the live map. */
+    /** Deletes a map. */
     async remove(id: string) {
       await db.customMap.delete({ where: { id } });
       return { id };

@@ -75,8 +75,6 @@ function makeDb(
     maps?: Row[];
     creators?: Row[];
     admins?: Record<string, Site>;
-    links?: Row[];
-    embeds?: Row[];
     layers?: Row[];
   } = {},
 ) {
@@ -99,8 +97,6 @@ function makeDb(
   }));
   const versions: Row[] = [];
   const creators = seed.creators ?? [];
-  const links = seed.links ?? [];
-  const embeds = seed.embeds ?? [];
   const layers = seed.layers ?? [];
 
   const checkLive = () => {
@@ -221,20 +217,6 @@ function makeDb(
         async ({ where }: { where: { id: string } }) => layers.find((l) => l.id === where.id) ?? null,
       ),
     },
-    pinLayerMap: {
-      findMany: vi.fn(async ({ where }: { where: Row }) =>
-        links
-          .filter((l) => matches(l, where))
-          .map((l) => ({
-            layer: { _count: { maps: links.filter((x) => x.layerId === l.layerId).length } },
-          })),
-      ),
-    },
-    mapEmbed: {
-      count: vi.fn(
-        async ({ where }: { where: Row }) => embeds.filter((e) => matches(e, where)).length,
-      ),
-    },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
   };
   return db;
@@ -331,7 +313,6 @@ describe("who can open a map", () => {
       () => c.rename({ id: "mA", name: "x" }),
       () => c.saveDraft({ id: "mA", rev: 0, doc: doc() }),
       () => c.publish({ id: "mA" }),
-      () => c.setLive({ id: "mA" }),
       () => c.unpublish({ id: "mA" }),
       () => c.revert({ id: "mA", version: 1 }),
       () => c.delete({ id: "mA" }),
@@ -348,6 +329,7 @@ describe("creating", () => {
       name: " Night ",
       template: "streets",
       owner: "me",
+      for: { base: true },
     });
     expect(db.maps.find((m) => m.id === id)).toMatchObject({
       creatorId: "BRAND_A",
@@ -359,21 +341,25 @@ describe("creating", () => {
 
   it("only admins make platform maps; a root admin picks the platform", async () => {
     await expect(
-      makeCaller("BRAND_A", CLINTON, db).create({ name: "x", owner: "platform" }),
+      makeCaller("BRAND_A", CLINTON, db).create({ name: "x", owner: "platform", for: { base: true } }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     const local = await makeCaller("CLINTON_ADMIN", CLINTON, db).create({
       name: "x",
       owner: "platform",
       platformId: "wadzzo",
+      for: { base: true },
     });
     expect(db.maps.find((m) => m.id === local.id)).toMatchObject({
       platformId: "clintoncounty",
       creatorId: null,
     });
+    // One base look per owner: make room for the root admin's.
+    db.maps.splice(db.maps.findIndex((m) => m.id === local.id), 1);
     const root = await makeCaller("ROOT_ADMIN", WADZZO, db).create({
       name: "y",
       owner: "platform",
       platformId: "clintoncounty",
+      for: { base: true },
     });
     expect(db.maps.find((m) => m.id === root.id)).toMatchObject({
       platformId: "clintoncounty",
@@ -385,16 +371,22 @@ describe("creating", () => {
     const made = await makeCaller("CLINTON_ADMIN", CLINTON, db).create({
       name: "x",
       owner: { creatorId: "BRAND_B" },
+      for: { base: true },
     });
     expect(db.maps.find((m) => m.id === made.id)).toMatchObject({ creatorId: "BRAND_B" });
     await expect(
       makeCaller("CLINTON_ADMIN", CLINTON, db).create({
         name: "x",
         owner: { creatorId: "BRAND_W" },
+        for: { base: true },
       }),
     ).rejects.toMatchObject(NOT_FOUND);
     await expect(
-      makeCaller("BRAND_A", CLINTON, db).create({ name: "x", owner: { creatorId: "BRAND_B" } }),
+      makeCaller("BRAND_A", CLINTON, db).create({
+        name: "x",
+        owner: { creatorId: "BRAND_B" },
+        for: { base: true },
+      }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
@@ -403,10 +395,16 @@ describe("creating", () => {
       name: "Copy",
       owner: "me",
       fromMapId: "mA",
+      for: { base: true },
     });
     expect(db.maps.find((m) => m.id === id)!.draft).toEqual(doc());
     await expect(
-      makeCaller("BRAND_A", CLINTON, db).create({ name: "Copy", owner: "me", fromMapId: "mB" }),
+      makeCaller("BRAND_A", CLINTON, db).create({
+        name: "Copy",
+        owner: "me",
+        fromMapId: "mB",
+        for: { base: true },
+      }),
     ).rejects.toMatchObject(NOT_FOUND);
   });
 
@@ -421,7 +419,7 @@ describe("creating", () => {
       creators: CREATORS,
     });
     await expect(
-      makeCaller("BRAND_A", CLINTON, db).create({ name: "one more", owner: "me" }),
+      makeCaller("BRAND_A", CLINTON, db).create({ name: "one more", owner: "me", for: { base: true } }),
     ).rejects.toThrow(/up to 20/);
   });
 
@@ -432,36 +430,17 @@ describe("creating", () => {
       layers: [],
     };
     await expect(
-      makeCaller("BRAND_A", CLINTON, db).create({ name: "x", owner: "me", importStyle: bad }),
+      makeCaller("BRAND_A", CLINTON, db).create({
+        name: "x",
+        owner: "me",
+        importStyle: bad,
+        for: { base: true },
+      }),
     ).rejects.toThrow(/Only Mapbox/);
   });
 });
 
-describe("lists", () => {
-  it("a brand lists its own maps; an admin every map on the platform", async () => {
-    expect((await makeCaller("BRAND_A", CLINTON, db).list()).map((m) => m.id)).toEqual(["mA"]);
-    expect(
-      (await makeCaller("CLINTON_ADMIN", CLINTON, db).list({ owner: "platform" })).map((m) => m.id),
-    ).toEqual(["mP"]);
-    expect(
-      (await makeCaller("CLINTON_ADMIN", CLINTON, db).list({ owner: "all" }))
-        .map((m) => m.id)
-        .sort(),
-    ).toEqual(["mA", "mB", "mP"]);
-    await expect(makeCaller("BRAND_A", CLINTON, db).list({ owner: "all" })).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
-  });
-
-  it("`available` offers a brand its maps and the platform's published ones (P2)", async () => {
-    db.maps.find((m) => m.id === "mP")!.publishedBy = "CLINTON_ADMIN";
-    const r = await makeCaller("BRAND_A", CLINTON, db).available();
-    expect(r.mine.map((m) => m.id)).toEqual(["mA"]);
-    expect(r.platform.map((m) => m.id)).toEqual(["mP"]);
-  });
-});
-
-// ── drafts, publishing, live ──────────────────────────────────────────────────
+// ── drafts, publishing, base look ──────────────────────────────────────────────────
 
 describe("drafts", () => {
   it("saves with the current rev and refuses a stale one (conflict), unless forced", async () => {
@@ -491,18 +470,12 @@ describe("drafts", () => {
 });
 
 describe("publishing", () => {
-  it("publishes v1, v2… keeping each version, and can make it live", async () => {
+  it("publishes v1, v2… keeping each version", async () => {
     const c = makeCaller("BRAND_A", CLINTON, db);
-    expect(await c.publish({ id: "mA", note: "first" })).toMatchObject({
-      version: 1,
-      isLive: false,
-    });
-    expect(await c.publish({ id: "mA", setLive: true })).toMatchObject({
-      version: 2,
-      isLive: true,
-    });
+    expect(await c.publish({ id: "mA", note: "first" })).toMatchObject({ version: 1 });
+    expect(await c.publish({ id: "mA" })).toMatchObject({ version: 2 });
     const row = db.maps.find((m) => m.id === "mA")!;
-    expect(row).toMatchObject({ publishedVersion: 2, isLive: true, publishedBy: "BRAND_A" });
+    expect(row).toMatchObject({ publishedVersion: 2, publishedBy: "BRAND_A" });
     expect((row.published as { light: { layers: unknown[] } }).light.layers).toHaveLength(2);
     expect((await c.versions({ id: "mA" })).map((v) => v.version).sort()).toEqual([1, 2]);
   });
@@ -547,47 +520,13 @@ describe("publishing", () => {
   });
 });
 
-describe("the live map", () => {
-  it("one per owner: making another live unsets the first", async () => {
-    const admin = makeCaller("CLINTON_ADMIN", CLINTON, db);
-    const second = await admin.create({ name: "two", owner: "platform" });
-    await admin.publish({ id: "mP", setLive: true });
-    await admin.publish({ id: second.id });
-    await admin.setLive({ id: second.id });
-    expect(db.maps.filter((m) => m.isLive).map((m) => m.id)).toEqual([second.id]);
-    // Another owner's live map is untouched.
-    await makeCaller("BRAND_A", CLINTON, db).publish({ id: "mA", setLive: true });
-    expect(
-      db.maps
-        .filter((m) => m.isLive)
-        .map((m) => m.id)
-        .sort(),
-    ).toEqual([second.id, "mA"].sort());
-  });
-
-  it("must be published; unpublishing keeps the base look (it just shows nothing); clearLive goes back to Default", async () => {
-    const c = makeCaller("BRAND_A", CLINTON, db);
-    await expect(c.setLive({ id: "mA" })).rejects.toThrow(/Publish the map/);
-    await c.publish({ id: "mA", setLive: true });
-    await c.unpublish({ id: "mA" });
-    expect(db.maps.find((m) => m.id === "mA")).toMatchObject({ isLive: true, published: null });
-    await c.publish({ id: "mA", setLive: true });
-    await c.clearLive({ owner: "me" });
-    expect(db.maps.find((m) => m.id === "mA")!.isLive).toBe(false);
-  });
-
-  it("retries once when two set-live calls race (the unique index)", async () => {
+describe("the base look", () => {
+  it("unpublishing keeps the base look (it just shows nothing)", async () => {
+    db.maps.find((m) => m.id === "mA")!.isLive = true;
     const c = makeCaller("BRAND_A", CLINTON, db);
     await c.publish({ id: "mA" });
-    const real = db.$transaction.getMockImplementation()!;
-    db.$transaction
-      .mockImplementationOnce(() =>
-        Promise.reject(
-          new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "t" }),
-        ),
-      )
-      .mockImplementation(real);
-    await expect(c.setLive({ id: "mA" })).resolves.toMatchObject({ isLive: true });
+    await c.unpublish({ id: "mA" });
+    expect(db.maps.find((m) => m.id === "mA")).toMatchObject({ isLive: true, published: null });
   });
 });
 
@@ -602,25 +541,8 @@ describe("revert and delete", () => {
     await expect(c.revert({ id: "mA", version: 9 })).rejects.toMatchObject(NOT_FOUND);
   });
 
-  it("delete preview counts layers that go back to All maps and embeds that fall back", async () => {
-    db = makeDb({
-      maps: seedMaps(),
-      creators: CREATORS,
-      links: [
-        { layerId: "L1", mapId: "mA" },
-        { layerId: "L2", mapId: "mA" },
-        { layerId: "L2", mapId: "mP" },
-      ],
-      embeds: [{ id: "e1", mapId: "mA" }],
-    });
-    const c = makeCaller("BRAND_A", CLINTON, db);
-    expect(await c.deletePreview({ id: "mA" })).toEqual({
-      affectedLayers: 1,
-      linkedLayers: 2,
-      affectedEmbeds: 1,
-      isLive: false,
-    });
-    await c.delete({ id: "mA" });
+  it("deletes a map the caller can edit", async () => {
+    await makeCaller("BRAND_A", CLINTON, db).delete({ id: "mA" });
     expect(db.maps.map((m) => m.id)).not.toContain("mA");
   });
 });
@@ -701,24 +623,6 @@ describe("viewer maps and the style endpoint", () => {
     } finally {
       CLINTON.active = true;
     }
-  });
-});
-
-describe("layer ↔ map links (P2)", () => {
-  it("a brand's layer can use its own maps and its platform's, nothing else", async () => {
-    const { checkLayerMaps } = await import("../lib/custom-map-access");
-    const layer = { creatorId: "BRAND_A", platformId: "clintoncounty" };
-    // Unpublished maps can't get new layers; links the layer already has are kept.
-    await expect(checkLayerMaps(db as never, layer, ["mA"])).rejects.toThrow(
-      /Publish "A's map" first/,
-    );
-    expect(await checkLayerMaps(db as never, layer, ["mA"], ["mA"])).toEqual(["mA"]);
-    for (const m of db.maps) m.publishedBy = "x";
-    expect(await checkLayerMaps(db as never, layer, ["mA", "mP", "mA"])).toEqual(["mA", "mP"]);
-    expect(await checkLayerMaps(db as never, layer, [])).toEqual([]);
-    await expect(checkLayerMaps(db as never, layer, ["mB"])).rejects.toThrow(/own maps/);
-    await expect(checkLayerMaps(db as never, layer, ["mW"])).rejects.toThrow(/own maps/);
-    await expect(checkLayerMaps(db as never, layer, ["gone"])).rejects.toThrow(/own maps/);
   });
 });
 

@@ -36,7 +36,6 @@ export function MapSettingsPanel({
   const rename = api.maps.custom.rename.useMutation({
     onSuccess: async () => {
       await utils.maps.custom.get.invalidate({ id: map.id });
-      await utils.maps.custom.list.invalidate();
     },
     onError: (e) => toast.error(e.message),
   });

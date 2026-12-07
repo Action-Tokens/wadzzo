@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { Db } from "@wadzzo/db";
-import { DEFAULT_MAP } from "@wadzzo/map-style";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { assertInPlatformScope } from "@wadzzo/platform/server";
 import { createLayerSchema, MAX_LAYERS_PER_BRAND, updateLayerSchema } from "@wadzzo/schemas/layer";
@@ -34,8 +33,6 @@ const LAYER_SELECT = {
   name: true,
   icon: true,
   color: true,
-  maps: { select: { mapId: true } },
-  onDefault: true,
   design: { select: DESIGN_SELECT },
   _count: { select: { locationGroups: true, hotspots: true, trails: true } },
 } as const;
@@ -45,19 +42,7 @@ const OUT_SELECT = {
   name: true,
   icon: true,
   color: true,
-  maps: { select: { mapId: true } },
-  onDefault: true,
 } as const;
-
-const present = <T extends { maps: { mapId: string }[]; onDefault: boolean }>({
-  maps,
-  onDefault,
-  ...l
-}: T) => ({
-  ...l,
-  /** Maps it shows on: custom map ids, and "default" for the Default map. Empty = all maps. */
-  mapIds: [...(onDefault ? [DEFAULT_MAP] : []), ...maps.map((m) => m.mapId)],
-});
 
 export const layerRouter = createTRPCRouter({
   /** The brand's layers, by name, with how many pins, hotspots and trails are in each. */
@@ -71,7 +56,7 @@ export const layerRouter = createTRPCRouter({
         select: LAYER_SELECT,
       });
       return layers.map(({ _count, design, ...l }) => ({
-        ...present(l),
+        ...l,
         /** Its own map design (docs/layers, layer designs); null = none. */
         design: presentDesign(design),
         pins: _count.locationGroups,
@@ -98,7 +83,7 @@ export const layerRouter = createTRPCRouter({
       },
       select: OUT_SELECT,
     });
-    return present(layer);
+    return layer;
   }),
 
   /** Renames a layer or changes its icon or colour. */
@@ -109,7 +94,7 @@ export const layerRouter = createTRPCRouter({
       data: { name: input.name, icon: input.icon, color: input.color },
       select: OUT_SELECT,
     });
-    return present(updated);
+    return updated;
   }),
 
   /** Deletes a layer: its pins, hotspots and trails become regular ones again. */

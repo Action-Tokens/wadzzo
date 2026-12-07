@@ -134,7 +134,6 @@ export function PublishDialog({
       toast.success(`Published v${res.version}`);
       await Promise.all([
         utils.maps.custom.get.invalidate({ id: map.id }),
-        utils.maps.custom.list.invalidate(),
         utils.maps.layer.list.invalidate(),
         utils.maps.layer.base.invalidate(),
         utils.maps.custom.versions.invalidate({ id: map.id }),

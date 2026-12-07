@@ -56,10 +56,7 @@ export function Editor({ map }: { map: EditorMap }) {
   const wide = useWideScreen();
   const { saveNow } = useAutosave();
   const [panels, setPanels] = useState({ left: true, right: true });
-  const [publish, setPublish] = useState<{ open: boolean; setLive: boolean }>({
-    open: false,
-    setLive: false,
-  });
+  const [publishOpen, setPublishOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [compare, setCompare] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -88,7 +85,6 @@ export function Editor({ map }: { map: EditorMap }) {
     showHelp: () => setHelpOpen(true),
   });
 
-  const openPublish = (setLive: boolean) => setPublish({ open: true, setLive });
 
   return (
     <div className="bg-background text-foreground flex h-dvh w-dvw flex-col overflow-hidden">
@@ -105,7 +101,7 @@ export function Editor({ map }: { map: EditorMap }) {
         onAskAi={() => setAiOpen((o) => !o)}
         onCompare={() => setCompare((c) => !c)}
         onExit={exit}
-        onPublish={openPublish}
+        onPublish={() => setPublishOpen(true)}
         onVersions={() => setVersionsOpen(true)}
       />
       <EditorMapProvider value={mapInstance}>
@@ -152,9 +148,9 @@ export function Editor({ map }: { map: EditorMap }) {
       <PublishDialog
         map={map}
         mapInstance={mapInstance}
-        open={publish.open}
+        open={publishOpen}
         saveNow={saveNow}
-        onOpenChange={(open) => setPublish((p) => ({ ...p, open }))}
+        onOpenChange={setPublishOpen}
         onErrors={() => setErrorsOpen(true)}
       />
       <VersionsSheet map={map} open={versionsOpen} onOpenChange={setVersionsOpen} />

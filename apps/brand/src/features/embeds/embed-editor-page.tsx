@@ -469,17 +469,11 @@ function Preview({
   } | null>(null);
   // Loaded with the settings at open; later edits go in by postMessage. The map's look is the
   // brand's base look, chosen on the server (docs/layers, layer designs).
-  const [src, setSrc] = useState(() => previewUrl(draft, creatorId));
+  const [src] = useState(() => previewUrl(draft, creatorId));
   const latest = useRef({ ...draft, creatorId });
   useEffect(() => {
     latest.current = { ...draft, creatorId };
   }, [draft, creatorId]);
-  const shownMap = useRef(draft.mapId);
-  useEffect(() => {
-    if (shownMap.current === draft.mapId) return;
-    shownMap.current = draft.mapId;
-    setSrc(previewUrl(latest.current, latest.current.creatorId));
-  }, [draft.mapId]);
 
   const push = useCallback(() => {
     frame.current?.contentWindow?.postMessage(
