@@ -17,25 +17,58 @@ export const REGULAR = "none";
  * regular pins included); picking a layer shows it again. Not saved: the map always opens on No
  * layer, shown, with nothing else.
  */
-export const useSelectedLayer = create<{
-  id: string | null;
-  shown: string[];
-  pickedHidden: boolean;
-  set: (id: string | null) => void;
-  toggleShown: (key: string) => void;
-  togglePickedHidden: () => void;
-  reset: () => void;
-}>((set) => ({
+type LayerView = { id: string | null; shown: string[]; pickedHidden: boolean };
+
+/** The keys on the map: the picked layer (unless its eye is off) and those shown with their eye. */
+const onKeys = (v: LayerView) =>
+  new Set([...(v.pickedHidden ? [] : [v.id ?? REGULAR]), ...v.shown]);
+
+/**
+ * The on keys in the order they were turned on: those still on keep their place, `turnedOn`
+ * goes last (docs/layers, layer designs: the last designed layer on gives the map its look).
+ */
+function reorder(prev: readonly string[], next: LayerView, turnedOn?: string) {
+  const on = onKeys(next);
+  const kept = prev.filter((k) => on.has(k) && k !== turnedOn);
+  const added = [...on].filter((k) => !kept.includes(k) && k !== turnedOn);
+  return [...kept, ...added, ...(turnedOn && on.has(turnedOn) ? [turnedOn] : [])];
+}
+
+export const useSelectedLayer = create<
+  LayerView & {
+    /** The keys on the map, in the order they were turned on (REGULAR = regular pins). */
+    order: string[];
+    set: (id: string | null) => void;
+    toggleShown: (key: string) => void;
+    togglePickedHidden: () => void;
+    reset: () => void;
+  }
+>((set) => ({
   id: null,
   shown: [],
   pickedHidden: false,
-  set: (id) => set({ id, pickedHidden: false }),
+  order: [REGULAR],
+  set: (id) =>
+    set((s) => {
+      const next = { id, shown: s.shown, pickedHidden: false };
+      return { ...next, order: reorder(s.order, next, id ?? REGULAR) };
+    }),
   toggleShown: (key) =>
-    set((s) => ({
-      shown: s.shown.includes(key) ? s.shown.filter((k) => k !== key) : [...s.shown, key],
-    })),
-  togglePickedHidden: () => set((s) => ({ pickedHidden: !s.pickedHidden })),
-  reset: () => set({ id: null, shown: [], pickedHidden: false }),
+    set((s) => {
+      const turningOn = !s.shown.includes(key);
+      const shown = turningOn ? [...s.shown, key] : s.shown.filter((k) => k !== key);
+      const next = { id: s.id, shown, pickedHidden: s.pickedHidden };
+      return { shown, order: reorder(s.order, next, turningOn ? key : undefined) };
+    }),
+  togglePickedHidden: () =>
+    set((s) => {
+      const next = { id: s.id, shown: s.shown, pickedHidden: !s.pickedHidden };
+      return {
+        pickedHidden: next.pickedHidden,
+        order: reorder(s.order, next, next.pickedHidden ? undefined : (s.id ?? REGULAR)),
+      };
+    }),
+  reset: () => set({ id: null, shown: [], pickedHidden: false, order: [REGULAR] }),
 }));
 
 export type BrandLayer = RouterOutputs["maps"]["layer"]["list"][number];

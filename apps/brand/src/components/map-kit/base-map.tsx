@@ -16,6 +16,8 @@ import { cn } from "@wadzzo/ui/lib/cn";
 
 import type { IControl } from "mapbox-gl";
 
+import type { DesignRef } from "./layer-designs";
+import { OverlayDrawings } from "./overlay-drawings";
 import { mapStylePath, styleSupports3d } from "@wadzzo/map-style";
 
 import { DrawNotes } from "./draw-notes";
@@ -196,6 +198,10 @@ export const BaseMap = forwardRef<
       /** A first guess from the map's template; checked against the style once it loads. */
       has3d: boolean;
     } | null;
+    /**
+     * Other layer designs whose drawings go on top of the look (docs/layers, layer designs).
+     */
+    overlays?: readonly DesignRef[];
     /** False while the caller is still finding out which style to show: nothing is drawn yet. */
     styleReady?: boolean;
     /**
@@ -213,6 +219,7 @@ export const BaseMap = forwardRef<
     controlsPosition = "bottom-right",
     forceTerrain = false,
     customMap,
+    overlays,
     styleReady = true,
     typePicker = true,
     ...props
@@ -332,7 +339,10 @@ export const BaseMap = forwardRef<
         ) : (
           locate && ready && <UserLocationLayer />
         )}
-        {customMap && ready && <DrawNotes />}
+        {ready && overlays && overlays.length > 0 && (
+          <OverlayDrawings overlays={overlays} theme={theme} />
+        )}
+        {(customMap || (overlays && overlays.length > 0)) && ready && <DrawNotes />}
         {ready && children}
       </MapGL>
       {layersAt && (

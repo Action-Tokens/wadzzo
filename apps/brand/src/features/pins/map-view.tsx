@@ -35,19 +35,16 @@ import { matchesTrailStyle, NewStopDialog, UseStyleDialog } from "~/features/tra
 import {
   onSelectedLayer,
   REGULAR,
-  useBrandLayers,
-  useLayersFollowMap,
   useSelectedLayer,
 } from "~/features/pins/layers/selected-layer";
 import { drawNoteAt } from "~/components/map-kit/draw-notes";
-import { useActiveMap } from "~/features/maps/active-map";
+import { useLayerDesigns } from "~/features/maps/use-layer-designs";
 import {
   type DropCount,
   MapsLayersButton,
   MapsLayersPanel,
   useMapsPanelOpen,
 } from "~/features/maps/maps-layers-panel";
-import { layerVisibleOnMap, templateSupports3d } from "@wadzzo/map-style";
 import { FormCardProvider, type ActingBrand } from "~/ui/form-card";
 import { TrailBuilder } from "~/features/trails/trail-builder";
 import { TrailCard } from "~/features/trails/trail-card";
@@ -181,26 +178,15 @@ export default function MapView({
   const shownLayers = useSelectedLayer((s) => s.shown);
   // The picked layer's own eye switched off (its drops hidden; new ones still go in it).
   const pickedHidden = useSelectedLayer((s) => s.pickedHidden);
-  // The custom map shown (docs/map-editor §7.1): layers linked to other maps are hidden on it.
-  const activeMap = useActiveMap(brand?.id);
-  const brandLayers = useBrandLayers(brand?.id);
-  const offMap = useMemo(
-    () =>
-      new Set(
-        (brandLayers.data ?? [])
-          .filter((l) => !layerVisibleOnMap(l.mapIds, activeMap.id))
-          .map((l) => l.id),
-      ),
-    [brandLayers.data, activeMap.id],
-  );
+  // The map's look (docs/layers, layer designs): the last designed layer turned on, else the
+  // base look; the other designed layers on add their drawings.
+  const designs = useLayerDesigns(brand?.id);
   const showLayer = useCallback(
     (layerId: string | null | undefined) =>
-      !(layerId && offMap.has(layerId)) &&
       onSelectedLayer(layerId, selectedLayer, shownLayers, pickedHidden),
-    [selectedLayer, shownLayers, pickedHidden, offMap],
+    [selectedLayer, shownLayers, pickedHidden],
   );
-  useLayersFollowMap(offMap, activeMap.map?.name ?? "Default");
-  // Maps & layers: one panel for the map shown and the layers on it (left of the map).
+  // The Layers panel (left of the map).
   const mapsPanel = useMapsPanelOpen();
   // The pin or hotspot form open as a floating card, and the spot last clicked for it.
   const formCard = useMapFormCard((s) => s.card);
@@ -613,17 +599,9 @@ export default function MapView({
         forceTerrain={draft?.mode === "HIKE"}
         // The toolbar's Map menu replaces the Layers button: no map types or Terrain switch here.
         typePicker={false}
-        styleReady={!activeMap.loading}
-        customMap={
-          activeMap.map?.publishedVersion
-            ? {
-                id: activeMap.map.id,
-                version: activeMap.map.publishedVersion,
-                name: activeMap.map.name,
-                has3d: templateSupports3d(activeMap.map.template),
-              }
-            : null
-        }
+        styleReady={!designs.loading}
+        customMap={designs.look}
+        overlays={designs.overlays}
         initialViewState={savedView ?? WORLD_VIEW}
         onClick={(e) => {
           // A click on a hotspot area opens that hotspot (HotspotLayer handles
@@ -805,7 +783,6 @@ export default function MapView({
               />
             )}
             <MapsLayersButton
-              active={activeMap}
               creatorId={brand?.id}
               open={mapsPanel.open}
               onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
@@ -875,14 +852,7 @@ export default function MapView({
             counts={dropCounts}
             wide={mapsPanel.wide}
             open={mapsPanel.open}
-            active={activeMap}
             creatorId={brand?.id}
-            canCreate={!brand}
-            previewAt={() => {
-              const m = map.current;
-              const c = m?.getCenter();
-              return m && c ? { lng: c.lng, lat: c.lat, zoom: m.getZoom() } : null;
-            }}
             onClose={() => mapsPanel.setOpen(false)}
           />
         </div>

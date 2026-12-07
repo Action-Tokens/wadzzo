@@ -28,3 +28,46 @@ describe("which drops the brand map shows (docs/layers)", () => {
     expect(useSelectedLayer.getState().pickedHidden).toBe(false);
   });
 });
+
+describe("the order layers were turned on (layer designs)", () => {
+  const order = () => useSelectedLayer.getState().order;
+
+  it("starts with the regular map on", () => {
+    useSelectedLayer.getState().reset();
+    expect(order()).toEqual([REGULAR]);
+  });
+
+  it("turning a layer on puts it last; turning it off takes it out", () => {
+    const s = useSelectedLayer.getState();
+    s.reset();
+    s.set("L1");
+    s.toggleShown("L2");
+    expect(order()).toEqual(["L1", "L2"]);
+    s.toggleShown("L2");
+    expect(order()).toEqual(["L1"]);
+  });
+
+  it("picking a layer puts it last; the one left goes off unless its eye is on", () => {
+    const s = useSelectedLayer.getState();
+    s.reset();
+    s.set("L1");
+    s.toggleShown("L2");
+    s.set("L2");
+    expect(order()).toEqual(["L2"]);
+    // L2's eye is still on, so L2 stays on when L3 is picked.
+    s.toggleShown("L3");
+    s.set("L3");
+    expect(order()).toEqual(["L2", "L3"]);
+  });
+
+  it("hiding the picked layer takes it out; showing it again puts it last", () => {
+    const s = useSelectedLayer.getState();
+    s.reset();
+    s.set("L1");
+    s.toggleShown("L2");
+    s.togglePickedHidden();
+    expect(order()).toEqual(["L2"]);
+    s.togglePickedHidden();
+    expect(order()).toEqual(["L2", "L1"]);
+  });
+});
