@@ -62,6 +62,27 @@ export async function resolveOwner(
   return { ...brand, viaAdmin: brand.creatorId !== ctx.session.user.id };
 }
 
+/**
+ * The owner a new map is made for. A layer's design (docs/layers, layer designs) belongs to the
+ * layer's brand, and only that brand or an admin of its platform may make it.
+ */
+export async function designOwner(
+  ctx: MapCtx,
+  input: { owner: OwnerInput; platformId?: string; for?: { layerId: string } | { base: true } },
+): Promise<MapOwner & { viaAdmin: boolean }> {
+  const layerId = input.for && "layerId" in input.for ? input.for.layerId : undefined;
+  if (!layerId) return resolveOwner(ctx, input.owner, input.platformId);
+  const layer = await ctx.db.pinLayer.findUnique({
+    where: { id: layerId },
+    select: { creatorId: true, platformId: true },
+  });
+  if (!layer) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Layer not found" });
+  const owner = await resolveOwner(ctx, { creatorId: layer.creatorId });
+  if (owner.creatorId !== layer.creatorId || owner.platformId !== layer.platformId)
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Layer not found" });
+  return owner;
+}
+
 /** Whether the caller may edit a map owned by `owner`; `viaAdmin` when only as an admin. */
 export async function editAccess(
   ctx: MapCtx,

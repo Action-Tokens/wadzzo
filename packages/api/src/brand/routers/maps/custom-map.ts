@@ -26,7 +26,13 @@ import type { MapStylePayload } from "@wadzzo/agent-contract";
 import { z } from "zod";
 
 import { getPlatformAdmin, resolveActingBrand } from "../../access";
-import { editAccess, loadMapForEdit, resolveOwner, type MapCtx } from "../../lib/custom-map-access";
+import {
+  designOwner,
+  editAccess,
+  loadMapForEdit,
+  resolveOwner,
+  type MapCtx,
+} from "../../lib/custom-map-access";
 import { templateStyles } from "../../lib/mapbox-styles";
 import { jobQueue } from "../../lib/jobs";
 import { withAiQuota } from "../../server/ai/openai";
@@ -217,7 +223,7 @@ export const customMapRouter = createTRPCRouter({
 
   /** A new map from a template, a copy of another map, or an imported style. */
   create: protectedProcedure.input(createMapSchema).mutation(async ({ ctx, input }) => {
-    const owner = await resolveOwner(ctx, input.owner, input.platformId);
+    const owner = await designOwner(ctx, input);
     let doc: MapDoc;
     if (input.fromMapId) {
       const source = await loadMapForEdit(ctx, input.fromMapId);
@@ -236,6 +242,8 @@ export const customMapRouter = createTRPCRouter({
       description: input.description,
       doc,
       userId: ctx.session.user.id,
+      layerId: input.for && "layerId" in input.for ? input.for.layerId : undefined,
+      base: Boolean(input.for && "base" in input.for),
     });
   }),
 

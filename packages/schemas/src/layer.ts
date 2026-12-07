@@ -86,13 +86,18 @@ export type LayerFields = z.infer<typeof layerFieldsSchema>;
  */
 export const layerMapIds = z.array(z.string().min(1).max(64)).max(50).optional();
 
-/** A new layer: an admin working on a brand's map passes the brand; brands leave it out. */
+/**
+ * A new layer: an admin working on a brand's map passes the brand; brands leave it out. A layer
+ * no longer picks maps (docs/layers, layer designs); `mapIds` from an older client is dropped.
+ */
 export const createLayerSchema = layerFieldsSchema.extend({
   creatorId: z.string().min(1).optional(),
+  /** @deprecated Ignored: layers no longer pick maps. Removed once no client sends it. */
   mapIds: layerMapIds,
 });
 export const updateLayerSchema = layerFieldsSchema.extend({
   id: z.string().min(1),
+  /** @deprecated Ignored: layers no longer pick maps. Removed once no client sends it. */
   mapIds: layerMapIds,
 });
 

@@ -200,7 +200,7 @@ describe("maps.layer router", () => {
       admin: { findUnique: vi.fn(async () => null) },
       pinLayer: {
         count: vi.fn(async () => 0),
-        findMany: vi.fn(async () => [
+        findMany: vi.fn(async (): Promise<unknown[]> => [
           {
             id: "L1",
             name: "Hospitals",
@@ -231,6 +231,8 @@ describe("maps.layer router", () => {
         delete: vi.fn(),
       },
       customMap: {
+        findFirst: vi.fn(async (): Promise<unknown> => null),
+        count: vi.fn(async () => 0),
         findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
           (opts.maps ?? [])
             .filter((m) => where.id.in.includes(m.id))
@@ -260,11 +262,18 @@ describe("maps.layer router", () => {
   });
 
   const fields = { name: "Hospitals", icon: "Hospital", color: "#E5484D" };
+  const row = (id: string) => ({
+    id,
+    ...fields,
+    maps: [],
+    onDefault: false,
+    _count: { locationGroups: 0, hotspots: 0, trails: 0 },
+  });
 
   it("lists the brand's layers with what's in each", async () => {
     const { ctx, db } = ctxFor();
     await expect(caller(ctx).list()).resolves.toEqual([
-      { id: "L1", ...fields, mapIds: [], pins: 3, hotspots: 1, trails: 2 },
+      { id: "L1", ...fields, mapIds: [], design: null, pins: 3, hotspots: 1, trails: 2 },
     ]);
     expect(db.pinLayer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { creatorId: BRAND } }),
@@ -311,104 +320,94 @@ describe("maps.layer router", () => {
     expect(db.pinLayer.delete).not.toHaveBeenCalled();
   });
 
-  describe("show on maps (docs/map-editor D6, P2)", () => {
-    const maps = [
-      { id: "M-own", platformId: "wadzzo", creatorId: BRAND },
-      { id: "M-platform", platformId: "wadzzo", creatorId: null },
-      { id: "M-other", platformId: "wadzzo", creatorId: "GOTHER" },
-      { id: "M-elsewhere", platformId: "other", creatorId: null },
-    ];
-
-    it("links a new layer to the brand's own and the platform's maps", async () => {
-      const { ctx, db } = ctxFor({ maps });
-      await expect(
-        caller(ctx).create({ ...fields, mapIds: ["M-own", "M-platform"] }),
-      ).resolves.toMatchObject({
-        mapIds: ["M-own", "M-platform"],
-      });
-      expect(db.pinLayer.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            maps: { create: [{ mapId: "M-own" }, { mapId: "M-platform" }] },
-          }) as unknown,
-        }),
-      );
-    });
-
-    it("refuses another brand's map or another platform's", async () => {
-      const { ctx, db } = ctxFor({ maps });
-      await expect(caller(ctx).create({ ...fields, mapIds: ["M-other"] })).rejects.toThrow(
-        /own maps/,
-      );
-      await expect(
-        caller(ctx).update({ ...fields, id: "L1", mapIds: ["M-elsewhere"] }),
-      ).rejects.toThrow(/own maps/);
-      expect(db.pinLayer.create).not.toHaveBeenCalled();
-      expect(db.pinLayer.update).not.toHaveBeenCalled();
-    });
-
-    it("won't put a layer on a map that isn't published, but keeps one it's already on", async () => {
-      const withDraft = [
-        ...maps,
-        { id: "M-draft", platformId: "wadzzo", creatorId: BRAND, name: "Fair", publishedBy: null },
-      ];
-      const { ctx, db } = ctxFor({ maps: withDraft });
-      await expect(caller(ctx).create({ ...fields, mapIds: ["M-draft"] })).rejects.toThrow(
-        /Publish "Fair" first/,
-      );
-      await expect(
-        caller(ctx).update({ ...fields, id: "L1", mapIds: ["M-own", "M-draft"] }),
-      ).rejects.toThrow(/Publish "Fair" first/);
-      expect(db.pinLayer.create).not.toHaveBeenCalled();
-      expect(db.pinLayer.update).not.toHaveBeenCalled();
-
-      const linked = ctxFor({ maps: withDraft, links: ["M-draft"] });
-      await caller(linked.ctx).update({ ...fields, id: "L1", mapIds: ["M-own", "M-draft"] });
-      expect(linked.db.pinLayer.update).toHaveBeenCalled();
-    });
-
-    it("puts a layer on Default only, or on Default and custom maps", async () => {
-      const { ctx, db } = ctxFor({ maps });
-      await expect(caller(ctx).create({ ...fields, mapIds: ["default"] })).resolves.toMatchObject({
-        mapIds: ["default"],
-      });
-      expect(db.pinLayer.create).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: { ...fields, creatorId: BRAND, platformId: "wadzzo", onDefault: true },
-        }),
-      );
-      await expect(
-        caller(ctx).update({ ...fields, id: "L1", mapIds: ["default", "M-own"] }),
-      ).resolves.toMatchObject({ mapIds: ["default", "M-own"] });
-      expect(db.pinLayer.update).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: {
-            ...fields,
-            onDefault: true,
-            maps: { deleteMany: {}, create: [{ mapId: "M-own" }] },
+  describe("layer designs (docs/layers)", () => {
+    it("lists each layer's design: none, a draft, or a published one", async () => {
+      const { ctx, db } = ctxFor();
+      db.pinLayer.findMany.mockResolvedValueOnce([
+        { ...row("L1"), design: null },
+        {
+          ...row("L2"),
+          design: {
+            id: "M2",
+            publishedBy: null,
+            publishedVersion: 0,
+            template: "wadzzo-3d",
+            thumbnailUrl: null,
           },
+        },
+        {
+          ...row("L3"),
+          design: {
+            id: "M3",
+            publishedBy: "x",
+            publishedVersion: 4,
+            template: "streets",
+            thumbnailUrl: "t.png",
+          },
+        },
+      ]);
+      const list = (await caller(ctx).list()) as { id: string; design: unknown }[];
+      expect(list.map((l) => [l.id, l.design])).toEqual([
+        ["L1", null],
+        ["L2", { id: "M2", published: false, version: 0, has3d: true, thumbnailUrl: null }],
+        ["L3", { id: "M3", published: true, version: 4, has3d: false, thumbnailUrl: "t.png" }],
+      ]);
+    });
+
+    it("ignores the map links an older brand portal still sends", async () => {
+      const { ctx, db } = ctxFor();
+      await caller(ctx).create({ ...fields, mapIds: ["M-own", "default"] });
+      expect(db.pinLayer.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { ...fields, creatorId: BRAND, platformId: "wadzzo" } }),
+      );
+      await caller(ctx).update({ ...fields, id: "L1", mapIds: ["M-own"] });
+      expect(db.pinLayer.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "L1" }, data: fields }),
+      );
+    });
+
+    it("gives the brand's base look, or null", async () => {
+      const { ctx, db } = ctxFor();
+      const b = caller(ctx) as Caller & { base: (i?: unknown) => Promise<unknown> };
+      await expect(b.base()).resolves.toBeNull();
+      db.customMap.findFirst.mockResolvedValueOnce({
+        id: "MB",
+        publishedBy: "x",
+        publishedVersion: 2,
+        template: "wadzzo-3d",
+        thumbnailUrl: null,
+      });
+      await expect(b.base()).resolves.toEqual({
+        id: "MB",
+        published: true,
+        version: 2,
+        has3d: true,
+        thumbnailUrl: null,
+      });
+      expect(db.customMap.findFirst).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { platformId: "wadzzo", creatorId: BRAND, layerId: null, isLive: true },
         }),
       );
     });
 
-    it("replaces the links on update; [] = all maps; left out = unchanged", async () => {
-      const { ctx, db } = ctxFor({ maps });
-      await caller(ctx).update({ ...fields, id: "L1", mapIds: [] });
-      expect(db.pinLayer.update).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: { ...fields, onDefault: false, maps: { deleteMany: {}, create: [] } },
-        }),
-      );
-      await caller(ctx).update({ ...fields, id: "L1" });
-      expect(db.pinLayer.update).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: fields }),
-      );
+    it("says when deleting a layer deletes its design too", async () => {
+      const { ctx, db } = ctxFor();
+      db.customMap.count.mockResolvedValueOnce(1);
+      await expect(caller(ctx).delete({ id: "L1" })).resolves.toEqual({
+        id: "L1",
+        deletedDesign: true,
+      });
     });
   });
 
+
   it("deletes the brand's own layer", async () => {
     const { ctx, db } = ctxFor();
-    await expect(caller(ctx).delete({ id: "L1" })).resolves.toEqual({ id: "L1" });
+    await expect(caller(ctx).delete({ id: "L1" })).resolves.toEqual({
+      id: "L1",
+      deletedDesign: false,
+    });
     expect(db.pinLayer.delete).toHaveBeenCalledWith({ where: { id: "L1" } });
   });
 });

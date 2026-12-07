@@ -117,7 +117,17 @@ export function customMaps(db: Db, opts: SanitizeOptions = {}) {
 
     async get(id: string) {
       const row = await find(id);
+      const layer = row.layerId
+        ? await db.pinLayer.findUnique({
+            where: { id: row.layerId },
+            select: { id: true, name: true },
+          })
+        : null;
       return {
+        /** The layer this design belongs to; null for the base look or an older map. */
+        layer: layer ? { id: layer.id, name: layer.name } : null,
+        /** The owner's base look: no layer, and live. */
+        isBase: !row.layerId && row.isLive,
         id: row.id,
         platformId: row.platformId,
         creatorId: row.creatorId,
@@ -136,15 +146,32 @@ export function customMaps(db: Db, opts: SanitizeOptions = {}) {
       };
     },
 
+    /**
+     * A new map. With `layerId` it is that layer's design (one per layer); with `base` it is the
+     * owner's base look, its live map (one per owner).
+     */
     async create(
       owner: MapOwner,
-      input: { name: string; description?: string; doc: MapDoc; userId: string },
+      input: {
+        name: string;
+        description?: string;
+        doc: MapDoc;
+        userId: string;
+        layerId?: string;
+        base?: boolean;
+      },
     ) {
       await assertRoom(owner);
+      if (input.layerId && (await db.customMap.count({ where: { layerId: input.layerId } })))
+        throw invalid("This layer already has a map design");
+      if (input.base && (await db.customMap.count({ where: { ...ownerWhere(owner), isLive: true } })))
+        throw invalid("You already have a base look");
       const doc = checkDoc(input.doc, opts);
       return db.customMap.create({
         data: {
           ...ownerWhere(owner),
+          layerId: input.layerId ?? null,
+          isLive: Boolean(input.base),
           name: input.name.trim(),
           description: emptyToNull(input.description),
           template: doc.template,
@@ -291,11 +318,14 @@ export function customMaps(db: Db, opts: SanitizeOptions = {}) {
       return { ok: true };
     },
 
-    /** Takes a map off viewers; embeds and switchers that used it fall back to live / Default. */
+    /**
+     * Takes a map off viewers. A base look stays the base look (live): unpublished, it just shows
+     * nothing until it's published again.
+     */
     async unpublish(id: string) {
       await db.customMap.update({
         where: { id },
-        data: { published: Prisma.DbNull, publishedBy: null, isLive: false },
+        data: { published: Prisma.DbNull, publishedBy: null },
       });
       return { id };
     },

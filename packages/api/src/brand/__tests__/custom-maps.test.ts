@@ -77,6 +77,7 @@ function makeDb(
     admins?: Record<string, Site>;
     links?: Row[];
     embeds?: Row[];
+    layers?: Row[];
   } = {},
 ) {
   const maps: Row[] = (seed.maps ?? []).map((m) => ({
@@ -100,6 +101,7 @@ function makeDb(
   const creators = seed.creators ?? [];
   const links = seed.links ?? [];
   const embeds = seed.embeds ?? [];
+  const layers = seed.layers ?? [];
 
   const checkLive = () => {
     const live = maps
@@ -209,6 +211,11 @@ function makeDb(
           if (matches(versions[i]!, where)) versions.splice(i, 1);
         return { count: before - versions.length };
       }),
+    },
+    pinLayer: {
+      findUnique: vi.fn(
+        async ({ where }: { where: { id: string } }) => layers.find((l) => l.id === where.id) ?? null,
+      ),
     },
     pinLayerMap: {
       findMany: vi.fn(async ({ where }: { where: Row }) =>
@@ -554,12 +561,12 @@ describe("the live map", () => {
     ).toEqual([second.id, "mA"].sort());
   });
 
-  it("must be published; unpublishing takes it off and clearLive goes back to Default", async () => {
+  it("must be published; unpublishing keeps the base look (it just shows nothing); clearLive goes back to Default", async () => {
     const c = makeCaller("BRAND_A", CLINTON, db);
     await expect(c.setLive({ id: "mA" })).rejects.toThrow(/Publish the map/);
     await c.publish({ id: "mA", setLive: true });
     await c.unpublish({ id: "mA" });
-    expect(db.maps.find((m) => m.id === "mA")).toMatchObject({ isLive: false, published: null });
+    expect(db.maps.find((m) => m.id === "mA")).toMatchObject({ isLive: true, published: null });
     await c.publish({ id: "mA", setLive: true });
     await c.clearLive({ owner: "me" });
     expect(db.maps.find((m) => m.id === "mA")!.isLive).toBe(false);
@@ -708,5 +715,82 @@ describe("layer ↔ map links (P2)", () => {
     await expect(checkLayerMaps(db as never, layer, ["mB"])).rejects.toThrow(/own maps/);
     await expect(checkLayerMaps(db as never, layer, ["mW"])).rejects.toThrow(/own maps/);
     await expect(checkLayerMaps(db as never, layer, ["gone"])).rejects.toThrow(/own maps/);
+  });
+});
+
+describe("layer designs", () => {
+  const LAYERS = [
+    { id: "LA", creatorId: "BRAND_A", platformId: "clintoncounty", name: "Hospitals" },
+    { id: "LB", creatorId: "BRAND_B", platformId: "clintoncounty", name: "Schools" },
+  ];
+  beforeEach(() => {
+    db = makeDb({ maps: seedMaps(), creators: CREATORS, admins: ADMINS, layers: LAYERS });
+  });
+
+  it("creates a design for the brand's own layer", async () => {
+    const { id } = await makeCaller("BRAND_A", CLINTON, db).create({
+      name: "Hospitals",
+      for: { layerId: "LA" },
+    });
+    expect(db.maps.find((m) => m.id === id)).toMatchObject({
+      layerId: "LA",
+      creatorId: "BRAND_A",
+      platformId: "clintoncounty",
+      isLive: false,
+    });
+  });
+
+  it("refuses a second design for the same layer", async () => {
+    const c = makeCaller("BRAND_A", CLINTON, db);
+    await c.create({ name: "one", for: { layerId: "LA" } });
+    await expect(c.create({ name: "two", for: { layerId: "LA" } })).rejects.toThrow(
+      /already has a map design/,
+    );
+  });
+
+  it("refuses another brand's layer", async () => {
+    await expect(
+      makeCaller("BRAND_A", CLINTON, db).create({ name: "x", for: { layerId: "LB" } }),
+    ).rejects.toThrow();
+    expect(db.maps.some((m) => m.layerId === "LB")).toBe(false);
+  });
+
+  it("an admin designs a brand's layer on their platform", async () => {
+    const { id } = await makeCaller("CLINTON_ADMIN", CLINTON, db).create({
+      name: "x",
+      for: { layerId: "LB" },
+    });
+    expect(db.maps.find((m) => m.id === id)).toMatchObject({ layerId: "LB", creatorId: "BRAND_B" });
+  });
+
+  it("creates the base look as the owner's live map", async () => {
+    const { id } = await makeCaller("BRAND_A", CLINTON, db).create({
+      name: "Base",
+      for: { base: true },
+    });
+    expect(db.maps.find((m) => m.id === id)).toMatchObject({
+      creatorId: "BRAND_A",
+      isLive: true,
+      layerId: null,
+    });
+  });
+
+  it("refuses a second base look", async () => {
+    const c = makeCaller("BRAND_A", CLINTON, db);
+    await c.create({ name: "one", for: { base: true } });
+    await expect(c.create({ name: "two", for: { base: true } })).rejects.toThrow(
+      /already have a base look/,
+    );
+  });
+
+  it("`get` names the layer, or says it's the base look", async () => {
+    const c = makeCaller("BRAND_A", CLINTON, db);
+    const layer = await c.create({ name: "h", for: { layerId: "LA" } });
+    const base = await c.create({ name: "b", for: { base: true } });
+    expect(await c.get({ id: layer.id })).toMatchObject({
+      layer: { id: "LA", name: "Hospitals" },
+      isBase: false,
+    });
+    expect(await c.get({ id: base.id })).toMatchObject({ layer: null, isBase: true });
   });
 });

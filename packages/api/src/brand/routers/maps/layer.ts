@@ -7,7 +7,7 @@ import { assertInPlatformScope } from "@wadzzo/platform/server";
 import { createLayerSchema, MAX_LAYERS_PER_BRAND, updateLayerSchema } from "@wadzzo/schemas/layer";
 
 import { assertOwnerOrAdmin, resolveActingBrand } from "../../access";
-import { checkLayerMaps } from "../../lib/custom-map-access";
+import { DESIGN_SELECT, presentDesign } from "../../../shared/layers";
 import { createTRPCRouter, protectedProcedure } from "../../trpc";
 
 /**
@@ -36,6 +36,7 @@ const LAYER_SELECT = {
   color: true,
   maps: { select: { mapId: true } },
   onDefault: true,
+  design: { select: DESIGN_SELECT },
   _count: { select: { locationGroups: true, hotspots: true, trails: true } },
 } as const;
 
@@ -58,12 +59,6 @@ const present = <T extends { maps: { mapId: string }[]; onDefault: boolean }>({
   mapIds: [...(onDefault ? [DEFAULT_MAP] : []), ...maps.map((m) => m.mapId)],
 });
 
-/** Splits a layer's map list into Default and the custom maps. */
-const splitMaps = (ids: readonly string[]) => ({
-  onDefault: ids.includes(DEFAULT_MAP),
-  custom: ids.filter((id) => id !== DEFAULT_MAP),
-});
-
 export const layerRouter = createTRPCRouter({
   /** The brand's layers, by name, with how many pins, hotspots and trails are in each. */
   list: protectedProcedure
@@ -75,8 +70,10 @@ export const layerRouter = createTRPCRouter({
         orderBy: { name: "asc" },
         select: LAYER_SELECT,
       });
-      return layers.map(({ _count, ...l }) => ({
+      return layers.map(({ _count, design, ...l }) => ({
         ...present(l),
+        /** Its own map design (docs/layers, layer designs); null = none. */
+        design: presentDesign(design),
         pins: _count.locationGroups,
         hotspots: _count.hotspots,
         trails: _count.trails,
@@ -91,8 +88,6 @@ export const layerRouter = createTRPCRouter({
       throw new AppError(ErrorCodes.VALIDATION_FAILED, {
         message: `A brand can have ${MAX_LAYERS_PER_BRAND} layers. Delete one first.`,
       });
-    const wanted = splitMaps(input.mapIds ?? []);
-    const mapIds = await checkLayerMaps(ctx.db, { creatorId, platformId }, wanted.custom);
     const layer = await ctx.db.pinLayer.create({
       data: {
         name: input.name,
@@ -100,8 +95,6 @@ export const layerRouter = createTRPCRouter({
         color: input.color,
         creatorId,
         platformId,
-        ...(wanted.onDefault ? { onDefault: true } : {}),
-        ...(mapIds.length ? { maps: { create: mapIds.map((mapId) => ({ mapId })) } } : {}),
       },
       select: OUT_SELECT,
     });
@@ -111,32 +104,9 @@ export const layerRouter = createTRPCRouter({
   /** Renames a layer or changes its icon or colour. */
   update: protectedProcedure.input(updateLayerSchema).mutation(async ({ ctx, input }) => {
     const layer = await ownedLayer(ctx, input.id);
-    const linked = input.mapIds
-      ? await ctx.db.pinLayerMap.findMany({ where: { layerId: layer.id }, select: { mapId: true } })
-      : [];
-    const wanted = input.mapIds && splitMaps(input.mapIds);
-    const mapIds =
-      wanted &&
-      (await checkLayerMaps(
-        ctx.db,
-        layer,
-        wanted.custom,
-        linked.map((l) => l.mapId),
-      ));
     const updated = await ctx.db.pinLayer.update({
       where: { id: layer.id },
-      data: {
-        name: input.name,
-        icon: input.icon,
-        color: input.color,
-        // Replace the links (an empty list = all maps again).
-        ...(wanted && mapIds
-          ? {
-              onDefault: wanted.onDefault,
-              maps: { deleteMany: {}, create: mapIds.map((mapId) => ({ mapId })) },
-            }
-          : {}),
-      },
+      data: { name: input.name, icon: input.icon, color: input.color },
       select: OUT_SELECT,
     });
     return present(updated);
@@ -147,8 +117,22 @@ export const layerRouter = createTRPCRouter({
     .input(z.object({ id: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       const layer = await ownedLayer(ctx, input.id);
-      // The foreign keys set layerId to null on the pins, hotspots and trails.
+      // The foreign keys set layerId to null on the pins, hotspots and trails, and delete the
+      // layer's map design.
+      const deletedDesign = (await ctx.db.customMap.count({ where: { layerId: layer.id } })) > 0;
       await ctx.db.pinLayer.delete({ where: { id: layer.id } });
-      return { id: layer.id };
+      return { id: layer.id, deletedDesign };
+    }),
+
+  /** The brand's base look (docs/layers, layer designs): shown when no designed layer is on. */
+  base: protectedProcedure
+    .input(z.object({ creatorId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const { creatorId, platformId } = await resolveActingBrand(ctx, input?.creatorId);
+      const row = await ctx.db.customMap.findFirst({
+        where: { platformId, creatorId, layerId: null, isLive: true },
+        select: DESIGN_SELECT,
+      });
+      return presentDesign(row);
     }),
 });

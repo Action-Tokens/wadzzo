@@ -1,4 +1,4 @@
-import { DEFAULT_MAP } from "@wadzzo/map-style";
+import { DEFAULT_MAP, templateSupports3d } from "@wadzzo/map-style";
 import type { Db, Prisma } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import type { PinLayerRef } from "@wadzzo/schemas/layer";
@@ -8,6 +8,47 @@ import type { PinLayerRef } from "@wadzzo/schemas/layer";
  * the pins, hotspots and trails it makes go in it. Each is in at most one layer. The fan map
  * shows regular (layer-less) ones until a fan picks a layer's chip.
  */
+
+/** The columns of a layer's map design (or a base look) that list views need. */
+export const DESIGN_SELECT = {
+  id: true,
+  publishedBy: true,
+  publishedVersion: true,
+  template: true,
+  thumbnailUrl: true,
+} as const;
+
+/**
+ * A layer's map design as the brand portal shows it (docs/layers, layer designs). `published`:
+ * only a published design changes what the map looks like.
+ */
+export type LayerDesign = {
+  id: string;
+  published: boolean;
+  version: number;
+  has3d: boolean;
+  thumbnailUrl: string | null;
+};
+
+export function presentDesign(
+  row: {
+    id: string;
+    publishedBy: string | null;
+    publishedVersion: number;
+    template: string;
+    thumbnailUrl: string | null;
+  } | null | undefined,
+): LayerDesign | null {
+  if (!row) return null;
+  return {
+    id: row.id,
+    // Unpublishing clears publishedBy (see customMaps().summaries).
+    published: row.publishedBy !== null,
+    version: row.publishedVersion,
+    has3d: templateSupports3d(row.template),
+    thumbnailUrl: row.thumbnailUrl,
+  };
+}
 
 /** The columns a fan client gets about a layer. */
 export const LAYER_REF_SELECT = { id: true, name: true, icon: true, color: true } as const;

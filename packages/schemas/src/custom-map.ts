@@ -37,6 +37,13 @@ export const createMapSchema = z.object({
   fromMapId: z.string().optional(),
   /** Import (Advanced): a style JSON used for both themes, template "imported". */
   importStyle: z.unknown().optional(),
+  /**
+   * What the design is for (docs/layers, layer designs): a pin layer (the owner is the layer's
+   * brand), or the owner's base look (shown when no designed layer is on).
+   */
+  for: z
+    .union([z.object({ layerId: z.string().min(1) }), z.object({ base: z.literal(true) })])
+    .optional(),
 });
 
 export const renameMapSchema = z.object({
