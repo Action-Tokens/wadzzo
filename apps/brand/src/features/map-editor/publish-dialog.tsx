@@ -18,6 +18,7 @@ import {
 import { Textarea } from "@wadzzo/ui/poster/fields";
 
 import { useS3Upload } from "~/ui/upload/use-s3-upload";
+import { publishScope } from "~/features/pins/layers/layer-dialog-text";
 import { api } from "~/utils/api";
 
 import type { EditorMap } from "./editor";
@@ -151,8 +152,7 @@ export function PublishDialog({
         <DialogHeader>
           <DialogTitle>Publish</DialogTitle>
           <DialogDescription>
-            Version {map.publishedVersion + 1}. Everyone who sees this map gets it the next time
-            they load it.
+            Version {map.publishedVersion + 1}. {publishScope(map)}
           </DialogDescription>
         </DialogHeader>
         {step === "checking" ? (

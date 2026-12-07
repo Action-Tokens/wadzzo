@@ -142,8 +142,8 @@ export function LayerDialog({
               {layer ? "Edit layer" : "New layer"}
             </DialogTitle>
             <DialogDescription>
-              Fans see it as a chip above their map. Tapping it shows only this layer&apos;s pins
-              and hotspots.
+              A group of pins and hotspots. You and fans turn it on or off in the Layers list.
+              It can have its own map design: turning the layer on changes how the map looks.
             </DialogDescription>
           </DialogHeader>
 
@@ -313,6 +313,7 @@ export function LayerDialog({
         onOpenChange={setConfirmRemoveDesign}
         title={`Remove "${layer?.name ?? ""}"'s map design?`}
         description="The layer and its pins stay. Turning it on won't change the map any more."
+        confirmLabel="Remove"
         busy={removeDesign.isPending}
         onConfirm={() => design.kind === "has" && removeDesign.mutate({ id: design.id })}
       />

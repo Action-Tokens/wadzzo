@@ -25,6 +25,7 @@ import { Button } from "@wadzzo/ui/poster/button";
 
 import { setMapMode, useMapMode, useShownMap3d } from "~/components/map-kit/map-mode";
 import { LayerDialog } from "~/features/pins/layers/layer-dialog";
+import { designButtonText } from "~/features/pins/layers/layer-dialog-text";
 import {
   REGULAR,
   useBrandLayers,
@@ -310,8 +311,8 @@ function PanelBody({ creatorId, counts, onClose }: Props) {
               base.isLoading ? null : (
                 <DesignButton
                   design={base.data ?? null}
-                  name="the base look"
-                  label="Base look"
+                  name="Regular pins"
+                  base
                   busy={create.isPending}
                   onCreate={() => design("Base look", { base: true })}
                 />
@@ -335,7 +336,9 @@ function PanelBody({ creatorId, counts, onClose }: Props) {
         <LayerDialog
           key={dialog?.id ?? "new"}
           creatorId={creatorId}
-          layer={dialog ?? undefined}
+          // The latest copy, so the dialog follows changes made while it's open (its design
+          // added or removed); its fields keep what's being typed.
+          layer={dialog ? (layers.find((l) => l.id === dialog.id) ?? dialog) : undefined}
           onClose={() => setDialog(undefined)}
           onSaved={(l) => {
             setDialog(undefined);
@@ -388,16 +391,17 @@ function PanelBody({ creatorId, counts, onClose }: Props) {
 function DesignButton({
   design,
   name,
-  label = "Design",
+  base = false,
   busy,
   onCreate,
 }: {
   design: Design;
   name: string;
-  label?: string;
+  base?: boolean;
   busy: boolean;
   onCreate: () => void;
 }) {
+  const text = designButtonText({ name, design, base });
   if (!design)
     return (
       <Button
@@ -406,10 +410,11 @@ function DesignButton({
         variant="ghost"
         disabled={busy}
         className="text-muted-foreground h-7 shrink-0 px-2 text-[11px]"
-        title={`Give ${name} its own map design`}
+        title={text.ariaLabel}
+        aria-label={text.ariaLabel}
         onClick={onCreate}
       >
-        <Plus className="size-3" /> Design
+        <Plus className="size-3" /> {text.label}
       </Button>
     );
   return (
@@ -422,15 +427,8 @@ function DesignButton({
         design.published ? "text-primary" : "text-amber-600 dark:text-amber-400",
       )}
     >
-      <Link
-        href={`/pins/editor/${design.id}`}
-        title={
-          design.published
-            ? `Edit ${name}'s map design`
-            : `${name}'s map design isn't published yet: it doesn't change the map`
-        }
-      >
-        <MapIcon className="size-3" /> {design.published ? label : "Draft"}
+      <Link href={`/pins/editor/${design.id}`} title={text.ariaLabel} aria-label={text.ariaLabel}>
+        <MapIcon className="size-3" /> {text.label}
       </Link>
     </Button>
   );
