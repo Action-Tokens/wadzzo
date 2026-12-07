@@ -4,7 +4,7 @@ import type { z } from "zod";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
-import { Calendar, Loader2, MapPin, Settings, Sparkles, Tag, UserRound } from "lucide-react";
+import { Calendar, Loader2, MapPin, Settings, Sparkles, UserRound } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Controller, FormProvider, useForm } from "react-hook-form";
@@ -16,7 +16,9 @@ import {
   formatLimit,
   createPinFormSchema,
   ImageUploadField,
-  PinTypeToggles,
+  LandmarkEnds,
+  MultiPinRow,
+  PinKindField,
   TagsSection,
   TiersOptions,
   type AssetType,
@@ -24,13 +26,7 @@ import {
 } from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
 import { Input } from "@wadzzo/ui/poster/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@wadzzo/ui/poster/select";
+import { hasNoExpiry, isLandmark, pinTypeLabel } from "@wadzzo/schemas/pin-kind";
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { useSelectCreatorStore } from "~/components/store/creator-selection-store";
@@ -53,8 +49,6 @@ const toInput = (d?: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
-
-const typeLabel = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 
 /**
  * Admin › New pin.
@@ -171,6 +165,7 @@ export default function AdminNewPinPage() {
   const lat = watch("lat");
   const lng = watch("lng");
   const values = watch();
+  const landmark = isLandmark(values.type);
   const location =
     Number.isFinite(lat) && Number.isFinite(lng) && lat !== undefined && lng !== undefined
       ? { lat, lng }
@@ -318,34 +313,6 @@ export default function AdminNewPinPage() {
           }}
         />
 
-        <FormSection title="How fans collect it" icon={Settings}>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Collection mode">
-            {(
-              [
-                ["manual", "Manual collect", "Fans tap to collect when they're in range."],
-                ["auto", "Auto collect", "Collected automatically when fans enter the area."],
-              ] as const
-            ).map(([id, label, text]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={collectionMode === id}
-                onClick={() => setCollectionMode(id)}
-                className={cn(
-                  "rounded-lg border p-3 text-left transition-colors",
-                  collectionMode === id
-                    ? "border-primary bg-primary/5"
-                    : "hover:border-line-bright",
-                )}
-              >
-                <span className="font-hud block text-sm font-semibold">{label}</span>
-                <span className="text-muted-foreground mt-0.5 block text-xs">{text}</span>
-              </button>
-            ))}
-          </div>
-        </FormSection>
-
         <FormSection title="Details" icon={Sparkles}>
           <Field
             label="Title"
@@ -387,41 +354,21 @@ export default function AdminNewPinPage() {
               {...register("description")}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Pin type">
-              <Controller
-                name="type"
-                control={control}
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Choose a type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.values(PinType).map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {typeLabel(t)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </Field>
-            <Field
-              label="Link"
-              htmlFor="url"
-              error={errors.url?.message}
-              hint="Optional — where the pin sends fans."
-            >
-              <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
-            </Field>
-          </div>
           <ImageUploadField
             value={values.image}
             onChange={(url) => setValue("image", url)}
             ai={{ form: "pin", suggestedPrompt: imagePrompt }}
           />
+          <Field
+            label="Link"
+            htmlFor="url"
+            error={errors.url?.message}
+            hint="Optional — where the pin sends fans."
+          >
+            <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
+          </Field>
+          <PinKindField landmark />
+          <TagsSection suggestions={tagIdeas} />
         </FormSection>
 
         {selectedCreatorId && (
@@ -436,10 +383,35 @@ export default function AdminNewPinPage() {
         )}
 
         <FormSection
-          title="Collection & tier"
+          title="Collect"
           icon={Settings}
-          description="Who can collect it, how many, and what they get."
+          description="How fans collect it, who can, how many, and what they get."
         >
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Collection mode">
+            {(
+              [
+                ["manual", "Manual collect", "Fans tap to collect when they're in range."],
+                ["auto", "Auto collect", "Collected automatically when fans enter the area."],
+              ] as const
+            ).map(([id, label, text]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={collectionMode === id}
+                onClick={() => setCollectionMode(id)}
+                className={cn(
+                  "rounded-lg border p-3 text-left transition-colors",
+                  collectionMode === id
+                    ? "border-primary bg-primary/5"
+                    : "hover:border-line-bright",
+                )}
+              >
+                <span className="font-hud block text-sm font-semibold">{label}</span>
+                <span className="text-muted-foreground mt-0.5 block text-xs">{text}</span>
+              </button>
+            ))}
+          </div>
           <TiersOptions creatorId={selectedCreatorId} />
           {assetsQuery.data && (
             <CollectionInputs
@@ -451,38 +423,37 @@ export default function AdminNewPinPage() {
               showRadius={false}
             />
           )}
+          <MultiPinRow />
         </FormSection>
 
         <FormSection title="Schedule" icon={Calendar}>
           <div className="grid gap-4 sm:grid-cols-2">
-            {(["startDate", "endDate"] as const).map((name) => (
-              <Field
-                key={name}
-                label={name === "startDate" ? "Starts" : "Ends"}
-                required
-                error={errors[name]?.message}
-              >
-                <Controller
-                  name={name}
-                  control={control}
-                  render={({ field }) => (
-                    <Input
-                      type="datetime-local"
-                      value={toInput(field.value)}
-                      onChange={(e) =>
-                        field.onChange(e.target.value ? new Date(e.target.value) : undefined)
-                      }
-                    />
-                  )}
-                />
-              </Field>
-            ))}
+            {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
+              (name) => (
+                <Field
+                  key={name}
+                  label={name === "startDate" ? "Starts" : "Ends"}
+                  required
+                  error={errors[name]?.message}
+                >
+                  <Controller
+                    name={name}
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        type="datetime-local"
+                        value={toInput(field.value)}
+                        onChange={(e) =>
+                          field.onChange(e.target.value ? new Date(e.target.value) : undefined)
+                        }
+                      />
+                    )}
+                  />
+                </Field>
+              ),
+            )}
+            {landmark && <LandmarkEnds />}
           </div>
-        </FormSection>
-
-        <FormSection title="Tags & options" icon={Tag}>
-          <TagsSection suggestions={tagIdeas} />
-          <PinTypeToggles />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
@@ -525,11 +496,18 @@ function Summary({
       <div className="mt-2 divide-y">
         {creatorName && row("Creator", creatorName)}
         {row("Collection", mode === "auto" ? "Auto" : "Manual")}
-        {row("Type", values.type ? typeLabel(values.type) : "—")}
+        {row("Type", values.type ? pinTypeLabel(values.type) : "—")}
         {row("Pins", values.pinNumber ?? 1)}
         {row("Limit per pin", formatLimit(values.pinCollectionLimit))}
         {row("Starts", values.startDate ? values.startDate.toLocaleString() : "—")}
-        {row("Ends", values.endDate ? values.endDate.toLocaleString() : "—")}
+        {row(
+          "Ends",
+          hasNoExpiry(values.endDate)
+            ? "No expiry date"
+            : values.endDate
+              ? values.endDate.toLocaleString()
+              : "—",
+        )}
         {token &&
           row(
             "Token",

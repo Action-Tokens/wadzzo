@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PinType } from "@wadzzo/db";
 import { Calendar, Loader2, MapPin, Settings, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,16 +12,10 @@ import type { z } from "zod";
 
 import { MapPicker } from "~/components/map-kit/map-picker";
 import { updateMapFormSchema } from "@wadzzo/schemas/pin-edit";
-import { ImageUploadField } from "~/components/pins/pin-form-parts";
+import { ImageUploadField, LandmarkEnds, PinKindField } from "~/components/pins/pin-form-parts";
+import { isLandmark } from "@wadzzo/schemas/pin-kind";
 import { Button } from "@wadzzo/ui/poster/button";
 import { Input } from "@wadzzo/ui/poster/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@wadzzo/ui/poster/select";
 import { Switch } from "@wadzzo/ui/components/switch";
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { EmptyState } from "@wadzzo/ui/poster/empty-state";
@@ -60,7 +53,6 @@ const toInput = (d?: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
-const typeLabel = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 
 /**
  * Pins › Edit pin: details, location, schedule and collection options on one page, or in a
@@ -143,6 +135,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
   const { register, handleSubmit, setValue, watch, control, formState } = methods;
   const { errors } = formState;
   const values = watch();
+  const landmark = isLandmark(values.type);
   // Card: a click on the base map moves the pin there.
   const cardAt = card?.at;
   useEffect(() => {
@@ -294,43 +287,6 @@ function EditPinForm({ pin }: { pin: Pin }) {
               {...register("description")}
             />
           </Field>
-          <div className="grid gap-4 @md:grid-cols-2">
-            <Field label="Pin type">
-              <Controller
-                name="type"
-                control={control}
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.values(PinType).map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {typeLabel(t)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </Field>
-            <Field
-              label="Link"
-              htmlFor="url"
-              error={errors.url?.message}
-              hint="Optional — where the pin sends fans."
-            >
-              <Input
-                id="url"
-                type="url"
-                placeholder="https://example.com"
-                {...register("url", {
-                  setValueAs: (v: string) => v || undefined,
-                })}
-              />
-            </Field>
-          </div>
           <ImageUploadField
             value={values.image}
             onChange={(url) => setValue("image", url ?? "", { shouldDirty: true })}
@@ -341,33 +297,23 @@ function EditPinForm({ pin }: { pin: Pin }) {
                 .join(". "),
             }}
           />
+          <Field
+            label="Link"
+            htmlFor="url"
+            error={errors.url?.message}
+            hint="Optional — where the pin sends fans."
+          >
+            <Input
+              id="url"
+              type="url"
+              placeholder="https://example.com"
+              {...register("url", {
+                setValueAs: (v: string) => v || undefined,
+              })}
+            />
+          </Field>
+          <PinKindField landmark />
           {pin.hotspotId ? null : <LayerField creatorId={pin.creatorId} />}
-        </FormSection>
-
-        <FormSection title="Schedule" icon={Calendar} tab="schedule">
-          <div className="grid gap-4 @md:grid-cols-2">
-            {(["startDate", "endDate"] as const).map((name) => (
-              <Field
-                key={name}
-                label={name === "startDate" ? "Starts" : "Ends"}
-                error={errors[name]?.message}
-              >
-                <Controller
-                  name={name}
-                  control={control}
-                  render={({ field }) => (
-                    <Input
-                      type="datetime-local"
-                      value={toInput(field.value)}
-                      onChange={(e) =>
-                        field.onChange(e.target.value ? new Date(e.target.value) : undefined)
-                      }
-                    />
-                  )}
-                />
-              </Field>
-            ))}
-          </div>
         </FormSection>
 
         <PinLookSection
@@ -380,7 +326,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
           brandImage={pin.brandImage}
         />
 
-        <FormSection title="Collection" icon={Settings} tab="collect">
+        <FormSection title="Collect" icon={Settings} tab="collect">
           <Field
             label="Collections left"
             htmlFor="pinRemainingLimit"
@@ -421,6 +367,35 @@ function EditPinForm({ pin }: { pin: Pin }) {
                 />
               </label>
             ))}
+          </div>
+        </FormSection>
+
+        <FormSection title="Schedule" icon={Calendar} tab="schedule">
+          <div className="grid gap-4 @md:grid-cols-2">
+            {(landmark ? (["startDate"] as const) : (["startDate", "endDate"] as const)).map(
+              (name) => (
+                <Field
+                  key={name}
+                  label={name === "startDate" ? "Starts" : "Ends"}
+                  error={errors[name]?.message}
+                >
+                  <Controller
+                    name={name}
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        type="datetime-local"
+                        value={toInput(field.value)}
+                        onChange={(e) =>
+                          field.onChange(e.target.value ? new Date(e.target.value) : undefined)
+                        }
+                      />
+                    )}
+                  />
+                </Field>
+              ),
+            )}
+            {landmark && <LandmarkEnds />}
           </div>
         </FormSection>
 

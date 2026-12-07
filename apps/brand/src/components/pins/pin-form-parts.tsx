@@ -15,7 +15,6 @@ import {
   Loader,
   MapPin,
   ImageIcon,
-  Settings,
   CheckCircle,
   Coins,
   Wand2,
@@ -48,6 +47,14 @@ import { AiImageButton } from "~/ui/ai/ai-image";
 import { Switch } from "@wadzzo/ui/components/switch";
 import { LocationAddressDisplay } from "~/components/map/address-display";
 import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
+import {
+  dayAfter,
+  isLandmark,
+  landmarkEnd,
+  pinKindChoices,
+  pinTypeLabel,
+} from "@wadzzo/schemas/pin-kind";
+import { Field } from "~/ui/form-page";
 import { RadiusInput, RadiusUnit } from "./radius-input";
 
 export { UNLIMITED_COLLECTIONS };
@@ -521,44 +528,112 @@ export function ImageUploadField({
   );
 }
 
-export function PinTypeToggles() {
-  const { control } = useFormContext<CreatePinType>();
-  return (
-    <div className="space-y-4">
-      <div className="mb-4 flex items-center space-x-2">
-        <Settings className="text-muted-foreground h-4 w-4" />
-        <h4 className="text-foreground text-sm font-semibold">Advanced Settings</h4>
-      </div>
+type KindForm = { type?: PinType; startDate?: Date; endDate?: Date; multiPin?: boolean };
 
-      <div className="space-y-3">
-        <Card className="border-border hover:border-info/30 border transition-colors duration-200">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <Label
-                  htmlFor="multiPin"
-                  className="text-foreground cursor-pointer text-sm font-medium"
-                >
-                  Multi Pin
-                </Label>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Allow multiple pins to be collected from this location
-                </p>
-              </div>
-              <Controller
-                name="multiPin"
-                control={control} // Fixed to use control instead of register
-                render={({ field }) => (
-                  <Switch id="multiPin" checked={field.value} onCheckedChange={field.onChange} />
-                )}
-              />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+/**
+ * Pin type (General / Event) and, on pin forms, the Landmark tick (docs/superpowers/specs/
+ * 2026-12-07-pin-type-landmark-design.md). Ticked: the type is LANDMARK, the picker hides and the
+ * end date is 100 years after the start (kept in step when the start changes). Unticked: General,
+ * ending a day after the start. Hotspot forms show only the picker.
+ */
+export function PinKindField({ landmark }: { landmark: boolean }) {
+  const { control, watch, setValue, getValues } = useFormContext<KindForm>();
+  const type = watch("type");
+  const start = watch("startDate");
+  const ticked = landmark && isLandmark(type);
+
+  useEffect(() => {
+    if (!ticked || !(start instanceof Date) || Number.isNaN(start.getTime())) return;
+    const end = landmarkEnd(start);
+    if (getValues("endDate")?.getTime() !== end.getTime())
+      setValue("endDate", end, { shouldDirty: true, shouldValidate: true });
+  }, [ticked, start, getValues, setValue]);
+
+  const setLandmark = (on: boolean) => {
+    const from = getValues("startDate") ?? new Date();
+    setValue("type", on ? PinType.LANDMARK : PinType.OTHER, { shouldDirty: true });
+    setValue("endDate", on ? landmarkEnd(from) : dayAfter(from), {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+
+  const choices = pinKindChoices(type);
+  // A hotspot template saved as a landmark still shows what it is.
+  if (!landmark && isLandmark(type)) choices.push(PinType.LANDMARK);
+
+  return (
+    <div className="space-y-3">
+      {!ticked && (
+        <Field label="Pin type" htmlFor="pin-type">
+          <Controller
+            name="type"
+            control={control}
+            render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger id="pin-type" className="w-full">
+                  <SelectValue placeholder="Choose a type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {choices.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {pinTypeLabel(t)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+        </Field>
+      )}
+      {landmark && (
+        <label className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
+          <span className="flex-1">
+            <span className="block text-sm font-medium">Landmark</span>
+            <span className="text-muted-foreground block text-xs">
+              A permanent place. It never expires.
+            </span>
+          </span>
+          <Switch checked={ticked} onCheckedChange={setLandmark} aria-label="Landmark" />
+        </label>
+      )}
     </div>
   );
 }
+
+/** Schedule's end date for a landmark: there isn't one. */
+export function LandmarkEnds() {
+  return (
+    <Field label="Ends">
+      <p className="bg-muted text-muted-foreground flex h-9 items-center rounded-md px-3 text-sm">
+        No expiry date (Landmark)
+      </p>
+    </Field>
+  );
+}
+
+/** The Multi pin switch, a plain row in Collect. */
+export function MultiPinRow() {
+  const { control } = useFormContext<KindForm>();
+  return (
+    <label className="flex cursor-pointer items-center gap-3 rounded-lg border p-4">
+      <span className="flex-1">
+        <span className="block text-sm font-medium">Multi pin</span>
+        <span className="text-muted-foreground block text-xs">
+          Allow fans to collect more than one pin here.
+        </span>
+      </span>
+      <Controller
+        name="multiPin"
+        control={control}
+        render={({ field }) => (
+          <Switch checked={Boolean(field.value)} onCheckedChange={field.onChange} />
+        )}
+      />
+    </label>
+  );
+}
+
 export function TiersOptions({ creatorId }: { creatorId?: string } = {}) {
   const tiersQuery = api.fan.member.getAllMembership.useQuery({ creatorId });
   const { control } = useFormContext<CreatePinType>();
