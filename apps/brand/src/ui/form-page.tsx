@@ -188,9 +188,9 @@ function FormCardLayout({
 
       {tabs && tab && (
         <Tabs value={tab} onValueChange={show}>
-          <TabsList className="mx-3 mt-3 flex w-[calc(100%-1.5rem)]">
+          <TabsList size="sm" className="mx-3 mt-3 flex w-[calc(100%-1.5rem)]">
             {tabs.map((t) => (
-              <TabsTrigger key={t.id} value={t.id} className="flex-1">
+              <TabsTrigger key={t.id} value={t.id}>
                 {t.label}
               </TabsTrigger>
             ))}
