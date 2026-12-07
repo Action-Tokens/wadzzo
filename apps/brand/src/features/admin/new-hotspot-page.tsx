@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
-import { CalendarClock, Hexagon, Loader2, Settings, Sparkles, Tag, UserRound } from "lucide-react";
+import { CalendarClock, Hexagon, Loader2, Settings, Sparkles, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,13 +21,13 @@ import {
 import {
   CollectionInputs,
   ImageUploadField,
-  PinTypeToggles,
+  MultiPinRow,
+  PinKindField,
   TiersOptions,
   type AssetType,
   type CreatePinType,
 } from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
-import { Input } from "@wadzzo/ui/poster/input";
 import {
   Select,
   SelectContent,
@@ -35,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wadzzo/ui/poster/select";
+import { Input } from "@wadzzo/ui/poster/input";
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { useHotspotDraft } from "~/store/hotspot-draft";
@@ -63,7 +64,6 @@ const toInput = (d?: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
-const typeLabel = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 
 const DROP_EVERY = [
   [1, "Every day"],
@@ -579,36 +579,15 @@ function HotspotForm({
               {...register("description")}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Pin type">
-              <Controller
-                name="type"
-                control={control}
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Choose a type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.values(PinType).map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {typeLabel(t)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </Field>
-            <Field
-              label="Link"
-              htmlFor="url"
-              error={errors.url?.message}
-              hint="Optional — where the pin sends fans."
-            >
-              <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
-            </Field>
-          </div>
+          <Field
+            label="Link"
+            htmlFor="url"
+            error={errors.url?.message}
+            hint="Optional — where the pin sends fans."
+          >
+            <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
+          </Field>
+          <PinKindField landmark={false} />
           <ImageUploadField
             value={values.image}
             onChange={(url) => setValue("image", url)}
@@ -642,10 +621,7 @@ function HotspotForm({
               remainingBalance={remainingBalance}
             />
           )}
-        </FormSection>
-
-        <FormSection title="Options" icon={Tag}>
-          <PinTypeToggles />
+          <MultiPinRow />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}

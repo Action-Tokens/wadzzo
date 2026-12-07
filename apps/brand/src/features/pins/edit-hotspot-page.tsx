@@ -11,10 +11,8 @@ import toast from "react-hot-toast";
 import type { z } from "zod";
 
 import type { StoredFeature } from "@wadzzo/geo/map-geometry";
-import { ImageUploadField } from "~/components/pins/pin-form-parts";
+import { ImageUploadField, PinKindField } from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
-import { Input } from "@wadzzo/ui/poster/input";
-import { Label } from "@wadzzo/ui/components/label";
 import {
   Select,
   SelectContent,
@@ -22,6 +20,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wadzzo/ui/poster/select";
+import { Input } from "@wadzzo/ui/poster/input";
+import { Label } from "@wadzzo/ui/components/label";
 import { Switch } from "@wadzzo/ui/components/switch";
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -49,8 +49,6 @@ const CARD_TABS = [
   { id: "schedule", label: "Schedule" },
 ];
 type Hotspot = NonNullable<RouterOutputs["maps"]["pin"]["hotspotForEdit"]>;
-
-const typeLabel = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 
 /** Edit a hotspot, on its own page or in a floating card on the base map (~/ui/form-card). */
 export default function EditHotspotPage({ hotspotId }: { hotspotId: string }) {
@@ -421,24 +419,6 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
           />
 
           <div className="grid gap-4 @md:grid-cols-2">
-            <Field label="Pin type" required error={errors.type?.message}>
-              <Select
-                value={values.type}
-                onValueChange={(t) => setValue("type", t as PinType, { shouldValidate: true })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.values(PinType).map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {typeLabel(t)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-
             <Field
               label="Collection limit"
               hint="0 for unlimited collections per pin."
@@ -452,6 +432,8 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
               />
             </Field>
           </div>
+
+          <PinKindField landmark={false} />
 
           <Field label="Website / Action URL" error={errors.url?.message}>
             <Input {...register("url")} placeholder="https://..." />

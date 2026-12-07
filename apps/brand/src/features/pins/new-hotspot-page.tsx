@@ -26,13 +26,13 @@ import { Label } from "@wadzzo/ui/components/label";
 import {
   CollectionInputs,
   ImageUploadField,
-  PinTypeToggles,
+  MultiPinRow,
+  PinKindField,
   TiersOptions,
   type AssetType,
   type CreatePinType,
 } from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
-import { Input } from "@wadzzo/ui/poster/input";
 import {
   Select,
   SelectContent,
@@ -40,6 +40,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wadzzo/ui/poster/select";
+import { Input } from "@wadzzo/ui/poster/input";
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { useHotspotDraft } from "~/store/hotspot-draft";
@@ -79,8 +80,6 @@ import {
 } from "./templates/template-picker";
 
 type HotspotForm = z.infer<typeof createHotspotFormSchema>;
-
-const typeLabel = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 
 /**
  * Pins › New hotspot. The area drawn on the map, then one page: how fans
@@ -510,7 +509,7 @@ function HotspotForm({
   );
 
   return (
-    // CollectionInputs / TiersOptions / PinTypeToggles share field names with the pin form.
+    // CollectionInputs / TiersOptions / PinKindField / MultiPinRow share field names with the pin form.
     <FormProvider {...(methods as unknown as ReturnType<typeof useForm<CreatePinType>>)}>
       <FormPage
         title={editing ? "Edit hotspot template" : "New hotspot"}
@@ -853,36 +852,15 @@ function HotspotForm({
               {...register("description")}
             />
           </Field>
-          <div className="grid gap-4 @md:grid-cols-2">
-            <Field label="Pin type">
-              <Controller
-                name="type"
-                control={control}
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.values(PinType).map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {typeLabel(t)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </Field>
-            <Field
-              label="Link"
-              htmlFor="url"
-              error={errors.url?.message}
-              hint="Optional — where the pin sends fans."
-            >
-              <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
-            </Field>
-          </div>
+          <Field
+            label="Link"
+            htmlFor="url"
+            error={errors.url?.message}
+            hint="Optional — where the pin sends fans."
+          >
+            <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
+          </Field>
+          <PinKindField landmark={false} />
           <ImageUploadField
             value={values.image}
             onChange={(url) => setValue("image", url)}
@@ -914,7 +892,7 @@ function HotspotForm({
             selectedToken={selectedToken}
             remainingBalance={remainingBalance}
           />
-          <PinTypeToggles />
+          <MultiPinRow />
         </FormSection>
 
         {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
