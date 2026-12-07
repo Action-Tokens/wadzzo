@@ -23,33 +23,15 @@ describe("layerFilterWhere", () => {
 });
 
 describe("layerMapWhere", () => {
-  it("filters nothing when no map is sent (older app builds)", () => {
+  it("filters nothing, whatever map an older app sends (layers no longer pick maps)", () => {
     expect(layerMapWhere(undefined)).toEqual({});
-  });
-
-  it("on Default: regular drops, layers on all maps, and layers marked for Default", () => {
-    expect(layerMapWhere("default")).toEqual({
-      OR: [
-        { layerId: null },
-        { layer: { maps: { none: {} }, onDefault: false } },
-        { layer: { onDefault: true } },
-      ],
-    });
-  });
-
-  it("on a custom map: regular drops, layers on all maps, and layers linked to that map", () => {
-    expect(layerMapWhere("M1")).toEqual({
-      OR: [
-        { layerId: null },
-        { layer: { maps: { none: {} }, onDefault: false } },
-        { layer: { maps: { some: { mapId: "M1" } } } },
-      ],
-    });
+    expect(layerMapWhere("default")).toEqual({});
+    expect(layerMapWhere("M1")).toEqual({});
   });
 });
 
 describe("mapLayerChips", () => {
-  it("gives each brand's layer its own chip, by name then brand", async () => {
+  it("gives each brand's layer its own chip, by name then brand, with its published design", async () => {
     const db = {
       locationGroup: {
         groupBy: vi.fn(async () => [
@@ -66,8 +48,7 @@ describe("mapLayerChips", () => {
             icon: "School",
             color: "#0090FF",
             creator: { name: "Acme", profileUrl: "acme.png" },
-            onDefault: false,
-            _count: { maps: 0 },
+            design: null,
           },
           {
             id: "h2",
@@ -75,8 +56,14 @@ describe("mapLayerChips", () => {
             icon: "Hospital",
             color: "#E5484D",
             creator: { name: "Zed", profileUrl: null },
-            onDefault: false,
-            _count: { maps: 2 },
+            // a published design
+            design: {
+              id: "M2",
+              publishedBy: "x",
+              publishedVersion: 5,
+              template: "wadzzo-3d",
+              thumbnailUrl: null,
+            },
           },
           {
             id: "h1",
@@ -84,8 +71,14 @@ describe("mapLayerChips", () => {
             icon: "Hospital",
             color: "#46A758",
             creator: { name: "Acme", profileUrl: "acme.png" },
-            onDefault: true,
-            _count: { maps: 0 },
+            // a draft design: fans don't get it
+            design: {
+              id: "M1",
+              publishedBy: null,
+              publishedVersion: 0,
+              template: "streets",
+              thumbnailUrl: null,
+            },
           },
         ]),
       },
@@ -99,7 +92,8 @@ describe("mapLayerChips", () => {
         brand: "Acme",
         brandImage: "acme.png",
         pinCount: 2,
-        allMaps: false,
+        allMaps: true,
+        design: null,
       },
       {
         id: "h2",
@@ -109,7 +103,8 @@ describe("mapLayerChips", () => {
         brand: "Zed",
         brandImage: null,
         pinCount: 3,
-        allMaps: false,
+        allMaps: true,
+        design: { id: "M2", version: 5, has3d: true },
       },
       {
         id: "s1",
@@ -120,6 +115,7 @@ describe("mapLayerChips", () => {
         brandImage: "acme.png",
         pinCount: 1,
         allMaps: true,
+        design: null,
       },
     ]);
   });

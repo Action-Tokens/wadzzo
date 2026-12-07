@@ -666,17 +666,17 @@ describe("viewer maps and the style endpoint", () => {
     });
   });
 
-  it("the fan map lists published platform maps and listed brand maps; the platform's live map opens first (P1)", async () => {
+  it("the fan map gets only the platform's base look (layer designs)", async () => {
     const { viewerMaps } = await import("../../ar/routers/maps");
     const r = await viewerMaps(db as never, CLINTON);
-    expect(r.maps.map((m) => m.id)).toEqual(["p1", "p2", "b1"]);
+    expect(r.maps.map((m) => m.id)).toEqual(["p1"]);
     expect(r.defaultId).toBe("p1");
   });
 
-  it("an embed lists its brand's published maps and the platform's; the brand's live map opens first", async () => {
+  it("a brand gets its own base look first; another platform's brand gets nothing here", async () => {
     const { viewerMaps } = await import("../../ar/routers/maps");
     const r = await viewerMaps(db as never, CLINTON, "BRAND_A");
-    expect(r.maps.map((m) => m.id).sort()).toEqual(["b1", "b2", "p1", "p2"]);
+    expect(r.maps.map((m) => m.id)).toEqual(["b2"]);
     expect(r.defaultId).toBe("b2");
     expect((await viewerMaps(db as never, CLINTON, "BRAND_W")).maps).toEqual([]);
   });

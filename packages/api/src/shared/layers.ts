@@ -1,4 +1,4 @@
-import { DEFAULT_MAP, templateSupports3d } from "@wadzzo/map-style";
+import { templateSupports3d } from "@wadzzo/map-style";
 import type { Db, Prisma } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import type { PinLayerRef } from "@wadzzo/schemas/layer";
@@ -103,14 +103,9 @@ export function layerFilterWhere(layer: string | undefined): Prisma.LocationGrou
  *
  * Works for any model with `layerId` + `layer` (pins' location groups, hotspots, trails).
  */
-export function layerMapWhere(map: string | undefined) {
-  if (map === undefined) return {};
-  const allMaps = { layer: { maps: { none: {} }, onDefault: false } };
-  const onThisMap =
-    map === DEFAULT_MAP
-      ? { layer: { onDefault: true } }
-      : { layer: { maps: { some: { mapId: map } } } };
-  return { OR: [{ layerId: null }, allMaps, onThisMap] };
+export function layerMapWhere(_map: string | undefined): Record<string, never> {
+  // Layers no longer pick maps (docs/layers, layer designs): an older app's `map` filters nothing.
+  return {};
 }
 
 /** A fan-map chip: one brand's layer, with its brand's name and how many live drops it has. */
@@ -119,8 +114,10 @@ export type MapLayerChip = PinLayerRef & {
   /** The brand's logo, for the fan map's layer list (added later; older clients ignore it). */
   brandImage: string | null;
   pinCount: number;
-  /** On every map (no custom map and not Default-only); added later, older clients ignore it. */
+  /** Always true now (layers no longer pick maps); kept for older mobile builds that filter on it. */
   allMaps: boolean;
+  /** The layer's published map design (docs/layers, layer designs); null = none. */
+  design: { id: string; version: number; has3d: boolean } | null;
 };
 
 /**
@@ -144,18 +141,21 @@ export async function mapLayerChips(
     select: {
       ...LAYER_REF_SELECT,
       creator: { select: { name: true, profileUrl: true } },
-      onDefault: true,
-      _count: { select: { maps: true } },
+      design: { select: DESIGN_SELECT },
     },
   });
   return layers
-    .map(({ creator, onDefault, _count, ...l }) => ({
-      ...l,
-      brand: creator.name,
-      brandImage: creator.profileUrl ?? null,
-      pinCount: countOf.get(l.id) ?? 0,
-      allMaps: !onDefault && _count.maps === 0,
-    }))
+    .map(({ creator, design, ...l }) => {
+      const d = presentDesign(design);
+      return {
+        ...l,
+        brand: creator.name,
+        brandImage: creator.profileUrl ?? null,
+        pinCount: countOf.get(l.id) ?? 0,
+        allMaps: true,
+        design: d?.published ? { id: d.id, version: d.version, has3d: d.has3d } : null,
+      };
+    })
     .sort(
       (a, b) =>
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||

@@ -50,94 +50,84 @@ const present = (r: Row): ViewerMap => ({
 const PUBLISHED = { publishedBy: { not: null } } as const;
 
 /**
- * The maps viewers may switch to, and which one opens by default (null = Default):
- * - fan map: this platform's published maps + listed brand maps (docs/map-editor P1); the
- *   platform's live map opens first;
- * - embed (`creatorId`): the brand's published maps + its platform's; the brand's live map
- *   opens first, else the platform's.
+ * The base look (docs/layers, layer designs): a published map with no layer that is its owner's
+ * live map. Viewers see it when no designed layer is on.
+ * - fan map: the platform's;
+ * - a brand (`creatorId`, for its page and embeds): the brand's, else its platform's.
+ */
+async function baseRow(
+  db: Pick<Db, "customMap" | "creator">,
+  /** The site asking; null = no site check (embeds resolve on the brand's own platform). */
+  platform: ScopePlatform | null,
+  creatorId?: string | null,
+): Promise<Row | null> {
+  const base = { ...PUBLISHED, layerId: null, isLive: true } as const;
+  if (creatorId) {
+    const brand = await db.creator.findUnique({
+      where: { id: creatorId },
+      select: { platformId: true },
+    });
+    const scope = platform ? platformScope({ platform }) : {};
+    if (!brand || (scope.platformId && scope.platformId !== brand.platformId)) return null;
+    const rows = await db.customMap.findMany({
+      where: { ...base, platformId: brand.platformId, OR: [{ creatorId }, { creatorId: null }] },
+      select: SELECT,
+    });
+    return rows.find((r) => r.creatorId === creatorId) ?? rows.find((r) => !r.creatorId) ?? null;
+  }
+  if (!platform) return null;
+  const rows = await db.customMap.findMany({
+    where: { ...base, platformId: platform.id, creatorId: null },
+    select: SELECT,
+  });
+  return rows[0] ?? null;
+}
+
+const lookOf = (r: Row | null) =>
+  r ? { id: r.id, version: r.publishedVersion, has3d: templateSupports3d(r.template) } : null;
+
+/** The base look's style to load: `{ id, version, has3d }`, or null for today's Wadzzo map. */
+export async function baseLook(
+  db: Pick<Db, "customMap" | "creator">,
+  platform: ScopePlatform,
+  creatorId?: string | null,
+) {
+  return lookOf(await baseRow(db, platform, creatorId));
+}
+
+/**
+ * GET /maps for mobile builds made before layer designs (they still show a map switcher): the
+ * base look as the only map, live and opening first. Nothing to switch to, so nothing breaks.
  */
 export async function viewerMaps(
   db: Pick<Db, "customMap" | "creator">,
   platform: ScopePlatform,
   creatorId?: string,
 ): Promise<{ maps: ViewerMap[]; defaultId: string | null }> {
-  let rows: Row[];
-  let defaultId: string | null;
-  if (creatorId) {
-    const brand = await db.creator.findUnique({
-      where: { id: creatorId },
-      select: { platformId: true },
-    });
-    const scope = platformScope({ platform });
-    if (!brand || (scope.platformId && scope.platformId !== brand.platformId))
-      return { maps: [], defaultId: null };
-    rows = await db.customMap.findMany({
-      where: {
-        ...PUBLISHED,
-        platformId: brand.platformId,
-        OR: [{ creatorId }, { creatorId: null }],
-      },
-      select: SELECT,
-      orderBy: [{ isLive: "desc" }, { name: "asc" }],
-    });
-    defaultId =
-      rows.find((r) => r.creatorId === creatorId && r.isLive)?.id ??
-      rows.find((r) => r.creatorId === null && r.isLive)?.id ??
-      null;
-  } else {
-    rows = await db.customMap.findMany({
-      where: {
-        ...PUBLISHED,
-        OR: [
-          { platformId: platform.id, creatorId: null },
-          { ...platformScope({ platform }), creatorId: { not: null }, listed: true },
-        ],
-      },
-      select: SELECT,
-      orderBy: [{ isLive: "desc" }, { name: "asc" }],
-    });
-    defaultId = rows.find((r) => r.creatorId === null && r.isLive)?.id ?? null;
-  }
-  // Platform maps first, then brands.
-  rows.sort((a, b) => Number(a.creatorId !== null) - Number(b.creatorId !== null));
-  return { maps: rows.map(present), defaultId };
+  const row = await baseRow(db, platform, creatorId);
+  return row ? { maps: [{ ...present(row), isLive: true }], defaultId: row.id } : { maps: [], defaultId: null };
 }
 
 /**
- * The custom map a website embed shows (docs/map-editor §7.3): the one the brand picked (if it's
- * still published and is the brand's own or its platform's), else the brand's live map, else its
- * platform's. Null = Default. Embeds can't be pointed at another map from the URL.
+ * The look a website embed shows: its brand's base look, else its platform's, else Default.
+ * `mapId` (the old per-embed map picker) is ignored.
  */
 export async function embedMap(
   db: Pick<Db, "customMap" | "creator">,
-  { creatorId, mapId }: { creatorId: string | null; mapId: string | null },
+  { creatorId }: { creatorId: string | null; mapId?: string | null },
 ): Promise<{ id: string; version: number; has3d: boolean } | null> {
   if (!creatorId) return null;
-  const brand = await db.creator.findUnique({
-    where: { id: creatorId },
-    select: { platformId: true },
-  });
-  if (!brand) return null;
-  const rows = await db.customMap.findMany({
-    where: {
-      ...PUBLISHED,
-      platformId: brand.platformId,
-      OR: [{ creatorId }, { creatorId: null }],
-      ...(mapId ? { AND: [{ OR: [{ id: mapId }, { isLive: true }] }] } : { isLive: true }),
-    },
-    select: { id: true, creatorId: true, isLive: true, publishedVersion: true, template: true },
-  });
-  const pick =
-    (mapId ? rows.find((r) => r.id === mapId) : undefined) ??
-    rows.find((r) => r.creatorId === creatorId && r.isLive) ??
-    rows.find((r) => r.creatorId === null && r.isLive);
-  return pick
-    ? { id: pick.id, version: pick.publishedVersion, has3d: templateSupports3d(pick.template) }
-    : null;
+  return lookOf(await baseRow(db, null, creatorId));
 }
 
 export const mapsRouter = createTRPCRouter({
+  /** For older clients with a map switcher: the base look as the only map. */
   list: publicProcedure
     .input(z.object({ creatorId: z.string().optional() }).optional())
     .query(({ ctx, input }) => viewerMaps(ctx.db, ctx.platform, input?.creatorId)),
+
+  /** The base look (layer designs): the platform's, or with `creatorId` the brand's first. */
+  base: publicProcedure
+    .input(z.object({ creatorId: z.string().optional() }).optional())
+    .query(({ ctx, input }) => baseLook(ctx.db, ctx.platform, input?.creatorId)),
 });
