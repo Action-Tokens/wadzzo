@@ -1,6 +1,7 @@
--- Run only after brand, ar and the API are deployed with layer designs
--- (2026-12-07-layer-designs.sql applied first, and that code live), and before deploying the code
--- whose schema.prisma no longer has `PinLayerMap`, `PinLayer.onDefault` or `MapEmbed.mapId`.
+-- Run only after brand, ar and the API are deployed with the code whose schema.prisma no longer
+-- has `PinLayerMap`, `PinLayer.onDefault` or `MapEmbed.mapId` (layer designs, with its cleanup).
+-- Code from before that still reads them and breaks once they're gone; the new code doesn't mind
+-- them being there, so deploy first, then run this.
 --
 -- Layers no longer pick which maps they show on (docs/layers, layer designs): a layer can have its
 -- own map design instead, and a website embed shows its brand's base look. Nothing reads these

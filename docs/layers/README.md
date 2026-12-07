@@ -51,7 +51,7 @@ Brands design maps in the map editor (`docs/map-editor/README.md`), and every de
 | `Hotspot` | `layerId` | Nullable. `ON DELETE SET NULL`. Copied to each drop |
 | `Trail` | `layerId` | Nullable. `ON DELETE SET NULL` |
 
-Migrations: `packages/db/prisma/sql/2026-11-11-pin-layers.sql` (additive; apply before deploying the code), `2026-12-07-layer-designs.sql` (`CustomMap.layerId`; apply before deploying layer designs) and `2026-12-07-drop-layer-map-links.sql` (drops `PinLayerMap`, `PinLayer.onDefault` and `MapEmbed.mapId`; apply only **after** the layer-designs code is live, then deploy the code without them). The old `2026-12-05-layer-on-default.sql` added what the last one drops.
+Migrations: `packages/db/prisma/sql/2026-11-11-pin-layers.sql` (additive; apply before deploying the code), `2026-12-07-layer-designs.sql` (`CustomMap.layerId`; apply before deploying layer designs) and `2026-12-07-drop-layer-map-links.sql` (drops `PinLayerMap`, `PinLayer.onDefault` and `MapEmbed.mapId`; apply only **after** the code without them is deployed everywhere: older code still reads them). The old `2026-12-05-layer-on-default.sql` added what the last one drops.
 
 ## Where the code is
 

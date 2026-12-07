@@ -375,4 +375,4 @@ git commit -am "chore: remove layer-to-map links; docs for layer designs"
 1. Apply `2026-12-07-layer-designs.sql` to production (deletes the 4 approved test maps).
 2. Deploy the API, brand and ar (Tasks 1–7).
 3. Ship the mobile build (Task 8). Old builds keep working against step 2.
-4. Apply `2026-12-07-drop-layer-map-links.sql`, then deploy Task 9.
+4. Deploy Task 9, then apply `2026-12-07-drop-layer-map-links.sql` (the code before Task 9 still reads what it drops).
