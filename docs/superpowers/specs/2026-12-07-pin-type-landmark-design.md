@@ -20,13 +20,16 @@ the Schedule tab inside a stray "Advanced Settings" heading, and the Edit pin pa
   the start date plus 100 years. Schedule then shows **Ends: No expiry date (Landmark)** instead of
   the end date field. Unticked: the type goes back to General and the end date to the start plus
   one day (the brand can change it).
-- **One section order** for New pin, Edit pin and the template editor, matching the card tabs:
-  - Details: title, description, image, link, pin type + Landmark tick, tags (new pin and template).
-  - Look: unchanged.
-  - Collect: manual / auto collect, reward / amount / number of pins / limit / tier (new pin) or
-    collections left (edit), multi pin. (In a map card the radius stays beside it.)
-  - Schedule: starts, ends (or "No expiry date").
-  The "Advanced Settings" heading goes; Multi pin is a plain row in Collect.
+- **One section order** for New pin, Edit pin and the template editor, matching the card tabs
+  (revised 2026-12-07 after seeing the card: Details was twice as long as the other tabs):
+  - Details: Fill with AI (folded to one row in a map card), title, description, link, tags.
+  - Look: cover image, then the pin look.
+  - Collect: manual / auto collect, radius (map card), reward / amount / number of pins / limit /
+    tier (new pin) or collections left (edit), multi pin.
+  - Schedule: pin type + the Landmark tick (it decides the end date), starts, ends (or "No expiry
+    date"). The template editor's run length lives here too.
+  The "Advanced Settings" heading goes; Multi pin is a plain row in Collect. In a card, a section
+  heading that only repeats its tab's name is left out.
 - **Templates**: a landmark template saves no run length and makes landmark pins (end = start +
   100 years); its "How long each pin runs" shows "No expiry date".
 - **Fill with AI**: if it picks Landmark, the tick turns on.
