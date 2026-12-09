@@ -23,6 +23,13 @@ This repo is a monorepo, and one v0 project exists per app. When you are working
 
 The Clinton County projects (brand-clinton, ar-clinton) run the same apps as Wadzzo. The Clinton branding comes from `PLATFORM_SLUG=clintoncounty`, which the v0 project already provides. Do not set or change it, and never create a separate Clinton copy of the code (a platform is configuration, see `docs/PLATFORMS.md`).
 
+**Important: a preview service may already be running when the chat starts (usually on port 3000, and it is often the wrong app). Never report the preview as ready because "the existing preview is healthy". Always do these steps, in order, every time the user asks to start or restart the preview:**
+
+1. `git pull origin main`.
+2. Find your row in the table. Stop whatever is listening on that row's port (and any other dev server started for a different app).
+3. Start only the command in your row, wait until it responds on the row's port, then open the preview at the row's page on that port.
+4. Check that the page you opened belongs to your app, not another one. If it shows a missing-environment error or the wrong app, fix the cause instead of reporting success.
+
 If the project name is not in the table, or the environment variable `V0_APP` is set (`brand`, `market` or `ar`), use `V0_APP` to pick the row.
 
 Rules for every chat:
