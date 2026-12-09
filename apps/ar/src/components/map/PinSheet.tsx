@@ -17,6 +17,7 @@ import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
 import { DETECTION_META, DetectionBadge, RarityPlate, StatusBadge } from "~/components/ui/Badges";
 import { BottomSheet } from "~/components/ui/BottomSheet";
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
+import { PinImage } from "~/components/brand/PinImage";
 
 const MODES: { id: TravelMode; icon: typeof Bike; label: string }[] = [
   { id: "walk", icon: Footprints, label: "Walk" },
@@ -95,8 +96,7 @@ function PinSheetBody({
       {/* ── Head ─────────────────────────────────────────────────────── */}
       <div className="flex gap-3.5">
         <div className="border-ar-line bg-ar-surface-2 relative h-[92px] w-[66px] shrink-0 overflow-hidden rounded-[11px] border">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <PinImage
             src={pin.imageUrl}
             alt=""
             className={cn(

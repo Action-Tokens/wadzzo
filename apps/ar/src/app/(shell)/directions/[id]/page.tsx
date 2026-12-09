@@ -75,6 +75,7 @@ import { usePinsQuery } from "~/lib/ar/usePins";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
+import { PinImage } from "~/components/brand/PinImage";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_API;
 
@@ -840,8 +841,7 @@ export default function DirectionsScreen() {
                     boxShadow: `0 0 22px hsl(${meta.hsl} / 0.7)`,
                   }}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={target.imageUrl} alt="" className="h-full w-full object-cover" />
+                  <PinImage src={target.imageUrl} alt="" className="h-full w-full object-cover" />
                 </span>
                 <span
                   className="h-3 w-[3px] rounded-full"
@@ -1237,8 +1237,7 @@ export default function DirectionsScreen() {
                       borderStyle: isMural && mural?.status !== "APPROVED" ? "dashed" : "solid",
                     }}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={target.imageUrl} alt="" className="h-full w-full object-cover" />
+                    <PinImage src={target.imageUrl} alt="" className="h-full w-full object-cover" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-hud text-ar-text truncate text-[16px] leading-tight font-bold">

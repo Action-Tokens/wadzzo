@@ -1,3 +1,4 @@
+import { imageOrPlatform } from "@wadzzo/platform/branding";
 import { AlertTriangle, ScanLine } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -145,12 +146,14 @@ export function ArPhotoFrame({
     const hslBody = accentHsl ? parseHslBody(accentHsl) : null;
     if (hslBody) frameColor.setHSL(...hslBody);
 
-    const proxiedUrl = `/api/proxy-image?url=${encodeURIComponent(imageUrl)}`;
+    const proxiedUrl = `/api/proxy-image?url=${encodeURIComponent(imageOrPlatform(imageUrl))}`;
     const loader = new THREE.TextureLoader();
     loader.crossOrigin = "anonymous";
 
     loader
       .loadAsync(proxiedUrl)
+      // pin → brand → platform: a picture that can't be fetched becomes the platform's mark
+      .catch(() => loader.loadAsync(imageOrPlatform()))
       .then((texture) => {
         texture.colorSpace = THREE.SRGBColorSpace;
         const { width, height } = texture.image as {

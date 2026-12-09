@@ -11,7 +11,7 @@ import { StellarAccount } from "@wadzzo/stellar/account";
 import { isInPlatformScope, platformScope, type PlatformContext } from "@wadzzo/platform/scope";
 import { notifyBrand } from "@wadzzo/platform/server";
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
-import { platformBranding } from "@wadzzo/platform/branding";
+import { imageOrPlatformUrl } from "@wadzzo/platform/branding";
 import { formatDistance } from "@wadzzo/platform/units";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import {
@@ -49,9 +49,6 @@ import {
  * same single collectible and claiming any one of them collects all of them
  * for that user.
  */
-
-/** Fallbacks, matching the main webapp so a brand's art is identical in both. */
-export const WADZZO_ICON = `${platformBranding.urls.fanApp}${platformBranding.assets.loading}`;
 
 /**
  * `LocationGroup.limit` is an inventory ceiling, not a scarcity choice — the
@@ -258,14 +255,14 @@ function groupFacts(group: GroupWithLocations) {
   return {
     rarity: rarityOfGroup(group),
     supply: supplyOf(group.limit),
-    image: group.optimizedImage ?? group.image ?? group.creator.profileUrl ?? WADZZO_ICON,
+    image: imageOrPlatformUrl(group.optimizedImage, group.image, group.creator.profileUrl),
     // Deduped and sorted so the same drop reads the same way every render —
     // the join can legitimately carry the same label twice via different rows.
     tags: [...new Set(group.locationGroupTags.map((t) => t.tag.label))].sort(),
     // How the drop is drawn, resolved once; the badge is settled per location (auto-collect).
     look: resolvePinLook(group, {
       customShape: group.pinShape,
-      brandImage: group.creator.profileUrl ?? WADZZO_ICON,
+      brandImage: imageOrPlatformUrl(group.creator.profileUrl),
       pinImage: group.optimizedImage ?? group.image,
       autoCollect: true,
     }),
@@ -303,7 +300,7 @@ function toPin(
 
     brandId: group.creatorId,
     brandName: group.creator.name ?? "Unknown brand",
-    brandImageUrl: group.creator.profileUrl ?? WADZZO_ICON,
+    brandImageUrl: imageOrPlatformUrl(group.creator.profileUrl),
 
     remaining: group.remaining,
     supply: facts.supply,

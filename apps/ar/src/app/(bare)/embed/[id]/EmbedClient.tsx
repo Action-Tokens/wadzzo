@@ -36,6 +36,7 @@ import {
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
+import { PinImage } from "~/components/brand/PinImage";
 
 // ── The embed ─────────────────────────────────────────────────────────────
 
@@ -409,8 +410,7 @@ export function EmbedClient({
                   onClick={() => select(p.id)}
                   className="ar-glass flex w-[210px] shrink-0 items-center gap-2.5 rounded-2xl p-2 text-left"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <PinImage
                     src={p.imageUrl}
                     alt=""
                     className="h-11 w-11 shrink-0 rounded-xl object-cover"
@@ -596,8 +596,7 @@ function PreviewCard({
         <X size={15} />
       </button>
       <div className="flex gap-3 p-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <PinImage
           src={pin.imageUrl}
           alt=""
           className="h-[84px] w-[84px] shrink-0 rounded-2xl object-cover"
@@ -608,8 +607,7 @@ function PreviewCard({
           </p>
           <p className="line-clamp-2 text-[14.5px] leading-snug font-semibold">{pin.title}</p>
           <div className="mt-1 flex items-center gap-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={pin.brandImageUrl} alt="" className="h-4 w-4 rounded-full object-cover" />
+            <PinImage src={pin.brandImageUrl} alt="" className="h-4 w-4 rounded-full object-cover" />
             <span className="text-ar-dim truncate text-[11.5px]">{pin.brandName}</span>
           </div>
           <div className="text-ar-faint mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
@@ -670,8 +668,7 @@ function NearbyRow({
         active && "bg-ar-green/[0.1]",
       )}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={pin.imageUrl} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+      <PinImage src={pin.imageUrl} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-semibold">{pin.title}</span>
         <span className="text-ar-faint block truncate text-[11px]">{pin.brandName}</span>

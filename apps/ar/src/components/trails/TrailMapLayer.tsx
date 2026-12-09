@@ -7,6 +7,7 @@ import { Layer, Marker, Source } from "react-map-gl/mapbox";
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { nextStop, trailColor, type FanTrail } from "~/lib/ar/trails";
+import { PinImage } from "~/components/brand/PinImage";
 
 /**
  * The followed trail on the map: its path in the trail's colour over a white outline, solid
@@ -119,8 +120,7 @@ export function TrailMapLayer({
                 )}
                 style={{ borderColor: s.required ? color : "#9ca3af" }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={s.imageUrl} alt="" className="size-full rounded-full object-cover" />
+                <PinImage src={s.imageUrl} alt="" className="size-full rounded-full object-cover" />
                 <span
                   className="font-hud absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold text-white"
                   style={{ backgroundColor: s.done ? "#16a34a" : color }}

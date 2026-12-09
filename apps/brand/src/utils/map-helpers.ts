@@ -1,6 +1,7 @@
 import { resolvePinLook, type PinLookColumns } from "@wadzzo/schemas/pin-look";
 import { Target, Calendar, Star, MapPin } from "lucide-react";
 import { PinType } from "@wadzzo/db"; // Import PinType enum
+import { imageOrPlatform } from "@wadzzo/platform/branding";
 
 // Helper to get the appropriate icon for a pin type
 export const getPinIcon = (type: PinType) => {
@@ -69,7 +70,7 @@ export function pinLookOf(pin: {
   const g = pin.locationGroup;
   return resolvePinLook(g, {
     customShape: g?.pinShape ?? null,
-    brandImage: g?.creator?.profileUrl ?? null,
+    brandImage: imageOrPlatform(g?.creator?.profileUrl),
     pinImage: g?.image ?? null,
     autoCollect: pin.autoCollect,
   });

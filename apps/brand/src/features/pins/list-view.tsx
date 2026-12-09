@@ -47,6 +47,7 @@ import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
 import { api, type RouterOutputs } from "~/utils/api";
 import { LayerTag } from "./layers/layer-tag";
+import { imageOrPlatform } from "@wadzzo/platform/branding";
 
 type Kind = "general" | "landmark" | "event" | "hotspot";
 type Group = RouterOutputs["maps"]["pin"]["getLocationGroups"]["groups"][number];
@@ -392,14 +393,12 @@ function GroupRow({
           aria-label={`Select ${g.title}`}
           className="accent-primary size-4 shrink-0"
         />
-        {g.image ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={g.image} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
-        ) : (
-          <span className="bg-surface-2 text-faint flex size-11 shrink-0 items-center justify-center rounded-lg">
-            <MapPin className="size-5" />
-          </span>
-        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={imageOrPlatform(g.image)}
+          alt=""
+          className="size-11 shrink-0 rounded-lg object-cover"
+        />
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}

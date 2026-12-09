@@ -11,6 +11,7 @@ import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { ArButton } from "~/components/ui/ArButton";
 import { RarityPlate, StatusBadge } from "~/components/ui/Badges";
+import { PinImage } from "~/components/brand/PinImage";
 
 /**
  * Horizontal field of view the scene is projected through, in degrees — how
@@ -439,8 +440,7 @@ function ArPinObject({
             animate={{ scale: targeted ? 1.1 : 1 }}
             transition={{ type: "spring", stiffness: 380, damping: 24 }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={pin.imageUrl} alt="" className="h-full w-full object-cover" loading="eager" />
+            <PinImage src={pin.imageUrl} alt="" className="h-full w-full object-cover" loading="eager" />
             <span
               aria-hidden
               className="absolute inset-0"
@@ -495,8 +495,7 @@ export function ArBillboard({
     >
       <div className="flex items-start gap-3">
         <div className="border-ar-line relative h-[58px] w-[42px] shrink-0 overflow-hidden rounded-[9px] border">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={pin.imageUrl} alt="" className="h-full w-full object-cover" />
+          <PinImage src={pin.imageUrl} alt="" className="h-full w-full object-cover" />
         </div>
 
         <div className="min-w-0 flex-1">

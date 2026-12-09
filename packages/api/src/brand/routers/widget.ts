@@ -195,7 +195,9 @@ export const widgetRouter = createTRPCRouter({
         })
         .filter((location) => location !== undefined);
 
-      const WadzzoIconURL = `${(env.NEXT_PUBLIC_URL ?? platformBranding.urls.brandPortal).replace(/\/$/, "")}${platformBranding.assets.loading}`;
+      const WadzzoIconURL = `${(env.NEXT_PUBLIC_URL ?? platformBranding.urls.brandPortal).replace(/\/$/, "")}${platformBranding.assets.mark}`;
+      // pin image, then the brand's, then the platform's (empty values count as missing)
+      const firstImage = (...c: (string | null | undefined)[]) => c.find((s) => s?.trim()) ?? WadzzoIconURL;
       const locations: Location[] = pins.map((location) => {
         return {
           id: location.id,
@@ -205,13 +207,13 @@ export const widgetRouter = createTRPCRouter({
           description: location.description ?? "No description provided",
           brand_name: location.creator.name,
           url: location.link ?? WADZZO_AR_URL,
-          image_url: location.image ?? location.creator.profileUrl ?? WadzzoIconURL,
+          image_url: firstImage(location.image, location.creator.profileUrl),
           collected: false,
           collection_limit_remaining: location.remaining,
           auto_collect: location.autoCollect,
-          brand_image_url: location.creator.profileUrl ?? WadzzoIconURL,
+          brand_image_url: firstImage(location.creator.profileUrl),
           circular_image_url:
-            location.creator.circularProfileUrl ?? location.creator.profileUrl ?? WadzzoIconURL,
+            firstImage(location.creator.circularProfileUrl, location.creator.profileUrl),
           // Embed pins are never collected from the widget.
           redeemCode: null,
           isRedeemed: null,

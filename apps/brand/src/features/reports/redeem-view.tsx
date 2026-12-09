@@ -32,6 +32,7 @@ import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
 import { api, type RouterOutputs } from "~/utils/api";
+import { imageOrPlatform } from "@wadzzo/platform/branding";
 
 type PinType = "LANDMARK" | "EVENT";
 type Lookup = RouterOutputs["maps"]["pin"]["lookupRedeemCode"];
@@ -368,16 +369,12 @@ function FanAndReward({
         }
       />
       <div className="bg-card flex items-start gap-3 rounded-lg border p-3">
-        {data.location?.image ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={data.location.image}
-            alt=""
-            className="size-10 shrink-0 rounded-md object-cover"
-          />
-        ) : (
-          <TypeIcon type={data.location?.type} />
-        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={imageOrPlatform(data.location?.image)}
+          alt=""
+          className="size-10 shrink-0 rounded-md object-cover"
+        />
         <div className="min-w-0 text-sm">
           <p className="truncate font-medium">{data.location?.title ?? "Pin"}</p>
           <div className="text-muted-foreground text-xs">

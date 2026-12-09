@@ -43,6 +43,7 @@ import {
 import { useGeolocation } from "~/lib/ar/useGeolocation";
 import { useQueryParams, useRouter } from "~/lib/navigation";
 import { api } from "~/utils/api";
+import { PinImage } from "~/components/brand/PinImage";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_API;
 
@@ -499,8 +500,7 @@ function TrailView({ trail: t }: { trail: FanTrail }) {
                     >
                       {s.done ? <Check size={14} strokeWidth={3} /> : s.position}
                     </span>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <PinImage
                       src={s.imageUrl}
                       alt=""
                       className={cn(

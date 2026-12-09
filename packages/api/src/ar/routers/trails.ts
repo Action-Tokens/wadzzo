@@ -9,7 +9,8 @@ import { orderLockReason, trailProgress } from "@wadzzo/schemas/trail";
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
 import { fanVisible, readPath } from "../../brand/server/trails";
 import { progressStops, recordTrailCollect } from "../server/trails";
-import { writeClaimRow, WADZZO_ICON } from "./pins";
+import { imageOrPlatformUrl } from "@wadzzo/platform/branding";
+import { writeClaimRow } from "./pins";
 
 /**
  * ── Trails (docs/trails) ───────────────────────────────────────────────────
@@ -116,7 +117,7 @@ async function fanTrail(db: Db, row: Row, userId: string | null) {
     brand: {
       id: row.creator.id,
       name: row.creator.name,
-      imageUrl: row.creator.profileUrl ?? WADZZO_ICON,
+      imageUrl: imageOrPlatformUrl(row.creator.profileUrl),
     },
     runners: row._count.runs,
     stops: row.stops.map((s) => {
@@ -130,7 +131,7 @@ async function fanTrail(db: Db, row: Row, userId: string | null) {
         required: s.required,
         clue: s.clue,
         title: g.title,
-        imageUrl: g.optimizedImage ?? g.image ?? row.creator.profileUrl ?? WADZZO_ICON,
+        imageUrl: imageOrPlatformUrl(g.optimizedImage, g.image, row.creator.profileUrl),
         /** The pin's id as the app uses it (a location), for AR capture and the pin card. */
         pinId: point?.id ?? null,
         lat: point?.latitude ?? g.latitude,

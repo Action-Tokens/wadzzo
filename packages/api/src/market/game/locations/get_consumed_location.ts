@@ -3,8 +3,8 @@ import { getToken } from "next-auth/jwt";
 import { EnableCors } from "../cors";
 import { db } from "@wadzzo/db/server";
 import { ConsumedLocation } from "../types/location";
-import { avaterIconUrl } from "../brands";
-import { WadzzoCircularIconURL, WadzzoIconURL } from "./index";
+import { imageOrPlatformUrl } from "@wadzzo/platform/branding";
+import { WadzzoCircularIconURL } from "./index";
 
 // import { getSession } from "next-auth/react";
 
@@ -101,7 +101,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       description: location.locationGroup?.description ?? "No description provided",
       viewed: location.consumers.some((el) => el.viewedAt != null),
       auto_collect: location.autoCollect,
-      brand_image_url: location.locationGroup?.creator.profileUrl ?? avaterIconUrl,
+      brand_image_url: imageOrPlatformUrl(location.locationGroup?.creator.profileUrl),
       circular_image_url:
         location.locationGroup.creator.circularProfileUrl ?? WadzzoCircularIconURL,
       brand_id: location.locationGroup?.creator.id,
@@ -109,8 +109,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       collected: true,
       collection_limit_remaining: remaining,
       brand_name: location.locationGroup.creator.name,
-      image_url:
-        location.locationGroup.image ?? location.locationGroup.creator.profileUrl ?? WadzzoIconURL,
+      image_url: imageOrPlatformUrl(
+        location.locationGroup.optimizedImage,
+        location.locationGroup.image,
+        location.locationGroup.creator.profileUrl,
+      ),
       url: location.locationGroup.link ?? "https://web.wadzzo.com/",
       redeemCode: location.consumers.find((c) => c.userId === userId)?.redeemCode ?? null,
       isRedeemed: location.consumers.find((c) => c.userId === userId)?.isRedeemed ?? null,

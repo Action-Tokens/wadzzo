@@ -28,3 +28,20 @@ if (!(configuredSlug in BRANDINGS)) {
  * `PLATFORM_SLUG` by each app's next.config.js so browser bundles know it too.
  */
 export const platformBranding: PlatformBranding = getPlatformBranding(configuredSlug);
+
+const present = (s: string | null | undefined): s is string => Boolean(s?.trim());
+
+/**
+ * The first usable image of `candidates` (missing and empty ones are skipped),
+ * else this platform's own mark. Use it wherever a pin's picture is shown:
+ * the pin's own image, then its brand's image, then the platform's.
+ */
+export const imageOrPlatform = (
+  ...candidates: readonly (string | null | undefined)[]
+): string => candidates.find(present) ?? platformBranding.assets.mark;
+
+/** Same chain, but with the platform mark as an absolute URL, for API responses read by other origins. */
+export const imageOrPlatformUrl = (
+  ...candidates: readonly (string | null | undefined)[]
+): string =>
+  candidates.find(present) ?? `${platformBranding.urls.fanApp}${platformBranding.assets.mark}`;

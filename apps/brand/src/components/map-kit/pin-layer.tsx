@@ -9,6 +9,7 @@ import { PointIndex, type ViewBounds } from "@wadzzo/geo/point-cluster";
 import type { PinOnMap } from "~/store/map-stores";
 import { getPinIcon, pinLookOf } from "~/utils/map-helpers";
 import { ClusterMarker, PinMarker, pinStateOf } from "./pin-marker";
+import { imageOrPlatform } from "@wadzzo/platform/branding";
 
 /** From this zoom up each pin is drawn whole (shape, image, count); below it, a small mark. */
 export const FULL_PIN_ZOOM = 14;
@@ -31,12 +32,13 @@ type View = { bounds: ViewBounds; zoom: number; now: number };
 /** The selected trail's stops: drop (location group) id → its number, and the trail's colour. */
 export type TrailStops = { color: string; positions: ReadonlyMap<string, number> };
 
-/** A small image for a pin (the pin's own, or its brand's logo). */
+/** A small image for a pin: its own, else its brand's, else the platform's. */
 const imageOf = (pin: PinOnMap) =>
-  pin.locationGroup?.optimizedImage ??
-  pin.locationGroup?.image ??
-  pin.locationGroup?.creator.profileUrl ??
-  null;
+  imageOrPlatform(
+    pin.locationGroup?.optimizedImage,
+    pin.locationGroup?.image,
+    pin.locationGroup?.creator.profileUrl,
+  );
 
 /** One pin on the map, drawn the way its brand chose. */
 const PinMark = memo(function PinMark({
@@ -67,7 +69,7 @@ const PinMark = memo(function PinMark({
     <PinMarker
       lat={pin.latitude}
       lng={pin.longitude}
-      image={g?.image ?? g?.creator.profileUrl}
+      image={imageOrPlatform(g?.image, g?.creator.profileUrl)}
       icon={getPinIcon(g?.type ?? PinType.OTHER)}
       look={look}
       count={pin._count.consumers}

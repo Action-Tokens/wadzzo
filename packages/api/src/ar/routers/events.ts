@@ -12,7 +12,7 @@ import type {
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
 import { platformScope, type PlatformContext } from "@wadzzo/platform/scope";
 
-import { WADZZO_ICON } from "./pins";
+import { imageOrPlatformUrl } from "@wadzzo/platform/branding";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
 /**
@@ -34,7 +34,7 @@ const creatorSelect = { id: true, name: true, profileUrl: true } as const;
 const brandOf = (c: { id: string; name: string; profileUrl: string | null }): ArEventBrand => ({
   id: c.id,
   name: c.name,
-  imageUrl: c.profileUrl ?? WADZZO_ICON,
+  imageUrl: imageOrPlatformUrl(c.profileUrl),
 });
 
 const PAGE = {
@@ -195,6 +195,7 @@ export const eventsRouter = createTRPCRouter({
             select: {
               title: true,
               image: true,
+              optimizedImage: true,
               creator: { select: { profileUrl: true } },
               locations: {
                 where: { hidden: false },
@@ -226,7 +227,7 @@ export const eventsRouter = createTRPCRouter({
                 {
                   id: loc.id,
                   title: p.title,
-                  imageUrl: p.image ?? p.creator.profileUrl ?? WADZZO_ICON,
+                  imageUrl: imageOrPlatformUrl(p.optimizedImage, p.image, p.creator.profileUrl),
                 },
               ]
             : [];

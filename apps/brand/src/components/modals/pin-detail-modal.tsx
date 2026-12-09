@@ -35,7 +35,7 @@ import { ConfirmDialog } from "@wadzzo/ui/poster/confirm-dialog";
 import { Avatar } from "@wadzzo/ui/patterns/person";
 import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { api } from "~/utils/api";
-import { platformBranding } from "@wadzzo/platform/branding";
+import { imageOrPlatform, platformBranding } from "@wadzzo/platform/branding";
 
 const TYPE_LABEL: Record<string, string> = {
   OTHER: "General",
@@ -150,14 +150,12 @@ export default function PinDetailPanel() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {/* Cover: the pin's image (else the brand's cover), its state on top. */}
             <div className="from-primary/40 via-primary/15 to-muted relative h-52 bg-gradient-to-br">
-              {(g?.image ?? g?.creator.coverUrl) && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={g?.image ?? g?.creator.coverUrl ?? ""}
-                  alt=""
-                  className="size-full object-cover"
-                />
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imageOrPlatform(g?.image, g?.creator.coverUrl, g?.creator.profileUrl)}
+                alt=""
+                className="size-full object-cover"
+              />
               <div
                 className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/25"
                 aria-hidden

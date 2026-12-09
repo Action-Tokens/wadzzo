@@ -7,6 +7,7 @@ import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import { formatDistance } from "@wadzzo/platform/units";
 import type { ArPin, Coords, GeoFix } from "@wadzzo/ar-core/ar/types";
 import { api } from "~/utils/api";
+import { PinImage } from "~/components/brand/PinImage";
 
 const MAX_PINS = 8;
 const MAX_PLACES = 5;
@@ -190,8 +191,7 @@ export function MapSearch({
                       onPickPin(pin);
                     }}
                     leading={
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <PinImage
                         src={pin.brandImageUrl}
                         alt=""
                         className="h-[34px] w-[34px] rounded-[10px] object-cover"

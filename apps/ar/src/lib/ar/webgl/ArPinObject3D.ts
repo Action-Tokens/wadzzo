@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
 import type { ArPin } from "@wadzzo/ar-core/ar/types";
+import { imageOrPlatform } from "@wadzzo/platform/branding";
 import { formatDistance } from "@wadzzo/platform/units";
 
 import { RARITY_HSL } from "./rarityColor";
@@ -181,32 +182,33 @@ export class ArPinObject3D {
     // `pages/api/proxy-image`.
     const loader = new THREE.TextureLoader();
     loader.crossOrigin = "anonymous";
-    const proxied = `/api/proxy-image?url=${encodeURIComponent(this.pin.imageUrl)}`;
-    loader.load(
-      proxied,
-      (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.wrapS = THREE.ClampToEdgeWrapping;
-        texture.wrapT = THREE.ClampToEdgeWrapping;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
-        rotateFaceTexture(texture);
-        const materials = this.mesh.material;
-        if (Array.isArray(materials)) {
-          for (const m of [materials[1], materials[2]]) {
-            const mat = m as THREE.MeshStandardMaterial | undefined;
-            if (mat) {
-              mat.map = texture;
-              mat.needsUpdate = true;
-            }
+    const apply = (texture: THREE.Texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      rotateFaceTexture(texture);
+      const materials = this.mesh.material;
+      if (Array.isArray(materials)) {
+        for (const m of [materials[1], materials[2]]) {
+          const mat = m as THREE.MeshStandardMaterial | undefined;
+          if (mat) {
+            mat.map = texture;
+            mat.needsUpdate = true;
           }
         }
-      },
-      undefined,
-      () => {
-        // Fallback canvas texture is already applied — nothing to do.
-      },
-    );
+      }
+    };
+    // pin → brand → platform: if the server's pick can't be fetched, show the
+    // platform's own mark (a local file, so no proxy) before the initials.
+    const platformMark = imageOrPlatform();
+    const proxied = `/api/proxy-image?url=${encodeURIComponent(imageOrPlatform(this.pin.imageUrl))}`;
+    loader.load(proxied, apply, undefined, () => {
+      loader.load(platformMark, apply, undefined, () => {
+        // Fallback canvas texture is already applied — nothing more to do.
+      });
+    });
 
     return fallback;
   }

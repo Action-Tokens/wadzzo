@@ -8,7 +8,7 @@ import { db } from "@wadzzo/db/server";
 import { Location } from "../types/location";
 import { avaterIconUrl as abaterIconUrl } from "../brands";
 import { StellarAccount } from "@wadzzo/stellar/account";
-import { platformBranding } from "@wadzzo/platform/branding";
+import { imageOrPlatformUrl, platformBranding } from "@wadzzo/platform/branding";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   await EnableCors(req, res);
@@ -202,12 +202,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         brand_name: location.creator.name,
         url: location.link ?? "https://wadzzo.com/",
         image_url:
-          location.optimizedImage ?? location.image ?? location.creator.profileUrl ?? WadzzoIconURL,
+          imageOrPlatformUrl(location.optimizedImage, location.image, location.creator.profileUrl),
         circular_image_url: location.creator.circularProfileUrl ?? WadzzoCircularIconURL,
         collected: location.collected,
         collection_limit_remaining: location.remaining,
         auto_collect: location.autoCollect,
-        brand_image_url: location.creator.profileUrl ?? WadzzoIconURL,
+        brand_image_url: imageOrPlatformUrl(location.creator.profileUrl),
         brand_id: location.creatorId,
         public: true,
         redeemCode: location.consumers.find((c) => c.userId === userId)?.redeemCode ?? null,
@@ -223,5 +223,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.status(200).json({ locations });
 }
 
-export const WadzzoIconURL = `${platformBranding.urls.fanApp}${platformBranding.assets.loading}`;
+export const WadzzoIconURL = imageOrPlatformUrl();
 export const WadzzoCircularIconURL = `${platformBranding.urls.fanApp}/images/circular-default.png`;
