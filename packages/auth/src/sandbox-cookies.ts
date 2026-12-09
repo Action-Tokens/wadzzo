@@ -38,3 +38,29 @@ export function withSandboxCookies<Ctx>(handler: RouteHandler<Ctx>): RouteHandle
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   };
 }
+
+interface PagesReq {
+  headers: Record<string, string | string[] | undefined>;
+}
+interface PagesRes {
+  setHeader(name: string, value: number | string | readonly string[]): unknown;
+}
+
+/** Pages Router flavour of {@link withSandboxCookies}: rewrites Set-Cookie values as they are written to `res`. */
+export function withSandboxCookiesPages<Req extends PagesReq, Res extends PagesRes, R>(
+  handler: (req: Req, res: Res) => R,
+): (req: Req, res: Res) => R {
+  return (req, res) => {
+    const pick = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
+    const host = pick(req.headers["x-forwarded-host"]) ?? pick(req.headers.host);
+    if (isSandboxHost(host)) {
+      const original = res.setHeader.bind(res);
+      res.setHeader = (name: string, value: number | string | readonly string[]) => {
+        if (name.toLowerCase() !== "set-cookie") return original(name, value);
+        const cookies = typeof value === "string" ? [value] : Array.isArray(value) ? value : null;
+        return original(name, cookies ? cookies.map(toPartitioned) : value);
+      };
+    }
+    return handler(req, res);
+  };
+}
