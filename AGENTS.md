@@ -18,6 +18,10 @@ This repo is a monorepo, and one v0 project exists per app. When you are working
 | brand-wadzzo   | `pnpm --filter @wadzzo/brand dev`  | `/pins`         |
 | market-wadzzo  | `pnpm --filter @wadzzo/market dev` | `/`             |
 | ar-wadzzo      | `pnpm --filter @wadzzo/ar dev`     | `/map`          |
+| brand-clinton  | `pnpm --filter @wadzzo/brand dev`  | `/pins`         |
+| ar-clinton     | `pnpm --filter @wadzzo/ar dev`     | `/map`          |
+
+The Clinton County projects (brand-clinton, ar-clinton) run the same apps as Wadzzo. The Clinton branding comes from `PLATFORM_SLUG=clintoncounty`, which the v0 project already provides. Do not set or change it, and never create a separate Clinton copy of the code (a platform is configuration, see `docs/PLATFORMS.md`).
 
 If the project name is not in the table, or the environment variable `V0_APP` is set (`brand`, `market` or `ar`), use `V0_APP` to pick the row.
 
