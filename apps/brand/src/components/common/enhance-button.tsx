@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import { api } from "~/utils/api";
+import { aiErrorToast } from "~/ui/ai/ai-errors";
 
 export const plainText = (html: string) =>
   html
@@ -25,7 +26,7 @@ export function EnhanceButton({
       onEnhanced(d.enhancedDescription);
       toast.success("Enhanced");
     },
-    onError: (e) => toast.error(e.message || "Couldn't enhance it"),
+    onError: (e) => aiErrorToast(e, "Couldn't enhance it"),
   });
   return (
     <div className="flex justify-end">

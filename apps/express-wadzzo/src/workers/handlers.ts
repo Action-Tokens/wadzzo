@@ -5,6 +5,7 @@ import type { Handlers } from "@wadzzo/jobs";
 
 import { db } from "../lib/db";
 import { dropDueHotspots } from "../lib/hotspot-drop";
+import { runDueWatches, runWatch } from "../lib/event-finder";
 import type { Job } from "../types/index";
 import { runAgentJob } from "./agent-worker";
 import { failPinJob, runCreatePinsJob } from "./create-pins-worker";
@@ -30,6 +31,15 @@ export const handlers: Handlers = {
     const summary = await dropDueHotspots(db);
     if (summary.failed > 0)
       throw new Error(`${summary.failed} hotspot(s) failed: ${summary.errors.join("; ")}`);
+    return summary;
+  },
+  // The daily event finder: every watch that is due, or one watch now ("Run now" in the admin).
+  event_finder: async (job) => {
+    const watchId = typeof job.payload.watchId === "string" ? job.payload.watchId : undefined;
+    if (watchId) return runWatch(db, watchId, { force: true, jobId: job.id });
+    const summary = await runDueWatches(db, new Date(), job.id);
+    if (summary.failed > 0)
+      throw new Error(`${summary.failed} event watch(es) failed: ${summary.errors.join("; ")}`);
     return summary;
   },
 };

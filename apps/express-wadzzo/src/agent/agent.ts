@@ -11,7 +11,9 @@ import {
   ToolMessage,
   type BaseMessage,
 } from "@langchain/core/messages";
-import { ChatOpenAI } from "@langchain/openai";
+import { chatModel, jobAi, type AiConfig, type JobAiRoute } from "@wadzzo/ai";
+import { AppError, ErrorCodes, isAppError } from "@wadzzo/errors";
+import { db } from "../lib/db";
 import { logger } from "../lib/logger";
 import type { AgentBlock, AgentRunPayload, AgentRunResult } from "@wadzzo/agent-contract";
 import { loadBrandContext } from "./context";
@@ -71,6 +73,29 @@ export function validatePayload(p: unknown): AgentRunPayload {
     creatorId: o.creatorId,
     platformId: o.platformId,
     timeZone: validZone(o.timeZone),
+    ai: validRoute(o.ai),
+  };
+}
+
+/** The job's AI route, if it has a well-formed one (jobs queued before routes have none). */
+function validRoute(r: unknown): AgentRunPayload["ai"] {
+  const o = r as Partial<NonNullable<AgentRunPayload["ai"]>> | null | undefined;
+  if (
+    !o ||
+    (o.source !== "brand" && o.source !== "platform") ||
+    (o.provider !== "openai" && o.provider !== "gemini") ||
+    typeof o.model !== "string" ||
+    typeof o.isAdmin !== "boolean" ||
+    typeof o.userId !== "string"
+  )
+    return undefined;
+  return {
+    source: o.source,
+    provider: o.provider,
+    model: o.model,
+    isAdmin: o.isAdmin,
+    userId: o.userId,
+    creatorId: typeof o.creatorId === "string" ? o.creatorId : null,
   };
 }
 
@@ -96,14 +121,33 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
     new SystemMessage(systemPrompt(brand, payload.timeZone)),
     ...turns.map((t) => (t.role === "user" ? new HumanMessage(t.text) : new AIMessage(t.text))),
   ];
-  const model = new ChatOpenAI({ model: AGENT_MODEL, maxTokens: 4000 }).bindTools(
-    AGENT_TOOLS.map(toLangChain),
+  // The key and model the brand app routed this run to (the brand's own key, else the
+  // platform's); runs queued before routes existed use the platform's default.
+  const route: JobAiRoute = payload.ai ?? {
+    source: "platform",
+    provider: "openai",
+    model: AGENT_MODEL,
+    isAdmin: true,
+    userId: payload.creatorId,
+    creatorId: payload.creatorId,
+  };
+  const ai = jobAi(
+    db,
+    { slot: "text", operation: "agent.run", jobId, platformId: payload.platformId },
+    route,
   );
+  const tools = AGENT_TOOLS.map(toLangChain);
+  const withTools = (cfg: AiConfig & Parameters<typeof chatModel>[0]) => {
+    const model = chatModel(cfg, { maxTokens: 4000 });
+    if (!model.bindTools)
+      throw new AppError(ErrorCodes.INTERNAL, { message: `${cfg.model} can't call tools` });
+    return model.bindTools(tools);
+  };
 
   let answer = "";
   try {
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      const reply = await model.invoke(messages);
+      const reply = await ai.run((cfg) => withTools(cfg).invoke(messages));
       if (round === 0) reading.done();
       messages.push(reply);
 
@@ -132,7 +176,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
           new HumanMessage("(System: no more tool calls. Answer now with what you have.)"),
         );
         answer = textOf(
-          (await new ChatOpenAI({ model: AGENT_MODEL, maxTokens: 1000 }).invoke(messages)).content,
+          (await ai.run((cfg) => chatModel(cfg, { maxTokens: 1000 }).invoke(messages))).content,
         );
       }
     }
@@ -142,7 +186,11 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
     );
     reading.done();
     run.step("Something went wrong").fail();
-    answer = "Sorry — something went wrong on my side while working on that. Please try again.";
+    // Out of free AI uses (and no working key): say so, with where to add a key.
+    answer =
+      isAppError(err) && err.code === ErrorCodes.AI_LIMIT_REACHED
+        ? err.message
+        : "Sorry — something went wrong on my side while working on that. Please try again.";
   }
 
   if (!answer)

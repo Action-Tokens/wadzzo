@@ -12,6 +12,7 @@ import { api } from "~/utils/api";
 
 import { useFormCard } from "../form-card";
 import { localNow, AiQuota } from "./shared";
+import { aiErrorToast } from "./ai-errors";
 
 /**
  * "Fill with AI" at the top of a create form: describe it in a sentence and
@@ -43,7 +44,7 @@ export function AiFillCard<F extends FillForm>({
       setUndo(() => u ?? null);
       toast.success("Filled in — review everything before you publish");
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => aiErrorToast(e),
   });
 
   const run = () => fill.mutate({ form, prompt, ...localNow(), context: context ?? {} });

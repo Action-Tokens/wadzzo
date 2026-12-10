@@ -257,6 +257,8 @@ model Creator {
     agentJobs          AgentJob[]
     locationTags       LocationTag[]
     events        CreatorEvent[]
+    /// daily event searches an admin set up for this brand (see model EventWatch)
+    eventWatches  EventWatch[]
     announcements CreatorAnnouncement[]
     trails        Trail[]
     /// the brand's map layers (see model PinLayer)
@@ -2046,4 +2048,164 @@ model CustomMapVersion {
     createdAt   DateTime  @default(now())
 
     @@unique([mapId, version])
+}
+
+/// One row per AI model call: who asked, where, which operation, provider, model, tokens, cost
+/// and time. Append-only. Written by @wadzzo/ai (packages/ai/src/usage.ts) from the API and the
+/// worker alike.
+model AiUsage {
+    id                String   @id @default(cuid())
+    createdAt         DateTime @default(now())
+    /// The signed-in person who asked ("anonymous" for public widget visitors).
+    userId            String
+    /// The brand billed; null for an admin acting without one.
+    creatorId         String?
+    platformId        String   @default("wadzzo")
+    /// map.plan, map.edit, map.look, agent.run, ai.fill, ai.text, ai.image, trail.assist, ...
+    operation         String
+    /// openai | gemini
+    provider          String   @default("openai")
+    /// brand (the brand's own key) | platform (the platform's keys: free allowance or admin)
+    keySource         String   @default("platform")
+    model             String
+    inputTokens       Int      @default(0)
+    cachedInputTokens Int      @default(0)
+    /// Includes reasoning/thinking tokens.
+    outputTokens      Int      @default(0)
+    reasoningTokens   Int      @default(0)
+    /// Images made, for image models.
+    images            Int      @default(0)
+    /// Cost in millionths of a US dollar, priced when the call finished (1 credit = 1000).
+    costMicroUsd      Int      @default(0)
+    durationMs        Int      @default(0)
+    /// ok | failed
+    status            String   @default("ok")
+    error             String?
+    /// The worker job a call belongs to, so one "Ask AI" run groups its calls.
+    jobId             String?
+    mapId             String?
+
+    @@index([creatorId, createdAt])
+    @@index([userId, createdAt])
+    @@index([platformId, createdAt])
+    @@index([jobId])
+}
+
+/// A brand's own API key for an AI provider, encrypted with AI_KEYS_ENCRYPTION_KEY (AES-256-GCM).
+/// Never sent to the browser; only last4 is shown.
+model AiProviderKey {
+    id            String    @id @default(cuid())
+    /// The brand (its id) that owns the key.
+    ownerId       String
+    /// openai | gemini
+    provider      String
+    encryptedKey  String
+    last4         String
+    /// ok | invalid | no_credits | error
+    status        String    @default("ok")
+    statusMessage String?
+    checkedAt     DateTime?
+    lastUsedAt    DateTime?
+    /// The models the key can use, from the provider's list when it was last checked.
+    models        Json?
+    createdAt     DateTime  @default(now())
+    updatedAt     DateTime  @updatedAt
+
+    @@unique([ownerId, provider])
+}
+
+/// Which provider and model someone uses for one kind of AI work (slot: text | image | map).
+/// ownerId is a brand's id, or an admin's user id for their own platform-key choices.
+model AiModelChoice {
+    ownerId   String
+    slot      String
+    provider  String
+    model     String
+    updatedAt DateTime @updatedAt
+
+    @@id([ownerId, slot])
+}
+
+// ------------------------EVENT FINDER (docs/event-finder)-------------------------
+
+/// A daily event search an admin set up for a brand: every day the worker asks Gemini (with
+/// Google Search) for upcoming events in the area, places each exactly with Google Maps, and
+/// drops a live event pin for the brand for each new one (no review). Created by
+/// prisma/sql/2026-12-10-event-finder.sql.
+model EventWatch {
+    id          String  @id @default(cuid())
+    platformId  String
+    creatorId   String
+    creator     Creator @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+    /// The admin who set it up.
+    createdById String
+
+    /// The place searched, as words ("Clinton, IA").
+    areaName  String
+    /// Events must be within radiusKm of this point.
+    latitude  Float
+    longitude Float
+    radiusKm  Float
+    /// What to look for ("music, festivals"); empty = all kinds of events.
+    interests String[] @default([])
+
+    /// Most new pins one run drops, so one bad search can't flood the map.
+    maxPinsPerRun Int    @default(10)
+    /// The area's time zone: runs happen at runHour there and pins end at the end of the event's day.
+    timeZone      String @default("America/Chicago")
+    runHour       Int    @default(6)
+
+    /// Pins: shown from when the event is found until it ends, approved (no review).
+    /// Collections per pin (999999 = unlimited) and whether they collect themselves.
+    collectionLimit Int     @default(999999)
+    autoCollect     Boolean @default(false)
+    /// The brand's map layer the pins go in; null = regular pins.
+    layerId         String?
+
+    active         Boolean   @default(true)
+    nextRunAt      DateTime  @default(now())
+    lastRunAt      DateTime?
+    /// What the last run did: { found, upcoming, placed, outside, duplicates, pinned, error?, pins: [{ title, startDate }] }
+    lastRunSummary Json?
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    found FoundEvent[]
+
+    @@index([active, nextRunAt])
+    @@index([platformId])
+    @@index([creatorId])
+}
+
+/// An event the finder already pinned for a brand. Kept after the pin is deleted, so a deleted
+/// event never comes back; `fingerprint` (simplified title + start day + ~100 m spot) is unique
+/// per brand, so two runs can never pin the same event twice.
+model FoundEvent {
+    id          String     @id @default(cuid())
+    watchId     String
+    watch       EventWatch @relation(fields: [watchId], references: [id], onDelete: Cascade)
+    creatorId   String
+    platformId  String
+    fingerprint String
+
+    title     String
+    startDate DateTime
+    endDate   DateTime
+    venueName String?
+    address   String?
+    latitude  Float
+    longitude Float
+    gPlaceId  String?
+    url       String?
+
+    /// The pin and the event entry made for it (no foreign key: the record outlives them).
+    locationGroupId String?
+    creatorEventId  String?
+
+    createdAt DateTime @default(now())
+
+    @@unique([creatorId, fingerprint])
+    @@index([watchId, createdAt])
+    @@index([creatorId, startDate])
 }

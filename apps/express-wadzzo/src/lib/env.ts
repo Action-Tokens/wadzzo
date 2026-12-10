@@ -17,6 +17,10 @@ const envSchema = z.object({
   AGENT_MODEL: z.string().default("gpt-5.4-mini"),
   GOOGLE_MAP_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
+  /** The platform's Gemini key (admins, and brands' free allowance when AI_FREE_PROVIDER=gemini). */
+  GEMINI_API_KEY: z.string().optional(),
+  /** Reads brands' own AI keys; must match the brand apps' value (see packages/ai). */
+  AI_KEYS_ENCRYPTION_KEY: z.string().optional(),
 });
 
 export type TaskServerEnv = z.infer<typeof envSchema>;

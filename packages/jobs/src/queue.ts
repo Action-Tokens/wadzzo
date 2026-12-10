@@ -15,7 +15,7 @@ export interface SqlDb {
   $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
 }
 
-export type JobType = "agent_run" | "create_pins" | "hotspot_drop" | "map_style";
+export type JobType = "agent_run" | "create_pins" | "hotspot_drop" | "map_style" | "event_finder";
 export type JobStatus = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
 
 export interface Job {

@@ -22,6 +22,7 @@
     "@stellar/stellar-sdk": "catalog:",
     "@trpc/server": "catalog:",
     "@wadzzo/agent-contract": "workspace:*",
+    "@wadzzo/ai": "workspace:*",
     "@wadzzo/ar-core": "workspace:*",
     "@wadzzo/auth": "workspace:*",
     "@wadzzo/db": "workspace:*",

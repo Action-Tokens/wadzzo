@@ -329,6 +329,22 @@ export type ActionStatus = "pending" | "running" | "done" | "failed" | "cancelle
 
 // ─── Agent run (one job on the task server) ─────────────────────────────────
 
+/**
+ * Which key and model the worker uses for a job's AI, decided by the brand app when it queues the
+ * job (see @wadzzo/ai routeForJob). No secrets: the worker reads a brand's key itself. Jobs
+ * queued before this existed have none and run on the platform's default.
+ */
+export type JobAiRoutePayload = {
+  source: "brand" | "platform";
+  provider: "openai" | "gemini";
+  model: string;
+  isAdmin: boolean;
+  /** The person who asked (the agent's job is the brand's, so it's carried here). */
+  userId: string;
+  /** The brand billed; null for an admin acting without one. */
+  creatorId: string | null;
+};
+
 /** What the brand app sends to start a run. History is read from the database. */
 export type AgentRunPayload = {
   conversationId: string;
@@ -336,6 +352,7 @@ export type AgentRunPayload = {
   platformId: string;
   /** The person's IANA time zone, so "today" and "this weekend" mean their dates. */
   timeZone?: string;
+  ai?: JobAiRoutePayload;
 };
 
 /** A finished run: the assistant message the task server saved. */
@@ -436,6 +453,7 @@ export type MapStylePayload = {
   palette?: string[];
   /** Plan group names the person limited the request to; none means the whole map. */
   scope?: string[];
+  ai?: JobAiRoutePayload;
 };
 
 /** One finished turn of an Ask AI conversation: what was asked and what the AI said it did. */

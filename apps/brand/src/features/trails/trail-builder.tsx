@@ -75,6 +75,7 @@ import {
 } from "./builder-store";
 import { distanceLabel, STATUS_TONE, type TrailView } from "./trail-lines";
 import { formatDistance } from "@wadzzo/platform/units";
+import { aiErrorToast } from "~/ui/ai/ai-errors";
 
 const toInput = (d: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -138,7 +139,7 @@ export function TrailBuilder({
   const applyStyle = api.maps.trail.applyStyle.useMutation({
     onError: (e) => toast.error(e.message),
   });
-  const assist = api.maps.trail.assist.useMutation({ onError: (e) => toast.error(e.message) });
+  const assist = api.maps.trail.assist.useMutation({ onError: (e) => aiErrorToast(e) });
   // The brand's map layers (docs/layers), for the Details tab.
   const layers = useBrandLayers(draft?.creatorId);
   const [routing, setRouting] = useState(false);

@@ -14,6 +14,7 @@ import { qrRouter } from "./routers/qr";
 import { agentRouter } from "./routers/agent";
 import { mcpTokensRouter } from "./routers/mcp-tokens";
 import { aiRouter } from "./routers/ai";
+import { aiSettingsRouter } from "./routers/ai-settings";
 import { pinAgentRouter } from "./routers/pin-agent";
 import { tagRouter } from "./routers/tags";
 import { eventsRouter } from "./routers/events";
@@ -43,6 +44,7 @@ export const appRouter = createTRPCRouter({
   mcpTokens: mcpTokensRouter,
   pinAgent: pinAgentRouter,
   ai: aiRouter,
+  aiSettings: aiSettingsRouter,
   tag: tagRouter,
   events: eventsRouter,
   embeds: embedsRouter,

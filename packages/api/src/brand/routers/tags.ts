@@ -1,8 +1,8 @@
 // server/api/routers/tag.ts
 import { z } from "zod";
 import { createTRPCRouter, creatorProcedure } from "../trpc";
-import { env } from "../../env";
-import { AppError, ErrorCodes } from "@wadzzo/errors";
+import { webSearchText } from "@wadzzo/ai";
+import { withAi } from "../server/ai/run-ai";
 
 export const tagRouter = createTRPCRouter({
   // Get all tags created by the creator
@@ -96,17 +96,15 @@ export const tagRouter = createTRPCRouter({
         /* ignore */
       }
 
-      // OpenAI Responses API with web search
-      const response = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-5.4-mini",
-          tools: [{ type: "web_search_preview" }],
-          input: `You are a location tagging expert for a map app.
+      // Web search with the brand's provider (OpenAI web search or Gemini Google Search).
+      const textContent = await withAi(
+        { userId: ctx.session.user.id },
+        "text",
+        "tags.generate",
+        (ai) =>
+          webSearchText(
+            ai,
+            `You are a location tagging expert for a map app.
 Search the web to identify what this location pin really is.
 
 Title: "${input.title}"
@@ -123,27 +121,8 @@ Generate exactly 7 search-optimized tags in this priority:
 - LOCATION (city, state, country)
 
 Return ONLY a valid JSON array of 7 strings.`,
-        }),
-      });
-
-      if (!response.ok) {
-        const err = (await response.json()) as { error: { message: string } };
-        console.error("OpenAI error:", err);
-        throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
-          message: "AI tag generation failed",
-        });
-      }
-
-      const data = (await response.json()) as {
-        output: { type: string; content?: { type: string; text: string }[] }[];
-      };
-
-      const textContent = data.output
-        .filter((o) => o.type === "message")
-        .flatMap((o) => o.content ?? [])
-        .filter((c) => c.type === "output_text")
-        .map((c) => c.text)
-        .join("");
+          ),
+      );
 
       let tags: string[] = [];
       try {

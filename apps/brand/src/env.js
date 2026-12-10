@@ -33,6 +33,10 @@ export const env = createEnv({
       process.env.VERCEL ? z.string() : z.string().url(),
     ),
     OPENAI_API_KEY: z.string(),
+    /** The platform's Gemini key (optional; admins can then pick Gemini models). */
+    GEMINI_API_KEY: z.string().optional(),
+    /** AES-256 key (64 hex chars or base64) for brands' own AI keys; the worker needs the same. */
+    AI_KEYS_ENCRYPTION_KEY: z.string().min(32).optional(),
     STORAGE_SECRET: z.string(),
     MOTHER_SECRET: z.string(),
     /** AES-256 key (64 hex chars or base64) for creator issuer secrets — must match the fan app's. */
@@ -104,6 +108,8 @@ export const env = createEnv({
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     AUTH_COOKIE_DOMAIN: process.env.AUTH_COOKIE_DOMAIN,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    AI_KEYS_ENCRYPTION_KEY: process.env.AI_KEYS_ENCRYPTION_KEY,
     NEXT_PUBLIC_STELLAR_NETWORK: process.env.NEXT_PUBLIC_STELLAR_NETWORK,
     NEXT_PUBLIC_STELLAR_PUBNET: process.env.NEXT_PUBLIC_STELLAR_PUBNET,
     NEXT_PUBLIC_STAGE: process.env.NEXT_PUBLIC_STAGE,

@@ -48,6 +48,7 @@ import { TOOLS, type Tool } from "./tools";
 import { useCanvasGestures } from "./use-canvas-gestures";
 import { useImageSource } from "./use-image-source";
 import { useShapeHistory } from "./use-shape-history";
+import { aiErrorToast } from "~/ui/ai/ai-errors";
 
 export type SavedShape = RouterOutputs["maps"]["shape"]["create"];
 
@@ -277,7 +278,7 @@ export function ShapeStudio({
 
   const ai = api.maps.shape.ai.useMutation({
     onSuccess: (r) => void src.load(r.image, "ai"),
-    onError: (e) => toast.error(e.message),
+    onError: (e) => aiErrorToast(e),
   });
   const generate = () =>
     ai.mutate({
@@ -293,7 +294,7 @@ export function ShapeStudio({
       setEnhanceAsk(false);
       void src.load(r.image, "enhance");
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => aiErrorToast(e),
   });
   const runEnhance = () =>
     !enhance.isPending &&

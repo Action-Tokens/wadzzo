@@ -5,12 +5,19 @@ import { layerFolderOf, planGroupNames, type StyleSpecification } from "@wadzzo/
 
 import type { ModelEdit } from "./convert";
 
+// The platform key the run falls back to (the model itself is mocked below).
+vi.hoisted(() => {
+  process.env.OPENAI_API_KEY ??= "test-key";
+});
 const jobUpdate = vi.hoisted(() => vi.fn(async () => ({})));
 const mapDraft = vi.hoisted((): { draft: unknown } => ({ draft: null }));
 vi.mock("../lib/db", () => ({
   db: {
     job: { update: jobUpdate },
     customMap: { findUnique: vi.fn(async () => mapDraft) },
+    // The AI usage log (written through raw SQL).
+    $executeRawUnsafe: vi.fn(async () => 1),
+    $queryRawUnsafe: vi.fn(async () => []),
   },
 }));
 vi.mock("../lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
@@ -18,8 +25,9 @@ const setJobProgress = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => und
 vi.mock("@wadzzo/jobs", () => ({ setJobProgress }));
 // The model: each structured call answers with `answer` and records what it was sent.
 const model = vi.hoisted((): { answer: unknown; sent: unknown[] } => ({ answer: {}, sent: [] }));
-vi.mock("@langchain/openai", () => ({
-  ChatOpenAI: class {
+vi.mock("@wadzzo/ai", async (orig) => ({
+  ...(await orig<object>()),
+  chatModel: () => ({
     withStructuredOutput() {
       return {
         invoke: async (messages: unknown) => {
@@ -27,8 +35,8 @@ vi.mock("@langchain/openai", () => ({
           return model.answer;
         },
       };
-    }
-  },
+    },
+  }),
 }));
 
 const { checkAnswer, runMapStyleJob } = await import("./run");

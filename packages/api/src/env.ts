@@ -16,7 +16,6 @@ const REQUIRED = [
   "MOTHER_SECRET",
   /** The account that holds creators' unminted assets. */
   "STORAGE_SECRET",
-  "OPENAI_API_KEY",
   "PINATA_JWT",
   "SQUARE_ACCESS_TOKEN",
   "SQUARE_ENVIRONMENT",
@@ -30,6 +29,11 @@ const OPTIONAL = [
   "NEXTAUTH_SECRET",
   "MOBILE_JWT_SECRET",
   "GOOGLE_VISION_CREDENTIALS",
+  /** The platform's AI keys (admins, and brands' free daily allowance); see packages/ai. */
+  "OPENAI_API_KEY",
+  "GEMINI_API_KEY",
+  /** AES key for brands' own AI provider keys (64 hex chars or base64); the worker needs it too. */
+  "AI_KEYS_ENCRYPTION_KEY",
   "OPENAI_TEXT_MODEL",
   "OPENAI_IMAGE_MODEL",
   "SUPPORT_EMAIL",

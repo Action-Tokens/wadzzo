@@ -1,6 +1,7 @@
 import { createTRPCRouter, creatorProcedure } from "../trpc";
 import { z } from "zod";
-import { env } from "../../env";
+import { completeText } from "@wadzzo/ai";
+import { withAi } from "../server/ai/run-ai";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { isKnownError } from "@wadzzo/errors/trpc";
 
@@ -15,20 +16,16 @@ const enhanceDescriptionSchema = z.object({
 export const pinAgentRouter = createTRPCRouter({
   enhanceDescription: creatorProcedure
     .input(enhanceDescriptionSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       try {
-        const response = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: "gpt-4o",
-            messages: [
-              {
-                role: "system",
-                content: `You are an expert copywriter specializing in creating engaging and compelling descriptions . 
+        const enhancedDescription = await withAi(
+          { userId: ctx.session.user.id },
+          "text",
+          "ai.enhance",
+          (ai) =>
+            completeText(
+              ai,
+              `You are an expert copywriter specializing in creating engaging and compelling descriptions . 
 Your task is to enhance user-provided descriptions within 50-100 words by:
 - Rewrite the user's description to be clearer, more professional, and well-structured.
 - Keep the original meaning.
@@ -37,28 +34,10 @@ Your task is to enhance user-provided descriptions within 50-100 words by:
 - Make it concise and easy to understand.
 
 Return ONLY the enhanced description, nothing else.`,
-              },
-              {
-                role: "user",
-                content: `Please enhance this description:\n\n"${input.description}"`,
-              },
-            ],
-            temperature: 0.7,
-            max_tokens: 300,
-          }),
-        });
-
-        if (!response.ok) {
-          console.error("OpenAI API error:", await response.json());
-          throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
-            message: "Failed to enhance description",
-          });
-        }
-
-        const data = (await response.json()) as {
-          choices?: { message?: { content?: string } }[];
-        };
-        const enhancedDescription = data.choices?.[0]?.message?.content;
+              `Please enhance this description:\n\n"${input.description}"`,
+              { maxTokens: 300 },
+            ),
+        );
 
         if (!enhancedDescription) {
           throw new AppError(ErrorCodes.AI_GENERATION_FAILED, { message: "No response from AI" });

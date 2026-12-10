@@ -1,10 +1,11 @@
-import { zodTextFormat } from "openai/helpers/zod";
+import { HumanMessage, SystemMessage } from "@wadzzo/ai";
 import { Readable } from "stream";
 import { z } from "zod";
 
 import { env } from "../../env";
 import { FILL_FORMS, FILL_SCHEMAS, FORM_BRIEF } from "@wadzzo/schemas/ai-forms";
-import { aiRemaining, IMAGE_MODEL, openai, TEXT_MODEL, withAiQuota } from "../server/ai/openai";
+import { chatModel, completeText, generateImage } from "@wadzzo/ai";
+import { aiStatus, withAi } from "../server/ai/run-ai";
 import { createTRPCRouter, creatorProcedure } from "../trpc";
 import { uploadBufferToS3 } from "@wadzzo/storage";
 import { pinataClient } from "../server/pinata";
@@ -39,8 +40,8 @@ const contextBlock = (ctx: Record<string, string>) => {
 };
 
 export const aiRouter = createTRPCRouter({
-  /** Today's remaining AI text and image generations for this brand. */
-  usage: creatorProcedure.query(({ ctx }) => aiRemaining(ctx.session.user.id)),
+  /** Free AI uses left today, and which kinds of work run on the brand's own key. */
+  usage: creatorProcedure.query(({ ctx }) => aiStatus(ctx.session.user.id)),
 
   /** "Fill with AI": one description → every field of a form, for the brand to review. */
   fillForm: creatorProcedure
@@ -55,28 +56,21 @@ export const aiRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const schema = FILL_SCHEMAS[input.form];
-      return withAiQuota(ctx.session.user.id, "text", async () => {
-        const res = await openai.responses.parse({
-          model: TEXT_MODEL,
-          input: [
-            {
-              role: "system",
-              content: `You fill in the form for ${FORM_BRIEF[input.form]} on ${platformBranding.name}, a brand portal. ${await brandLine(ctx.db, ctx.session.user.id)}
+      const brand = await brandLine(ctx.db, ctx.session.user.id);
+      return withAi({ userId: ctx.session.user.id }, "text", "ai.fill", async (ai) => {
+        const out = await chatModel(ai)
+          .withStructuredOutput(schema, { name: "form", strict: true })
+          .invoke([
+            new SystemMessage(`You fill in the form for ${FORM_BRIEF[input.form]} on ${platformBranding.name}, a brand portal. ${brand}
 It is now ${input.now} (${input.timeZone}). Choose sensible defaults for anything the brand didn't specify, and dates in the future.
-${RULES}`,
-            },
-            {
-              role: "user",
-              content: `${contextBlock(input.context)}\n\nWhat the brand wants:\n${input.prompt}`,
-            },
-          ],
-          text: { format: zodTextFormat(schema, "form") },
-        });
-        if (!res.output_parsed)
+${RULES}`),
+            new HumanMessage(`${contextBlock(input.context)}\n\nWhat the brand wants:\n${input.prompt}`),
+          ]);
+        if (!out)
           throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
             message: "The AI didn't return a form. Try rephrasing.",
           });
-        return res.output_parsed;
+        return out;
       });
     }),
 
@@ -106,23 +100,16 @@ ${RULES}`,
         input.format === "html"
           ? "Return simple HTML only (<p>, <strong>, <em>, <ul><li>, <br>), no markdown, no code fences."
           : "Return plain text only, no quotes, no markdown.";
-      return withAiQuota(ctx.session.user.id, "text", async () => {
-        const res = await openai.responses.create({
-          model: TEXT_MODEL,
-          input: [
-            {
-              role: "system",
-              content: `You write copy for ${FORM_BRIEF[input.form]} on ${platformBranding.name}. ${await brandLine(ctx.db, ctx.session.user.id)}
+      const brand = await brandLine(ctx.db, ctx.session.user.id);
+      return withAi({ userId: ctx.session.user.id }, "text", "ai.text", async (ai) => {
+        const raw = await completeText(
+          ai,
+          `You write copy for ${FORM_BRIEF[input.form]} on ${platformBranding.name}. ${brand}
 ${RULES}
 ${format}${input.maxChars ? ` Stay under ${input.maxChars} characters.` : ""} Return only the ${input.field} itself.`,
-            },
-            {
-              role: "user",
-              content: `${contextBlock(input.context)}\n\n${task}${input.current.trim() ? `\n\nCurrent ${input.field}:\n${input.current}` : ""}`,
-            },
-          ],
-        });
-        let text = res.output_text.trim().replace(/^```(?:html)?\s*|\s*```$/g, "");
+          `${contextBlock(input.context)}\n\n${task}${input.current.trim() ? `\n\nCurrent ${input.field}:\n${input.current}` : ""}`,
+        );
+        let text = raw.replace(/^```(?:html)?\s*|\s*```$/g, "");
         if (input.format === "text") text = text.replace(/^["“](.*)["”]$/s, "$1");
         if (input.maxChars) text = text.slice(0, input.maxChars);
         if (!text)
@@ -144,40 +131,34 @@ ${format}${input.maxChars ? ` Stay under ${input.maxChars} characters.` : ""} Re
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const size = {
-        square: "1024x1024",
-        wide: "1536x1024",
-        portrait: "1024x1536",
-      }[input.aspect] as "1024x1024" | "1536x1024" | "1024x1536";
+      const aspect = ({ square: "square", wide: "landscape", portrait: "portrait" } as const)[
+        input.aspect
+      ];
       // Pin and hotspot covers are shown small (a map thumbnail, a sheet cover), so the much
       // faster "low" quality is enough; everything else keeps "medium".
       const quality = input.form === "pin" || input.form === "hotspot" ? "low" : "medium";
-      return withAiQuota(ctx.session.user.id, "image", async () => {
-        const res = await openai.images.generate({
-          model: IMAGE_MODEL,
+      return withAi({ userId: ctx.session.user.id }, "image", "ai.image", async (ai) => {
+        // JPEG instead of PNG (OpenAI): a fraction of the bytes to send back, upload and load.
+        const { bytes, mimeType } = await generateImage(ai, {
           prompt: `${input.prompt}\n\nFor ${FORM_BRIEF[input.form]}. High quality, eye-catching, no words, letters, logos or watermarks.`,
-          size,
+          aspect,
           quality,
-          // JPEG instead of PNG: a fraction of the bytes to send back, upload and load.
-          output_format: "jpeg",
-          output_compression: 85,
-          n: 1,
+          format: "jpeg",
+        }).catch((e: unknown) => {
+          if (e instanceof Error && e.message === "No image came back")
+            throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
+              message: "No image came back. Try again.",
+            });
+          throw e;
         });
-        const b64 = res.data?.[0]?.b64_json;
-        if (!b64)
-          throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
-            message: "No image came back. Try again.",
-          });
-        const bytes = Buffer.from(b64, "base64");
 
+        const file = `ai-thumbnail.${mimeType === "image/png" ? "png" : "jpg"}`;
         if (input.destination === "ipfs") {
-          const stream = Object.assign(Readable.from(bytes), {
-            path: "ai-thumbnail.jpg",
-          });
+          const stream = Object.assign(Readable.from(bytes), { path: file });
           const pinned = await (
             await pinataClient(env.PINATA_JWT)
           ).pinFileToIPFS(stream, {
-            pinataMetadata: { name: "ai-thumbnail.jpg" },
+            pinataMetadata: { name: file },
           });
           return {
             url: ipfsHashToPinataGatewayUrl(pinned.IpfsHash),
@@ -185,7 +166,7 @@ ${format}${input.maxChars ? ` Stay under ${input.maxChars} characters.` : ""} Re
           };
         }
         return {
-          url: await uploadBufferToS3(bytes, "image/jpeg"),
+          url: await uploadBufferToS3(bytes, mimeType),
           ipfsHash: null,
         };
       });

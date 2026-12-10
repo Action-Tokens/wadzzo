@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../server/ai/openai", () => ({ openai: {}, IMAGE_MODEL: "test-model" }));
+vi.mock("@wadzzo/ai", () => ({ generateImage: vi.fn() }));
 
 import {
   decodeDataUrl,

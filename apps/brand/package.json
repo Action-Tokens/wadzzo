@@ -48,6 +48,7 @@
     "@types/nodemailer": "catalog:",
     "@types/three": "catalog:",
     "@wadzzo/agent-contract": "workspace:*",
+    "@wadzzo/ai": "workspace:*",
     "@wadzzo/api": "workspace:*",
     "@wadzzo/auth": "workspace:*",
     "@wadzzo/db": "workspace:*",

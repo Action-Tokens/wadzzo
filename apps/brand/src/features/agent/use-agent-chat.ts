@@ -10,6 +10,7 @@ import { api } from "~/utils/api";
 import { useSelectedLayer } from "~/features/pins/layers/selected-layer";
 
 import { useStored } from "./use-stored";
+import { aiErrorToast, isAiLimit } from "~/ui/ai/ai-errors";
 
 /** How often to check on a running answer, so progress steps feel live. */
 const POLL_MS = 600;
@@ -143,6 +144,8 @@ export function useAgentChat(creatorId?: string) {
         void utils.agent.conversations.invalidate();
       } catch (err) {
         setFailed(err instanceof Error ? err.message : "Couldn't send. Please try again.");
+        // Out of free AI uses: also offer the way to add a key.
+        if (isAiLimit(err)) aiErrorToast(err);
       } finally {
         setPendingText(null);
       }

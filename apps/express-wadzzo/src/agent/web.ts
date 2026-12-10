@@ -9,14 +9,18 @@
 // PlaceItems (name, address, dates, link), never into instructions.
 
 import { ChatOpenAI } from "@langchain/openai";
+import { defaultModel, jobAi, webSearchText } from "@wadzzo/ai";
+import { db } from "../lib/db";
 import pLimit from "../lib/limit";
 import { logger } from "../lib/logger";
 import type { PlaceItem } from "@wadzzo/agent-contract";
-import { findPlace, geocode } from "./google";
+import { boxSpanKm, metresBetween } from "./area";
+import { findPlace, findVenue, geocode } from "./google";
 import { AGENT_MODEL } from "./model";
 
 type WebLocation = { name?: string; address?: string; city?: string; country?: string };
-type WebEvent = {
+/** An event as the web search found it, before it is placed on the map. */
+export type WebEvent = {
   title?: string;
   description?: string;
   startDate?: string;
@@ -158,51 +162,231 @@ export async function searchWebList(
   return [...unique.values()];
 }
 
-/** Upcoming events for `query` in `where`, each placed at its venue. */
+/** A street address's result is exact when Google's view of it is this small (a town's is km wide). */
+const EXACT_SPAN_KM = 2;
+/** A venue found by name farther than this from the event's town is someone else's. */
+const SAME_TOWN_M = 40_000;
+
+export type EventSpot = { lat: number; lng: number; address?: string; gPlaceId?: string };
+
+/**
+ * Where to drop an event's pin, exactly, cheapest way first (every Google answer is cached for a
+ * month, so a venue is looked up once however many events it holds):
+ *  1. the street address, when Google's geocoding places it exactly (not just the town or street);
+ *  2. else the venue by name (a Places lookup, the pricier kind), when it is in the event's town.
+ * Never the centre of a town: an event with neither is left out. Coordinates never come from
+ * the model.
+ */
+export async function locateEvent(e: WebEvent): Promise<EventSpot | null> {
+  const street = e.address ? await geocode(e.address).catch(() => null) : null;
+  if (street && boxSpanKm(street.box) <= EXACT_SPAN_KM)
+    return { lat: street.lat, lng: street.lng, address: street.name };
+
+  if (!e.venueName) return null;
+  const venue = await findVenue(e.venueName, e.address ?? e.city ?? "").catch(() => null);
+  if (!venue) return null;
+  const town = street ?? (e.city ? await geocode(e.city).catch(() => null) : null);
+  if (town && metresBetween(venue.lat, venue.lng, town.lat, town.lng) > SAME_TOWN_M) return null;
+  return { lat: venue.lat, lng: venue.lng, address: venue.address, gPlaceId: venue.id };
+}
+
+/** A title simplified for spotting one event twice ("The 2026 Summer Jazz Fest!" → "summer jazz fest"). */
+export function eventTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\b(19|20)\d{2}\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(the|a|an|annual|\d+(st|nd|rd|th))\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The same event: it starts the same day and one title holds the other. */
+export function sameEvent(a: WebEvent, b: WebEvent): boolean {
+  if (a.startDate !== b.startDate) return false;
+  const x = eventTitleKey(a.title ?? "");
+  const y = eventTitleKey(b.title ?? "");
+  return x === y || (x.length >= 6 && y.includes(x)) || (y.length >= 6 && x.includes(y));
+}
+
+/** Each event once (the first copy wins), up to `limit`. */
+export function uniqueEvents(events: WebEvent[], limit: number): WebEvent[] {
+  const out: WebEvent[] = [];
+  for (const e of events) if (!out.some((o) => sameEvent(o, e))) out.push(e);
+  return out.slice(0, limit);
+}
+
+/** Who a search runs for: its AI use is logged against the brand, the platform and the job. */
+export type SearchFor = { creatorId: string; platformId?: string; jobId?: string };
+
+/**
+ * Links Gemini cites go through Google's short-lived redirect (vertexaisearch…); they stop working
+ * within days, so only an event's own page is kept.
+ */
+const keepableUrl = (u: string | undefined) =>
+  u &&
+  /^https?:\/\//i.test(u) &&
+  !/vertexaisearch\.cloud\.google\.com|grounding-api-redirect/i.test(u)
+    ? u
+    : undefined;
+
+export function eventsPrompt(
+  query: string,
+  where: string,
+  limit: number,
+  on = today(),
+  withinDays?: number,
+): string {
+  const until = withinDays ? ` and start within the next ${withinDays} days` : "";
+  return (
+    `Search Google for upcoming events: "${query}" in ${where}. Today is ${on}.\n` +
+    `Look for up to ${limit} real events that start on or after today, or are still running today${until}. ` +
+    `Check event listings, venue and town calendars, tourism and chamber of commerce pages, library and park pages, and ticket sites.\n` +
+    `Return ONLY a JSON array, no commentary:\n` +
+    `[{"title":"...","description":"one sentence","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD",` +
+    `"venueName":"the venue's name","address":"full street address with town and state","city":"town, state","url":"the event's own page"}]\n` +
+    `Rules: only events you actually found on a page, never guessed or filled in. Use the exact dates on the page ` +
+    `(endDate = startDate for a one-day event). A recurring event (a weekly market) is one entry per date. ` +
+    `Give the venue's street address whenever the page or the venue's listing has one. Leave out cancelled events ` +
+    `and online-only events. Return [] if you find none.`
+  );
+}
+
+/**
+ * Upcoming events, found by Gemini with Google Search on the platform's Gemini key (Google's own
+ * search reads the sites, so they never see our server and can't block it). Without a Gemini key,
+ * the platform's OpenAI web search runs instead. Logged as AI usage for the brand.
+ */
+async function findEvents(
+  query: string,
+  where: string,
+  limit: number,
+  who: SearchFor,
+  withinDays?: number,
+): Promise<WebEvent[]> {
+  const ai = jobAi(
+    db,
+    {
+      slot: "text",
+      operation: "agent.events",
+      jobId: who.jobId ?? null,
+      platformId: who.platformId,
+    },
+    {
+      source: "platform",
+      provider: "gemini",
+      model: defaultModel("gemini", "text"),
+      isAdmin: true,
+      userId: who.creatorId,
+      creatorId: who.creatorId,
+    },
+  );
+  const raw = await ai.run((cfg) =>
+    webSearchText(cfg, eventsPrompt(query, where, limit, today(), withinDays)),
+  );
+  return (parseJsonLoose<WebEvent[]>(raw) ?? []).map((e) => ({
+    title: e.title?.trim(),
+    description: e.description?.trim() || undefined,
+    startDate: e.startDate,
+    endDate: e.endDate,
+    venueName: e.venueName?.trim() || undefined,
+    address: e.address?.trim() || undefined,
+    city: e.city?.trim() || undefined,
+    url: keepableUrl(e.url),
+  }));
+}
+
+/** "Venue, street, town" without naming the venue twice (an address may start with it). */
+function displayAddress(e: WebEvent): string {
+  const rest = e.address ?? e.city;
+  if (!e.venueName) return rest ?? "";
+  if (!rest || rest.toLowerCase().startsWith(e.venueName.toLowerCase())) return rest ?? e.venueName;
+  return `${e.venueName}, ${rest}`;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** An upcoming event placed exactly at its venue. */
+export type PlacedEvent = WebEvent &
+  EventSpot & { title: string; startDate: string; endDate: string; displayAddress: string };
+
+/**
+ * Upcoming events for `query` in `where`, each placed exactly at its venue: Gemini (with Google
+ * Search) finds them, Google Maps places them (see locateEvent). Events that have ended, have no
+ * real dates, or can't be placed exactly are left out. `found` is how many Gemini listed.
+ */
+export async function findPlacedEvents(
+  query: string,
+  where: string,
+  limit: number,
+  who: SearchFor,
+  /** Only events starting within this many days (the daily finder; the agent has no limit). */
+  withinDays?: number,
+): Promise<{ found: number; upcoming: number; events: PlacedEvent[] }> {
+  const now = today();
+  const last = withinDays
+    ? new Date(Date.now() + withinDays * 86_400_000).toISOString().slice(0, 10)
+    : undefined;
+  const found = await findEvents(query, where, limit, who, withinDays);
+  const events = uniqueEvents(
+    found.filter(
+      (e) =>
+        e.title &&
+        DAY.test(e.startDate ?? "") &&
+        DAY.test(e.endDate ?? "") &&
+        e.endDate! >= now &&
+        e.endDate! >= e.startDate! &&
+        (!last || e.startDate! <= last),
+    ),
+    limit,
+  );
+
+  const run = pLimit(6);
+  const placed = await Promise.all(
+    events.map((e) =>
+      run(async (): Promise<PlacedEvent | null> => {
+        const spot = await locateEvent(e);
+        if (!spot) return null;
+        return {
+          ...e,
+          ...spot,
+          title: e.title!,
+          startDate: e.startDate!,
+          endDate: e.endDate!,
+          displayAddress: displayAddress(e) || spot.address || "",
+        };
+      }),
+    ),
+  );
+  const exact = placed.filter((p): p is PlacedEvent => p !== null);
+  logger.info(
+    `[web] events "${query}" in "${where}": Gemini found ${found.length}, ${events.length} upcoming, ${exact.length} placed exactly`,
+  );
+  return { found: found.length, upcoming: events.length, events: exact };
+}
+
+/** The map agent's event search: upcoming events as places it can show and pin. */
 export async function searchEvents(
   query: string,
   where: string,
   limit: number,
+  who: SearchFor,
 ): Promise<PlaceItem[]> {
-  const raw = await askWeb(
-    `Find up to ${limit} upcoming events for "${query}" in ${where}, starting on or after ${today()}.\n` +
-      `Return ONLY JSON: [{"title":"...","description":"one sentence","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD",` +
-      `"venueName":"...","address":"full street address","city":"...","url":"official page"}]. No commentary.`,
-  );
-  const now = today();
-  const events = (parseJsonLoose<WebEvent[]>(raw) ?? []).filter(
-    (e) => e.title && e.startDate && e.endDate && e.endDate >= now && e.endDate >= e.startDate,
-  );
-  logger.info(`[web] events "${query}" in "${where}" → ${events.length}`);
-
-  const run = pLimit(6);
-  const placed = await Promise.all(
-    events.slice(0, limit).map((e, i) =>
-      run(async (): Promise<PlaceItem | null> => {
-        const candidates = [
-          e.address,
-          e.venueName && e.city ? `${e.venueName}, ${e.city}` : undefined,
-          e.city,
-        ].filter((c): c is string => Boolean(c?.trim()));
-        for (const c of candidates) {
-          const geo = await geocode(c).catch(() => null);
-          if (geo) {
-            return {
-              key: `event_${i}_${e.startDate}_${geo.lat.toFixed(5)}`,
-              kind: "event",
-              title: e.title!,
-              address: [e.venueName, e.address ?? e.city].filter(Boolean).join(", ") || geo.name,
-              lat: geo.lat,
-              lng: geo.lng,
-              startDate: e.startDate,
-              endDate: e.endDate,
-              url: e.url && /^https?:\/\//i.test(e.url) ? e.url : undefined,
-            };
-          }
-        }
-        return null;
-      }),
-    ),
-  );
-  return placed.filter((p): p is PlaceItem => p !== null);
+  const { events } = await findPlacedEvents(query, where, limit, who);
+  return events.map((e, i) => ({
+    key: e.gPlaceId
+      ? `event_${e.gPlaceId}_${e.startDate}_${i}`
+      : `event_${i}_${e.startDate}_${e.lat.toFixed(5)}`,
+    kind: "event",
+    title: e.title,
+    address: e.displayAddress,
+    lat: e.lat,
+    lng: e.lng,
+    gPlaceId: e.gPlaceId,
+    startDate: e.startDate,
+    endDate: e.endDate,
+    url: e.url,
+  }));
 }

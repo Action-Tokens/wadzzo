@@ -1,4 +1,5 @@
 import {
+  CalendarSearch,
   BarChart3,
   Building2,
   Smartphone,
@@ -25,6 +26,7 @@ import {
   MapPinned,
   LayoutTemplate,
   Shapes,
+  Sparkles,
 } from "lucide-react";
 
 /**
@@ -102,7 +104,10 @@ export const BRAND_NAV: NavGroup[] = [
   },
   {
     label: "Insights",
-    items: [{ href: "/reports", label: "Reports", icon: BarChart3 }],
+    items: [
+      { href: "/reports", label: "Reports", icon: BarChart3 },
+      { href: "/ai", label: "AI & credits", shortLabel: "AI", icon: Sparkles },
+    ],
   },
 ];
 
@@ -124,6 +129,12 @@ export const ADMIN_NAV: NavGroup = {
       icon: MapPin,
     },
     {
+      href: "/admin/event-finder",
+      label: "Event finder",
+      shortLabel: "Events",
+      icon: CalendarSearch,
+    },
+    {
       href: "/admin/murals",
       label: "Mural review",
       shortLabel: "Murals",
@@ -135,6 +146,7 @@ export const ADMIN_NAV: NavGroup = {
       shortLabel: "Reports",
       icon: Flag,
     },
+    { href: "/admin/ai", label: "AI usage", shortLabel: "AI", icon: Sparkles },
     { href: "/admin/creators", label: "Creators", icon: UserCheck },
     { href: "/admin/users", label: "Users", icon: Users },
     { href: "/admin/admins", label: "Admins", icon: Shield },

@@ -43,10 +43,11 @@ const job = (over: Partial<Job> = {}): Job => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("which kinds of job the worker knows", () => {
-  it("agent_run, create_pins, hotspot_drop and map_style, and nothing else", () => {
+  it("agent_run, create_pins, event_finder, hotspot_drop and map_style, and nothing else", () => {
     expect(Object.keys(handlers).sort()).toEqual([
       "agent_run",
       "create_pins",
+      "event_finder",
       "hotspot_drop",
       "map_style",
     ]);

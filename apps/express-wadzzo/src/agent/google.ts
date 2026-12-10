@@ -186,6 +186,55 @@ export async function searchPlaces(query: string, box: Box, limit: number): Prom
   return out.slice(0, limit);
 }
 
+/** Google place types that are an area or a street, not a spot you can stand at. */
+const AREA_TYPES = new Set([
+  "political",
+  "locality",
+  "sublocality",
+  "neighborhood",
+  "postal_code",
+  "postal_town",
+  "country",
+  "route",
+  "administrative_area_level_1",
+  "administrative_area_level_2",
+  "administrative_area_level_3",
+  "colloquial_area",
+]);
+
+/**
+ * An event venue (a theatre, park, fairground…) by name near `near`, with its exact position and
+ * Google place id. Null when Google only knows an area by that name (a town or a street), so an
+ * event is never pinned at a town's centre.
+ */
+export async function findVenue(name: string, near: string): Promise<CachedPlace | null> {
+  const text = near ? `${name}, ${near}` : name;
+  return cached(cacheKey("v1", "venue", text), async () => {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": API_KEY(),
+        "X-Goog-FieldMask":
+          "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+      },
+      body: JSON.stringify({ textQuery: text, pageSize: 1, languageCode: "en" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const p = ((await res.json()) as { places?: (NewPlace & { types?: string[] })[] }).places?.[0];
+    if (!p?.id || !p.location) return null;
+    if ((p.types ?? []).some((t) => AREA_TYPES.has(t))) return null;
+    return {
+      id: p.id,
+      title: p.displayName?.text ?? name,
+      address: p.formattedAddress,
+      lat: p.location.latitude,
+      lng: p.location.longitude,
+    };
+  });
+}
+
 /** Best match for a named place (e.g. a landmark from a web list) near `near`. */
 export async function findPlace(name: string, near: string): Promise<CachedPlace | null> {
   const text = near ? `${name}, ${near}` : name;

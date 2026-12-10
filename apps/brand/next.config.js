@@ -19,6 +19,7 @@ const config = {
     "jwks-rsa",
     "jose",
     "three",
+    "@wadzzo/ai",
     "@wadzzo/db",
     "@wadzzo/errors",
     "@wadzzo/platform",

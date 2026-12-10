@@ -1,6 +1,6 @@
 /* eslint-disable  */
 import { ItemPrivacy } from "@wadzzo/db";
-import OpenAI from "openai";
+import { completeText } from "@wadzzo/ai";
 import { z } from "zod";
 import { env } from "../../env";
 import { WADZZO_AR_URL } from "@wadzzo/schemas/embed";
@@ -8,13 +8,10 @@ import { createTRPCRouter, publicProcedure, protectedProcedure } from "../trpc";
 import { platformScope } from "@wadzzo/platform/server";
 import { Location } from "@wadzzo/schemas/game-location";
 import { findNearestLocation } from "@wadzzo/geo/distance";
-import { AppError, ErrorCodes } from "@wadzzo/errors";
+import { AppError, ErrorCodes, isAppError } from "@wadzzo/errors";
 import { platformBranding } from "@wadzzo/platform/branding";
 import { formatDistance } from "@wadzzo/platform/units";
-
-const openai = new OpenAI({
-  apiKey: env.OPENAI_API_KEY,
-});
+import { withAi, withPlatformAi } from "../server/ai/run-ai";
 
 export const widgetRouter = createTRPCRouter({
   generateDescriptions: protectedProcedure
@@ -65,13 +62,14 @@ export const widgetRouter = createTRPCRouter({
       }
 
       try {
-        // Use OpenAI to generate descriptions
-        const response = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          messages: [
-            {
-              role: "system",
-              content: `You are a creative assistant specializing in location-based marketing. 
+        const content = await withAi(
+          { userId: ctx.session.user.id },
+          "text",
+          "widget.describe",
+          (ai) =>
+            completeText(
+              ai,
+              `You are a creative assistant specializing in location-based marketing. 
                         Your task is to:
                         1. Crawl and analyze the content from this URL: ${locationUrl}
                         2. Create a comprehensive 2-3 line summary of what you find at this location (business, attraction, etc.)
@@ -92,14 +90,11 @@ export const widgetRouter = createTRPCRouter({
                           "summary": "A detailed 2-3 line summary about the location based on the URL content...",
                           "descriptions": ["Description 1", "Description 2", "Description 3", "Description 4", "Description 5"] 
                         }`,
-            },
-          ],
-          temperature: 0.8,
-          response_format: { type: "json_object" },
-        });
-
-        const content = response.choices[0]?.message?.content;
-        const parsedContent = content ? JSON.parse(content) : { summary: "", descriptions: [] };
+              "Reply with the JSON object only.",
+            ),
+        );
+        const json = /\{[\s\S]*\}/.exec(content)?.[0];
+        const parsedContent = json ? JSON.parse(json) : { summary: "", descriptions: [] };
 
         // Store the AI-generated descriptions and summary in the database
         if (parsedContent.descriptions && parsedContent.descriptions.length > 0) {
@@ -118,6 +113,8 @@ export const widgetRouter = createTRPCRouter({
           summary: parsedContent.summary || "",
         };
       } catch (error) {
+        // The free-allowance limit (and its "add a key" message) reaches the person as is.
+        if (isAppError(error) && error.code === ErrorCodes.AI_LIMIT_REACHED) throw error;
         console.error("Error generating descriptions:", error);
         throw new AppError(ErrorCodes.EXTERNAL_SERVICE_FAILED, {
           message: "Failed to generate descriptions",
@@ -347,18 +344,12 @@ Keep your answers helpful, friendly, and concise.
 `;
 
       try {
-        const response = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: input.question },
-          ],
-          temperature: 0.7,
-          max_tokens: 500,
-        });
+        const answer = await withPlatformAi("text", "widget.chat", (ai) =>
+          completeText(ai, systemPrompt, input.question, { maxTokens: 500 }),
+        );
 
         return {
-          answer: response.choices[0]?.message?.content ?? "Sorry, I couldn't generate a response.",
+          answer: answer || "Sorry, I couldn't generate a response.",
         };
       } catch (error) {
         console.error("OpenAI API error:", error);

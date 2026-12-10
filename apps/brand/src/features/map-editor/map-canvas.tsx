@@ -87,6 +87,18 @@ const sameImports = (a: Import[], b: Import[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i]?.id && x.url === b[i]?.url);
 
 /** Remember what a freshly created map loaded (call before the first applyStyle). */
+/**
+ * Log the map's errors, except the AbortError ("Actor removed") mapbox-gl raises for requests
+ * still loading when a map is removed (closing the editor mid-load, or React's dev double mount).
+ * Without an "error" listener mapbox-gl console.errors every one of them.
+ */
+export function logMapErrors(map: mapboxgl.Map) {
+  map.on("error", (e: { error?: unknown }) => {
+    if (e.error instanceof Error && e.error.name === "AbortError") return;
+    console.error(e.error);
+  });
+}
+
 export function markLoaded(map: mapboxgl.Map, doc: MapDoc, theme: Theme) {
   const imports = buildStyle(doc, theme).imports ?? [];
   loaded.set(map, { imports, live: configsOf(imports), theme });
@@ -186,6 +198,7 @@ export function MapCanvas({
       attributionControl: true,
     });
     markLoaded(m, doc, theme);
+    logMapErrors(m);
     // Zoom and compass are our own (MapControls, top right).
     m.addControl(new mapboxgl.ScaleControl({ unit: units() }), "bottom-left");
     const ro = new ResizeObserver(() => m.resize());

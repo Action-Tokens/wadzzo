@@ -6,6 +6,9 @@ export const SCHEDULES: { type: JobType; everyMs: number }[] = [
   // Release the first drop of hotspots that have started, drop for slots that have come, and close
   // hotspots that have ended (see lib/hotspot-drop.ts).
   { type: "hotspot_drop", everyMs: 5 * 60_000 },
+  // Event finder watches whose daily run is due (each runs at its own local hour; see
+  // lib/event-finder.ts).
+  { type: "event_finder", everyMs: 15 * 60_000 },
 ];
 
 /**

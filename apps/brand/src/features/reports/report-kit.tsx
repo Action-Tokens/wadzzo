@@ -185,11 +185,18 @@ export function CollectionsChart({
   from,
   to,
   className,
+  title = "Collections",
+  format: fmt = (n: number) => n.toLocaleString(),
+  emptyText = "No collections in this period",
 }: {
   daily: { day: string; n: number }[];
   from?: Date;
   to?: Date;
   className?: string;
+  /** What is counted, e.g. "Credits" ("… per day"). */
+  title?: string;
+  format?: (n: number) => string;
+  emptyText?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -220,35 +227,37 @@ export function CollectionsChart({
     return { out, weekly };
   }, [daily, from, to]);
 
-  const max = Math.max(1, ...buckets.out.map((b) => b.n));
+  // Credits can be fractions, so no floor of 1 on the scale.
+  const max = Math.max(0, ...buckets.out.map((b) => b.n));
   const total = buckets.out.reduce((s, b) => s + b.n, 0);
   const shown = hover !== null ? buckets.out[hover] : null;
 
   return (
     <div className={cn("bg-card border-foreground/10 rounded-[1.4rem] border-2 p-4", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="label-caps">Collections per {buckets.weekly ? "week" : "day"}</h2>
+        <h2 className="label-caps">
+          {title} per {buckets.weekly ? "week" : "day"}
+        </h2>
         <p className="text-muted-foreground text-xs tabular-nums">
           {shown ? (
             <>
-              <span className="text-foreground font-medium">{shown.n.toLocaleString()}</span> ·{" "}
-              {shown.label}
+              <span className="text-foreground font-medium">{fmt(shown.n)}</span> · {shown.label}
             </>
           ) : (
-            `Peak ${max === 1 && total === 0 ? 0 : max.toLocaleString()}`
+            `Peak ${fmt(max)}`
           )}
         </p>
       </div>
       {total === 0 ? (
         <div className="text-muted-foreground mt-3 flex h-40 items-center justify-center rounded-lg border border-dashed text-sm">
-          No collections in this period
+          {emptyText}
         </div>
       ) : (
         <div
           className="mt-3 flex h-40 items-end gap-px"
           onMouseLeave={() => setHover(null)}
           role="img"
-          aria-label={`${total} collections`}
+          aria-label={`${fmt(total)} ${title.toLowerCase()}`}
         >
           {buckets.out.map((b, i) => (
             <div
@@ -262,7 +271,7 @@ export function CollectionsChart({
                   b.n ? (hover === i ? "bg-primary" : "bg-primary/70") : "bg-muted",
                 )}
                 style={{
-                  height: b.n ? `${Math.max(4, (b.n / max) * 100)}%` : "2px",
+                  height: b.n ? `${Math.max(4, (b.n / (max || 1)) * 100)}%` : "2px",
                 }}
               />
             </div>

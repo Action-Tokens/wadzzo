@@ -12,7 +12,6 @@ import {
   Undo2,
 } from "lucide-react";
 import { useState } from "react";
-import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import {
@@ -28,6 +27,7 @@ import type { FillForm } from "@wadzzo/schemas/ai-forms";
 import { api } from "~/utils/api";
 
 import { AiQuota, htmlToText } from "./shared";
+import { aiErrorToast } from "./ai-errors";
 
 type Mode = "write" | "improve" | "shorter" | "longer" | "fun" | "professional";
 const REWRITES: { mode: Mode; label: string; icon: typeof PenLine }[] = [
@@ -65,7 +65,7 @@ export function AiTextButton({
 }) {
   const [previous, setPrevious] = useState<string | null>(null);
   const write = api.ai.writeField.useMutation({
-    onError: (e) => toast.error(e.message),
+    onError: (e) => aiErrorToast(e),
     onSuccess: ({ text }) => onChange(text),
   });
   const empty = (format === "html" ? htmlToText(value) : value.trim()).length === 0;

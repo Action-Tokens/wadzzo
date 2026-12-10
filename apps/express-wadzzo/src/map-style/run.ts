@@ -6,9 +6,19 @@
 // group, which the person reviews), then the edits, one model call per part in parallel, each
 // seeing only its part's layers in full, merged and checked together at the end.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "crypto";
-import { ChatOpenAI } from "@langchain/openai";
-import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  chatModel,
+  HumanMessage,
+  jobAi,
+  SystemMessage,
+  type BaseMessage,
+  type ChatOptions,
+  type JobAi,
+  type JobAiRoute,
+} from "@wadzzo/ai";
 import { z } from "zod";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import type { AgentStep, MapStyleResult, StyleEdit } from "@wadzzo/agent-contract";
@@ -84,6 +94,17 @@ const payloadSchema = z.object({
   scope: z.array(z.string().max(120)).max(40).optional(),
   plan: z
     .object({ summary: z.string().max(600), parts: z.array(partSchema).max(MAX_PLAN_PARTS) })
+    .optional(),
+  /** Which key and model to use (set by the brand app; see @wadzzo/ai routeForJob). */
+  ai: z
+    .object({
+      source: z.enum(["brand", "platform"]),
+      provider: z.enum(["openai", "gemini"]),
+      model: z.string().min(1).max(120),
+      isAdmin: z.boolean(),
+      userId: z.string().min(1),
+      creatorId: z.string().nullable(),
+    })
     .optional(),
 });
 
@@ -171,14 +192,31 @@ function progress(jobId: string) {
   };
 }
 
-/** The edit model: thinks first (without it, it often stops after the first of many edits). */
-const editModel = () =>
-  new ChatOpenAI({
-    model: AGENT_MODEL,
-    // The output limit covers the thinking too.
-    maxTokens: 32000,
-    reasoning: { effort: "medium" },
-  }).withStructuredOutput(modelAnswer, { name: "map_edits", strict: true });
+/**
+ * The running job's AI: the key and model the brand app routed it to (the brand's own key, else
+ * the platform's), with usage logged per call. Set once per job in runMapStyleJob.
+ */
+const jobAiStore = new AsyncLocalStorage<JobAi>();
+
+/** One structured answer from the job's model; moves to the free allowance if the brand's key fails. */
+function ask<S extends z.ZodType<Record<string, unknown>>>(
+  schema: S,
+  name: string,
+  opts: ChatOptions,
+  messages: BaseMessage[],
+): Promise<z.infer<S>> {
+  const ai = jobAiStore.getStore();
+  if (!ai) throw new AppError(ErrorCodes.INTERNAL, { message: "map_style: no AI for this job" });
+  return ai.run(
+    (cfg) =>
+      chatModel(cfg, opts)
+        .withStructuredOutput(schema, { name, strict: true })
+        .invoke(messages) as Promise<z.infer<S>>,
+  );
+}
+
+/** The edit model thinks first (without it, it often stops after the first of many edits). */
+const EDIT_OPTS: ChatOptions = { maxTokens: 32000, reasoning: "medium" };
 
 const planAnswer = z.object({
   summary: z.string().describe("One sentence on the overall result, for the person"),
@@ -217,21 +255,15 @@ async function lookAt(
   payload: z.infer<typeof payloadSchema>,
   image: string,
 ): Promise<MapStyleResult> {
-  const answer = await new ChatOpenAI({
-    model: AGENT_MODEL,
-    maxTokens: 6000,
-    reasoning: { effort: "medium" },
-  })
-    .withStructuredOutput(lookAnswer, { name: "map_look", strict: true })
-    .invoke([
-      new SystemMessage(lookPrompt(payload.theme)),
-      new HumanMessage({
-        content: [
-          { type: "text", text: `They asked for: ${JSON.stringify(payload.prompt)}` },
-          { type: "image_url", image_url: { url: image, detail: "high" } },
-        ],
-      }),
-    ]);
+  const answer = await ask(lookAnswer, "map_look", { maxTokens: 6000, reasoning: "medium" }, [
+    new SystemMessage(lookPrompt(payload.theme)),
+    new HumanMessage({
+      content: [
+        { type: "text", text: `They asked for: ${JSON.stringify(payload.prompt)}` },
+        { type: "image_url", image_url: { url: image, detail: "high" } },
+      ],
+    }),
+  ]);
   const notes = answer.notes
     .map((n) => ({ text: n.text.trim().slice(0, 300), ask: n.ask.trim().slice(0, 300) }))
     .filter((n) => n.text && n.ask)
@@ -268,12 +300,11 @@ async function editOnce(
   confine: readonly string[] = [],
   scope: readonly string[] = [],
 ): Promise<Outcome> {
-  const model = editModel();
-  const messages = [
+  const messages: BaseMessage[] = [
     new SystemMessage(mapStylePrompt(styleContextForAi(seen), theme)),
     new HumanMessage(request),
   ];
-  const answer = await model.invoke(messages);
+  const answer = await ask(modelAnswer, "map_edits", EDIT_OPTS, messages);
   report("proposed", answer.edits.length);
   const first = checkAnswer(jobId, style, answer.edits, confine, scope);
   let { summary } = answer;
@@ -283,7 +314,7 @@ async function editOnce(
   if (first.failed.length) {
     report("fixing", first.failed.length);
     try {
-      const retry = await model.invoke([
+      const retry = await ask(modelAnswer, "map_edits", EDIT_OPTS, [
         ...messages,
         new AIMessage(JSON.stringify(answer)),
         new HumanMessage(repairPrompt(first.failed.slice(0, 40))),
@@ -313,6 +344,28 @@ const NOTHING_CHANGES =
 
 export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
   const payload = payloadSchema.parse(job.payload);
+  const mode = payload.mode ?? "edit";
+  // Jobs queued before AI routes existed run on the platform's default, as they did then.
+  const route: JobAiRoute = payload.ai ?? {
+    source: "platform",
+    provider: "openai",
+    model: AGENT_MODEL,
+    isAdmin: true,
+    userId: job.creatorId,
+    creatorId: job.creatorId,
+  };
+  const ai = jobAi(
+    db,
+    { slot: "map", operation: `map.${mode}`, jobId: job.id, mapId: payload.mapId },
+    route,
+  );
+  return jobAiStore.run(ai, () => runMapStyle(job, payload));
+}
+
+async function runMapStyle(
+  job: Job,
+  payload: z.infer<typeof payloadSchema>,
+): Promise<MapStyleResult> {
   const p = progress(job.id);
 
   /* ---- The snapshot check: no map reading, just the picture. ---- */
@@ -352,22 +405,16 @@ export async function runMapStyleJob(job: Job): Promise<MapStyleResult> {
   /* ---- Planning: what the parts are (the person reviews them before edits are made). ---- */
   if (payload.mode === "plan") {
     const planning = p.step("Planning the changes");
-    const answer = await new ChatOpenAI({
-      model: AGENT_MODEL,
-      maxTokens: 8000,
-      reasoning: { effort: "low" },
-    })
-      .withStructuredOutput(planAnswer, { name: "map_plan", strict: true })
-      .invoke([
-        new SystemMessage(
-          planPrompt(
-            planContextForAi(scope.length ? styleForPart(style, scope) : style),
-            payload.theme,
-            scope.length ? scope : planGroupNames(style),
-          ),
+    const answer = await ask(planAnswer, "map_plan", { maxTokens: 8000, reasoning: "low" }, [
+      new SystemMessage(
+        planPrompt(
+          planContextForAi(scope.length ? styleForPart(style, scope) : style),
+          payload.theme,
+          scope.length ? scope : planGroupNames(style),
         ),
-        new HumanMessage(requestText({ ...payload, scope })),
-      ]);
+      ),
+      new HumanMessage(requestText({ ...payload, scope })),
+    ]);
     const options = (answer.question?.options ?? [])
       .map((o) => o.trim().slice(0, 80))
       .filter(Boolean);

@@ -2,12 +2,10 @@
 // in; one black silhouette image out. The browser traces it into an editable outline, so the
 // image itself is never stored.
 
-import { toFile } from "openai";
-
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { fetchPublicFile, renderOutlinePng } from "@wadzzo/storage";
 
-import { IMAGE_MODEL, openai } from "./openai";
+import { generateImage, type AiCall } from "@wadzzo/ai";
 
 /** Images the model takes as a reference. */
 const REFERENCE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
@@ -111,59 +109,44 @@ export function enhancePrompt(instruction?: string) {
     .join(" ");
 }
 
-/** Image edit with the given pictures; returns the base64 PNG (OpenAI errors are left to withAiQuota). */
-async function editImages(prompt: string, references: { bytes: Buffer; type: RefType }[]) {
-  const images = await Promise.all(
-    references.map((r, i) =>
-      toFile(r.bytes, `reference-${i}.${r.type.split("/")[1]}`, { type: r.type }),
-    ),
-  );
-  const res = await openai.images.edit({
-    model: IMAGE_MODEL,
-    image: images,
+/** One image from the call's provider (an edit when there are references), as a PNG data URL. */
+async function drawImage(
+  ai: AiCall,
+  prompt: string,
+  references: { bytes: Buffer; type: RefType }[],
+): Promise<string> {
+  const { bytes, mimeType } = await generateImage(ai, {
     prompt,
-    size: "1024x1024",
+    aspect: "square",
     quality: "low",
-    n: 1,
+    format: "png",
+    references: references.map((r) => ({ bytes: r.bytes, mimeType: r.type })),
+  }).catch((e: unknown) => {
+    if (e instanceof Error && e.message === "No image came back")
+      throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
+        message: "No image came back. Try again.",
+      });
+    throw e;
   });
-  return res.data?.[0]?.b64_json;
+  return `data:${mimeType};base64,${bytes.toString("base64")}`;
 }
 
-const asDataUrl = (b64: string | undefined) => {
-  if (!b64)
-    throw new AppError(ErrorCodes.AI_GENERATION_FAILED, {
-      message: "No image came back. Try again.",
-    });
-  return `data:image/png;base64,${b64}`;
-};
-
-/** A brand's outline (a validated path), redrawn by the AI; returns a PNG data URL. */
-export async function enhanceSilhouette(path: string, instruction?: string): Promise<string> {
+/** A brand's outline (a validated path), redrawn by the AI; returns an image data URL. */
+export async function enhanceSilhouette(
+  ai: AiCall,
+  path: string,
+  instruction?: string,
+): Promise<string> {
   const drawing = await renderOutlinePng(path);
-  return asDataUrl(
-    await editImages(enhancePrompt(instruction), [{ bytes: drawing, type: "image/png" }]),
-  );
+  return drawImage(ai, enhancePrompt(instruction), [{ bytes: drawing, type: "image/png" }]);
 }
 
-/** One silhouette image (PNG data URL) for the description and references. */
+/** One silhouette image (data URL) for the description and references. */
 export async function generateSilhouette(
+  ai: AiCall,
   description: string,
   references: { bytes: Buffer; type: RefType }[],
 ): Promise<string> {
-  const prompt = silhouettePrompt(description, references.length > 0);
-  // OpenAI errors are left to withAiQuota, which turns them into friendly messages.
-  let b64: string | undefined;
-  if (references.length) {
-    b64 = await editImages(prompt, references);
-  } else {
-    const res = await openai.images.generate({
-      model: IMAGE_MODEL,
-      prompt,
-      size: "1024x1024",
-      quality: "low",
-      n: 1,
-    });
-    b64 = res.data?.[0]?.b64_json;
-  }
-  return asDataUrl(b64);
+  // Provider errors are left to withAi, which turns them into friendly messages.
+  return drawImage(ai, silhouettePrompt(description, references.length > 0), references);
 }

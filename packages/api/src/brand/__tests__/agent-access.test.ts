@@ -12,10 +12,16 @@ vi.mock("../server/agent/actions", async (orig) => ({
   ...(await orig<object>()),
   executeAction,
 }));
-const withAiQuota = vi.fn(async (_userId: string, _kind: string, work: () => Promise<unknown>) =>
-  work(),
+// The AI route (brand key or free use) is decided in @wadzzo/ai; here it just queues.
+const withAiJob = vi.fn(
+  async (
+    _who: { userId: string },
+    _slot: string,
+    _operation: string,
+    enqueue: (route: undefined) => Promise<unknown>,
+  ) => enqueue(undefined),
 );
-vi.mock("../server/ai/openai", () => ({ withAiQuota }));
+vi.mock("../server/ai/run-ai", () => ({ withAiJob }));
 
 const WADZZO = { id: "wadzzo", name: "Wadzzo", isRoot: true };
 const CLINTON = { id: "clintoncounty", name: "Clinton County", isRoot: false };
@@ -173,7 +179,7 @@ beforeEach(() => {
     ],
   });
   executeAction.mockReset().mockResolvedValue({ message: "Deleted 0 pins." });
-  withAiQuota.mockClear();
+  withAiJob.mockClear();
 });
 
 const ask = { text: "find parks" };
@@ -200,10 +206,15 @@ describe("a brand", () => {
 
   it("uses one of its daily AI generations per question, and stops when they're used up", async () => {
     await caller(brand()).send!(ask);
-    expect(withAiQuota).toHaveBeenCalledWith("CLINTON_BRAND", "text", expect.any(Function));
+    expect(withAiJob).toHaveBeenCalledWith(
+      { userId: "CLINTON_BRAND", creatorId: "CLINTON_BRAND" },
+      "text",
+      "agent.run",
+      expect.any(Function),
+    );
 
     const ctx = brand();
-    withAiQuota.mockRejectedValueOnce(
+    withAiJob.mockRejectedValueOnce(
       Object.assign(new Error("You've used today's 50 AI generations."), {
         code: "TOO_MANY_REQUESTS",
       }),

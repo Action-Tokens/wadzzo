@@ -8,10 +8,16 @@ vi.mock("../../env", () => ({ env: { PLATFORM_SLUG: "wadzzo" } }));
 
 const queue = { enqueue: vi.fn(), poll: vi.fn() };
 vi.mock("../lib/jobs", () => ({ jobQueue: () => queue }));
-const withAiQuota = vi.fn(async (_userId: string, _kind: string, work: () => Promise<unknown>) =>
-  work(),
+// The AI route (brand key or free use) is decided in @wadzzo/ai; here it just queues.
+const withAiJob = vi.fn(
+  async (
+    _who: { userId: string },
+    _slot: string,
+    _operation: string,
+    enqueue: (route: undefined) => Promise<unknown>,
+  ) => enqueue(undefined),
 );
-vi.mock("../server/ai/openai", () => ({ withAiQuota }));
+vi.mock("../server/ai/run-ai", () => ({ withAiJob }));
 
 const SITE = { id: "clintoncounty", name: "Clinton County", isRoot: false };
 const MAPS: Record<string, { id: string; platformId: string; creatorId: string | null }> = {
@@ -70,7 +76,7 @@ beforeAll(async () => {
 beforeEach(() => {
   queue.enqueue.mockReset().mockResolvedValue({ jobId: "job-1" });
   queue.poll.mockReset();
-  withAiQuota.mockClear();
+  withAiJob.mockClear();
   for (const k of Object.keys(JOBS)) delete JOBS[k];
   USED.clear();
 });
@@ -80,7 +86,12 @@ describe("Ask AI (maps.custom.aiEdit / aiPoll)", () => {
     await expect(
       caller(ctxFor("BRAND")).aiEdit({ id: "own", theme: "dark", prompt: "make water navy" }),
     ).resolves.toEqual({ jobId: "job-1" });
-    expect(withAiQuota).toHaveBeenCalledWith("BRAND", "text", expect.any(Function));
+    expect(withAiJob).toHaveBeenCalledWith(
+      { userId: "BRAND", creatorId: "BRAND", mapId: "own" },
+      "map",
+      "map.edit",
+      expect.any(Function),
+    );
     expect(queue.enqueue).toHaveBeenCalledWith(
       "map_style",
       "BRAND",
@@ -158,7 +169,7 @@ describe("Ask AI plans (maps.custom.aiPlan / aiEdit with a plan)", () => {
 
   it("queues a planning job, counting the quota", async () => {
     await caller(ctxFor("BRAND")).aiPlan({ id: "own", theme: "light", prompt: "night look" });
-    expect(withAiQuota).toHaveBeenCalledTimes(1);
+    expect(withAiJob).toHaveBeenCalledTimes(1);
     expect(queue.enqueue).toHaveBeenCalledWith(
       "map_style",
       "BRAND",
@@ -237,7 +248,13 @@ describe("Ask AI plans (maps.custom.aiPlan / aiEdit with a plan)", () => {
       planJobId: "plan-1",
       plan,
     });
-    expect(withAiQuota).not.toHaveBeenCalled();
+    expect(withAiJob).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "BRAND" }),
+      "map",
+      "map.edit",
+      expect.any(Function),
+      { free: true },
+    );
     expect(queue.enqueue).toHaveBeenCalledWith(
       "map_style",
       "BRAND",
@@ -294,7 +311,7 @@ describe("Ask AI snapshot check (maps.custom.aiLook)", () => {
 
   it("queues a look at the picture, counting the quota", async () => {
     await caller(ctxFor("BRAND")).aiLook({ id: "own", theme: "dark", prompt: "night", image });
-    expect(withAiQuota).toHaveBeenCalledTimes(1);
+    expect(withAiJob).toHaveBeenCalledTimes(1);
     expect(queue.enqueue).toHaveBeenCalledWith(
       "map_style",
       "BRAND",

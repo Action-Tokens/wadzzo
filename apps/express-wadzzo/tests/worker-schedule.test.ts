@@ -19,8 +19,11 @@ function recordingDb() {
 }
 
 describe("what runs on a clock", () => {
-  it("looks at the hotspots every five minutes, and only that", () => {
-    expect(SCHEDULES).toEqual([{ type: "hotspot_drop", everyMs: 5 * 60_000 }]);
+  it("looks at the hotspots every five minutes and the event finder every fifteen, and only that", () => {
+    expect(SCHEDULES).toEqual([
+      { type: "hotspot_drop", everyMs: 5 * 60_000 },
+      { type: "event_finder", everyMs: 15 * 60_000 },
+    ]);
   });
 
   it("adds the job at once, then again each time it is due", async () => {

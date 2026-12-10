@@ -200,6 +200,18 @@ export const ERROR_DEFINITIONS = define({
     trpc: "INTERNAL_SERVER_ERROR",
     message: "The AI couldn't produce a result. Try again.",
   },
+  /** The free daily AI allowance is used up: the person can add their own provider key. */
+  AI_LIMIT_REACHED: {
+    status: 429,
+    trpc: "TOO_MANY_REQUESTS",
+    message: "You've used today's free AI. Add your own OpenAI or Gemini key to keep going.",
+  },
+  /** A provider key the person saved was rejected (invalid, or out of credits). */
+  AI_KEY_REJECTED: {
+    status: 400,
+    trpc: "BAD_REQUEST",
+    message: "That API key was rejected by the provider.",
+  },
   CONFIG_MISSING: {
     status: 500,
     trpc: "INTERNAL_SERVER_ERROR",

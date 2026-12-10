@@ -8,6 +8,7 @@ import { mapStylePath } from "@wadzzo/map-style";
 import { env } from "~/env";
 
 import type { EditorMap } from "./editor";
+import { logMapErrors } from "./map-canvas";
 import { useEditor } from "./state/editor-store";
 
 /**
@@ -33,6 +34,7 @@ export function CompareView({ map, draftMap }: { map: EditorMap; draftMap: mapbo
       interactive: true,
     });
     published.current = m;
+    logMapErrors(m);
     // Keep both cameras together; `syncing` stops the two from echoing each other.
     let syncing = false;
     const follow = (from: mapboxgl.Map, to: mapboxgl.Map) => () => {

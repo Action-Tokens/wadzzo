@@ -2,7 +2,8 @@
 
 import type mapboxgl from "mapbox-gl";
 import { produce } from "immer";
-import { Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, KeyRound, Loader2, Sparkles, X } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
@@ -21,6 +22,8 @@ import {
 } from "@wadzzo/map-style";
 import { cn } from "@wadzzo/ui/lib/cn";
 
+import { ADD_AI_KEY_HREF } from "~/ui/ai/ai-errors";
+import { AiUsagePill } from "~/ui/ai/ai-usage-pill";
 import { api } from "~/utils/api";
 
 import { isTerrainBlocked, TERRAIN_BLOCKED_NOTE } from "../map-canvas";
@@ -320,9 +323,14 @@ export function AiPanel({
     }
   };
   const usage = api.ai.usage.useQuery(undefined, { staleTime: 30_000, retry: false });
-  /** Generations left today; null when unlimited or unknown. */
-  const left = usage.data && !usage.data.unlimited ? usage.data.text : null;
-  const used = () => void utils.ai.usage.invalidate();
+  /** Free generations left today; null when unlimited, on the brand's own key, or unknown. */
+  const left =
+    usage.data && !usage.data.unlimited && !usage.data.ownKey.map ? usage.data.text : null;
+  const used = () => {
+    void utils.ai.usage.invalidate();
+    void utils.aiSettings.usage.invalidate();
+    void utils.aiSettings.history.invalidate();
+  };
 
   const busy = preparing || capturing || Boolean(run);
   const looking = capturing || run?.kind === "look";
@@ -908,9 +916,21 @@ export function AiPanel({
         )}
 
         {error && (
-          <p role="alert" className="rounded-md bg-red-500/10 p-2 text-xs text-red-600">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="space-y-1.5 rounded-md bg-red-500/10 p-2 text-xs text-red-600"
+          >
+            <p>{error}</p>
+            {/* Out of free uses: straight to where a key is added. */}
+            {error.includes("AI & credits") && (
+              <Link
+                href={ADD_AI_KEY_HREF}
+                className="bg-foreground text-background inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold"
+              >
+                <KeyRound className="size-3.5" /> Add API key
+              </Link>
+            )}
+          </div>
         )}
 
         {result && (
@@ -1085,20 +1105,16 @@ export function AiPanel({
           {busy ? "Working…" : "Ask"}
           {!busy && <span className="text-[10px] opacity-60">⌘↵</span>}
         </button>
-        {usage.data?.unlimited && (
-          <p className="text-muted-foreground text-center text-[11px]">No daily AI limit (admin)</p>
-        )}
-        {left !== null && usage.data && (
-          <p
-            className={cn(
-              "text-center text-[11px] tabular-nums",
-              left === 0 ? "text-red-600" : "text-muted-foreground",
-            )}
-            title="A request or a look at the map uses one. Running a plan you reviewed doesn't."
-          >
-            {left === 0
-              ? "You've used today's AI uses. They come back at midnight UTC."
-              : `${left} of ${usage.data.limit.text} AI uses left today`}
+        <div className="flex justify-center">
+          <AiUsagePill slot="map" align="center" />
+        </div>
+        {left === 0 && (
+          <p className="text-center text-[11px] text-red-600">
+            Today&apos;s free AI uses are used up (they come back at midnight UTC).{" "}
+            <Link href={ADD_AI_KEY_HREF} className="font-semibold underline">
+              Add your API key
+            </Link>{" "}
+            to keep going.
           </p>
         )}
       </form>

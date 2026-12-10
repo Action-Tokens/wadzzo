@@ -23,7 +23,14 @@ const db = {
     findMany: vi.fn(async () => []),
   },
   $queryRaw: vi.fn(),
+  // The AI usage log (written through raw SQL).
+  $executeRawUnsafe: vi.fn(async () => 1),
+  $queryRawUnsafe: vi.fn(async () => []),
 };
+// The platform key the run falls back to (the model itself is mocked below).
+vi.hoisted(() => {
+  process.env.OPENAI_API_KEY ??= "test-key";
+});
 vi.mock("../src/lib/db", () => ({ db }));
 // Progress goes to the jobs table; here it is just recorded.
 const setJobProgress = vi.fn(
@@ -417,12 +424,11 @@ describe("the agent loop", () => {
       { content: "I found 1 park in Clinton County.", tool_calls: [] },
     ];
     const seenSteps: unknown[] = [];
-    // The task server and this test resolve the same @langchain/openai instance (both depend on it).
-    vi.doMock("@langchain/openai", () => ({
-      ChatOpenAI: class {
-        bindTools() {
-          return this;
-        }
+    // The model comes from @wadzzo/ai's chatModel (whichever provider the run is routed to).
+    class FakeModel {
+      bindTools() {
+        return this;
+      }
         async invoke(messages: { content: unknown }[]) {
           const reply = replies.shift()!;
           // Point show_results at the ref search_places returned.
@@ -438,7 +444,10 @@ describe("the agent loop", () => {
           }
           return { ...reply, _getType: () => "ai" };
         }
-      },
+    }
+    vi.doMock("@wadzzo/ai", async (orig) => ({
+      ...(await orig<object>()),
+      chatModel: () => new FakeModel(),
     }));
     vi.doMock("../src/agent/context", () => ({
       loadBrandContext: vi.fn(async () => brand()),

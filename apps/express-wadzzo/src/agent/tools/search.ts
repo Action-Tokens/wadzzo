@@ -193,7 +193,11 @@ export const searchTools = [
     label: (a, run) => `Finding upcoming ${a.query} in ${areaName(run, a.where)}…`,
     run: async (a, run) => {
       const area = (await resolveArea(run, a.where))!;
-      const found = await searchEvents(a.query, area.name, a.limit);
+      const found = await searchEvents(a.query, area.name, a.limit, {
+        creatorId: run.brand.creatorId,
+        platformId: run.brand.platformId,
+        jobId: run.jobId,
+      });
       // Venues just outside a polygon still matter for events; keep anything in the area's box.
       const items = await flagPinned(
         run,

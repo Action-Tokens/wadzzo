@@ -12,7 +12,7 @@ vi.mock("@wadzzo/auth", () => ({ getServerAuthSession: vi.fn() }));
 vi.mock("@wadzzo/db/server", () => ({ db: {} }));
 vi.mock("../../env", () => ({ env: { PLATFORM_SLUG: "wadzzo" } }));
 // Ask AI is tested in map-ai-access.test.ts; keep the OpenAI client out of this one.
-vi.mock("../server/ai/openai", () => ({ withAiQuota: vi.fn() }));
+vi.mock("../server/ai/run-ai", () => ({ withAiJob: vi.fn() }));
 vi.mock("@wadzzo/storage", () => ({
   getBucketName: () => "bucket",
   isOwnS3Url: (u: string) => u.startsWith("https://bucket.s3.amazonaws.com/"),

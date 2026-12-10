@@ -1,7 +1,6 @@
 "use client";
 
-import { cn } from "@wadzzo/ui/lib/cn";
-import { api } from "~/utils/api";
+import { AiUsagePill } from "./ai-usage-pill";
 
 /** The brand's local wall-clock time and zone, so the AI picks sensible dates. */
 export function localNow() {
@@ -27,20 +26,7 @@ export const htmlToText = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Small "12 left today" label; hidden for admins (unlimited). */
+/** What this AI work runs on (own key or free uses left) and today's credits; opens the details. */
 export function AiQuota({ kind, className }: { kind: "text" | "image"; className?: string }) {
-  const usage = api.ai.usage.useQuery(undefined, { staleTime: 30_000 });
-  if (!usage.data || usage.data.unlimited) return null;
-  const left = usage.data[kind] ?? 0;
-  return (
-    <span
-      className={cn(
-        "text-xs tabular-nums",
-        left === 0 ? "text-destructive" : "text-muted-foreground",
-        className,
-      )}
-    >
-      {left} {kind === "image" ? "image" : "AI"} {left === 1 ? "use" : "uses"} left today
-    </span>
-  );
+  return <AiUsagePill slot={kind} className={className} />;
 }

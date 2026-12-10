@@ -56,6 +56,7 @@ import {
 } from "@wadzzo/schemas/pin-kind";
 import { Field } from "~/ui/form-page";
 import { RadiusInput, RadiusUnit } from "./radius-input";
+import { aiErrorToast } from "~/ui/ai/ai-errors";
 
 export { UNLIMITED_COLLECTIONS };
 /** The collection limit as people read it ("Unlimited" for the platform's no-cap value). */
@@ -701,9 +702,7 @@ export function EnhanceDescriptionButton({ className }: { className?: string }) 
       setValue("description", data.enhancedDescription);
       toast.success("Description enhanced!");
     },
-    onError: (err) => {
-      toast.error(err.message || "Failed to enhance description");
-    },
+    onError: (err) => aiErrorToast(err, "Failed to enhance description"),
   });
 
   const handleEnhance = async () => {
@@ -780,7 +779,7 @@ export function TagsSection({ suggestions }: { suggestions?: string[] } = {}) {
       setAiTags(data.tags);
       toast.success("AI tags generated!");
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => aiErrorToast(err),
   });
 
   const handleCreateTag = () => {

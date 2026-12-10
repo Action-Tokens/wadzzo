@@ -24,7 +24,7 @@ import type {
 } from "@wadzzo/agent-contract";
 import { jobQueue } from "../lib/jobs";
 import { ActionEditsInput, executeAction } from "../server/agent/actions";
-import { withAiQuota } from "../server/ai/openai";
+import { withAiJob } from "../server/ai/run-ai";
 import { resolveActingBrand } from "../access";
 import { getHomeArea } from "../server/home-area";
 
@@ -194,8 +194,10 @@ export const agentRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const brand = await resolveActingBrand(ctx, input.creatorId);
-      // Each question counts as one of the brand's daily AI generations (admins aren't limited).
-      return withAiQuota(ctx.session.user.id, "text", async () => {
+      // Each question runs on the brand's own key, else one of its free daily uses (admins use
+      // the platform's keys, unlimited).
+      const who = { userId: ctx.session.user.id, creatorId: brand.creatorId };
+      return withAiJob(who, "text", "agent.run", async (ai) => {
         const conversation = input.conversationId
           ? await ownConversation(ctx, brand.creatorId, input.conversationId)
           : await ctx.db.agentConversation.create({
@@ -228,6 +230,7 @@ export const agentRouter = createTRPCRouter({
           creatorId: brand.creatorId,
           platformId: brand.platformId,
           timeZone: input.timeZone,
+          ai,
         };
         // One attempt: the person can simply ask again, and a retry could answer twice.
         const { jobId } = await jobQueue(ctx.db).enqueue("agent_run", brand.creatorId, payload, 1);

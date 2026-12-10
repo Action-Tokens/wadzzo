@@ -2,7 +2,6 @@
 
 import { Check, ImagePlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
-import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import {
@@ -19,6 +18,7 @@ import type { FillForm } from "@wadzzo/schemas/ai-forms";
 import { api } from "~/utils/api";
 
 import { AiQuota } from "./shared";
+import { aiErrorToast } from "./ai-errors";
 
 const ASPECT_CLASS = {
   square: "aspect-square",
@@ -63,7 +63,7 @@ export function AiImageButton({
       setResult(r);
       void utils.ai.usage.invalidate();
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => aiErrorToast(e),
   });
 
   // Each time it opens, start from the latest form content (unless an image is already

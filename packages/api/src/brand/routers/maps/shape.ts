@@ -4,7 +4,7 @@ import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { assertInPlatformScope } from "@wadzzo/platform/server";
 import { shapePathSchema } from "@wadzzo/schemas/pin-look";
 
-import { withAiQuota } from "../../server/ai/openai";
+import { withAi } from "../../server/ai/run-ai";
 import {
   decodeDataUrl,
   enhanceSilhouette,
@@ -140,7 +140,7 @@ export const shapeRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await resolveActingBrand(ctx, input.creatorId);
+      const { creatorId } = await resolveActingBrand(ctx, input.creatorId);
       const hasReference = Boolean(input.referenceImage ?? input.referenceUrl);
       if (hasReference && !input.rights)
         throw new AppError(ErrorCodes.VALIDATION_FAILED, {
@@ -151,8 +151,11 @@ export const shapeRouter = createTRPCRouter({
         ...(input.referenceImage ? [decodeDataUrl(input.referenceImage)] : []),
         ...(input.referenceUrl ? [await fetchReference(input.referenceUrl)] : []),
       ];
-      const image = await withAiQuota(ctx.session.user.id, "image", () =>
-        generateSilhouette(input.description, references),
+      const image = await withAi(
+        { userId: ctx.session.user.id, creatorId },
+        "image",
+        "silhouette.draw",
+        (ai) => generateSilhouette(ai, input.description, references),
       );
       return { image };
     }),
@@ -173,9 +176,12 @@ export const shapeRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await resolveActingBrand(ctx, input.creatorId);
-      const image = await withAiQuota(ctx.session.user.id, "image", () =>
-        enhanceSilhouette(input.path, input.instruction),
+      const { creatorId } = await resolveActingBrand(ctx, input.creatorId);
+      const image = await withAi(
+        { userId: ctx.session.user.id, creatorId },
+        "image",
+        "silhouette.enhance",
+        (ai) => enhanceSilhouette(ai, input.path, input.instruction),
       );
       return { image };
     }),

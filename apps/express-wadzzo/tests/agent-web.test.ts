@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../src/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+vi.mock("../src/lib/db", () => ({ db: {} }));
 const findPlace = vi.fn(async (name: string) => ({
   id: `g_${name}`,
   title: name,

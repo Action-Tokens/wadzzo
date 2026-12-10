@@ -34,7 +34,7 @@ import {
 } from "../../lib/custom-map-access";
 import { templateStyles } from "../../lib/mapbox-styles";
 import { jobQueue } from "../../lib/jobs";
-import { withAiQuota } from "../../server/ai/openai";
+import { withAiJob } from "../../server/ai/run-ai";
 import { isOwnMapStyleJob, mapAiState } from "../../lib/map-ai-state";
 import { customMaps } from "../../server/custom-maps";
 import { createTRPCRouter, protectedProcedure } from "../../trpc";
@@ -297,13 +297,15 @@ export const customMapRouter = createTRPCRouter({
    */
   aiPlan: protectedProcedure.input(aiRequestInput).mutation(async ({ ctx, input }) => {
     const map = await loadMapForEdit(ctx, input.id);
-    return withAiQuota(ctx.session.user.id, "text", async () => {
+    const who = { userId: ctx.session.user.id, creatorId: map.creatorId, mapId: map.id };
+    return withAiJob(who, "map", "map.plan", async (ai) => {
       const payload: MapStylePayload = {
         mapId: map.id,
         theme: input.theme,
         prompt: input.prompt,
         mode: "plan",
         ...extras(input),
+        ai,
       };
       return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
     });
@@ -323,25 +325,37 @@ export const customMapRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const map = await loadMapForEdit(ctx, input.id);
       const userId = ctx.session.user.id;
+      const who = { userId, creatorId: map.creatorId, mapId: map.id };
       if (input.planJobId && input.plan) {
         const prompt = await usablePlan(ctx, userId, input.planJobId, map.id, input.theme);
-        const payload: MapStylePayload = {
-          mapId: map.id,
-          theme: input.theme,
-          prompt,
-          mode: "edit",
-          plan: input.plan,
-          planJobId: input.planJobId,
-          ...extras(input),
-        };
-        return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
+        // Running a reviewed plan doesn't use another free use.
+        return withAiJob(
+          who,
+          "map",
+          "map.edit",
+          async (ai) => {
+            const payload: MapStylePayload = {
+              mapId: map.id,
+              theme: input.theme,
+              prompt,
+              mode: "edit",
+              plan: input.plan,
+              planJobId: input.planJobId,
+              ...extras(input),
+              ai,
+            };
+            return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
+          },
+          { free: true },
+        );
       }
-      return withAiQuota(userId, "text", async () => {
+      return withAiJob(who, "map", "map.edit", async (ai) => {
         const payload: MapStylePayload = {
           mapId: map.id,
           theme: input.theme,
           prompt: input.prompt,
           ...extras(input),
+          ai,
         };
         // The job is the asker's (platform maps have no brand); only they can read it back.
         return jobQueue(ctx.db).enqueue("map_style", userId, payload, 1);
@@ -366,13 +380,15 @@ export const customMapRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const map = await loadMapForEdit(ctx, input.id);
-      return withAiQuota(ctx.session.user.id, "text", async () => {
+      const who = { userId: ctx.session.user.id, creatorId: map.creatorId, mapId: map.id };
+      return withAiJob(who, "map", "map.look", async (ai) => {
         const payload: MapStylePayload = {
           mapId: map.id,
           theme: input.theme,
           prompt: input.prompt,
           mode: "look",
           image: input.image,
+          ai,
         };
         return jobQueue(ctx.db).enqueue("map_style", ctx.session.user.id, payload, 1);
       });
