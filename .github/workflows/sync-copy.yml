@@ -1,0 +1,55 @@
+# Keeps Wadzzo2023/wadzzo (this project's own GitHub copy) up to date with
+# Action-Tokens/wadzzo, where the code is pushed and from where it is deployed.
+#
+# It runs only in the copy: in the source the job is skipped. The copy's own deploys
+# stay off (its DEPLOY_* repository variables are false), so a sync never deploys.
+# Needs the copy's secret SYNC_DEPLOY_KEY (the private half of a deploy key with
+# write access on the copy). Run it by hand from the copy's Actions tab ("Run workflow").
+name: Sync copy
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-copy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'Wadzzo2023/wadzzo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Copy new commits from Action-Tokens/wadzzo
+        env:
+          SOURCE_URL: https://github.com/Action-Tokens/wadzzo.git
+          COPY_URL: git@github.com:Wadzzo2023/wadzzo.git
+          SYNC_DEPLOY_KEY: ${{ secrets.SYNC_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SYNC_DEPLOY_KEY" ]; then echo "::error::The secret SYNC_DEPLOY_KEY is missing."; exit 1; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SYNC_DEPLOY_KEY" > ~/.ssh/sync_key && chmod 600 ~/.ssh/sync_key
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/sync_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+
+          git init -q work && cd work
+          git fetch -q "$COPY_URL" +refs/heads/main:refs/copy/main
+          git fetch -q "$SOURCE_URL" +refs/heads/main:refs/source/main
+          source=$(git rev-parse refs/source/main)
+          copy=$(git rev-parse refs/copy/main)
+
+          if [ "$source" = "$copy" ]; then
+            echo "Already up to date at ${source:0:8}."
+          elif git merge-base --is-ancestor "$copy" "$source"; then
+            echo "Copying $(git rev-list --count "$copy..$source") new commit(s): ${copy:0:8} -> ${source:0:8}"
+            git push -q "$COPY_URL" "$source:refs/heads/main"
+            echo "Done."
+          else
+            echo "::error::main in Wadzzo2023/wadzzo has $(git rev-list --count "$source..$copy") commit(s) that are not in Action-Tokens/wadzzo. Not overwriting them: move that work to Action-Tokens/wadzzo, then reset this copy's main."
+            exit 1
+          fi
