@@ -21,8 +21,22 @@ afterEach(() => {
 
 describe("sharedSessionCookie", () => {
   it("leaves NextAuth's defaults alone when no domain is set", async () => {
-    const { sharedSessionCookie } = await load();
+    const { sharedSessionCookie, sessionCookieName } = await load();
     expect(sharedSessionCookie).toBeUndefined();
+    expect(sessionCookieName).toBeUndefined();
+  });
+
+  it("gives local development its own cookie name, so other projects on localhost can't clash", async () => {
+    vi.resetModules();
+    vi.unstubAllEnvs();
+    vi.stubEnv("NODE_ENV", "development");
+    const { sharedSessionCookie, sessionCookieName } = await import("../session-cookie");
+    expect(sharedSessionCookie?.sessionToken.name).toBe("wadzzo.session-token");
+    expect(sharedSessionCookie?.sessionToken.options).toMatchObject({
+      secure: false,
+      httpOnly: true,
+    });
+    expect(sessionCookieName).toBe("wadzzo.session-token");
   });
 
   it("writes the session cookie for the whole domain, keeping the default name", async () => {

@@ -5,7 +5,8 @@ import type { NextRequest, NextResponse } from "next/server";
  * production only), the NextAuth session cookie is written for the whole domain, so every
  * Wadzzo app on a subdomain reads the same login. All of them must share NEXTAUTH_SECRET:
  * an app that can't decrypt the cookie deletes it, which signs the user out everywhere.
- * Unset (local dev, Vercel previews) everything behaves as NextAuth's defaults.
+ * Unset (Vercel previews) everything behaves as NextAuth's defaults; local dev uses its own
+ * cookie name (below).
  *
  * The cookie keeps NextAuth's default name, so `getToken({ req })` and existing clients
  * keep working unchanged.
@@ -16,6 +17,15 @@ export const AUTH_COOKIE_DOMAIN = process.env.AUTH_COOKIE_DOMAIN || undefined;
 
 /** NextAuth's default session cookie name over https. */
 export const SESSION_COOKIE = "__Secure-next-auth.session-token";
+
+/**
+ * On localhost every project shares one cookie jar (cookies ignore ports) and NextAuth's default
+ * cookie name, so another app's login (a different secret) overwrote this one, or failed to
+ * decrypt here and was deleted: an intermittent sign-out. Locally the cookie gets Wadzzo's own
+ * name. The Wadzzo apps still share it, so one login covers them all. Anything that reads the
+ * token itself passes `sessionCookieName` (see `getSessionToken`).
+ */
+export const DEV_SESSION_COOKIE = "wadzzo.session-token";
 
 /** `cookies` option for NextAuth: only the session token is shared, the rest stay per site. */
 export const sharedSessionCookie = AUTH_COOKIE_DOMAIN
@@ -31,7 +41,17 @@ export const sharedSessionCookie = AUTH_COOKIE_DOMAIN
         },
       },
     }
-  : undefined;
+  : process.env.NODE_ENV === "development"
+    ? {
+        sessionToken: {
+          name: DEV_SESSION_COOKIE,
+          options: { httpOnly: true, sameSite: "lax" as const, path: "/", secure: false },
+        },
+      }
+    : undefined;
+
+/** The session cookie's name where it isn't NextAuth's default; undefined means the default. */
+export const sessionCookieName = sharedSessionCookie?.sessionToken.name;
 
 /**
  * Clears the old single-site session cookie left from before the login became shared. A browser
