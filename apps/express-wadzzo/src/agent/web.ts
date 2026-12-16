@@ -47,17 +47,44 @@ function textOf(content: unknown): string {
   return "";
 }
 
-/** The first JSON array/object in a model reply (tolerates code fences and prose). */
+/**
+ * The first JSON array/object in a model reply (tolerates code fences and prose). It ends at
+ * the bracket that closes the first one, so text after it (a web search's "([site](url))"
+ * sources) can't break it; a list cut off part way (a long reply) keeps its whole items.
+ */
 export function parseJsonLoose<T>(raw: string): T | null {
   const clean = raw.replace(/```(?:json)?/gi, "").trim();
   const start = clean.search(/[[{]/);
   if (start < 0) return null;
-  const open = clean[start]!;
-  const close = open === "[" ? "]" : "}";
-  const end = clean.lastIndexOf(close);
-  if (end <= start) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  /** Where the list's last whole item ends. */
+  let lastItemEnd = -1;
+  for (let i = start; i < clean.length; i++) {
+    const c = clean[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "[" || c === "{") depth++;
+    else if (c === "]" || c === "}") {
+      depth--;
+      if (depth === 0) return tryJson<T>(clean.slice(start, i + 1));
+      if (depth === 1) lastItemEnd = i;
+    }
+  }
+  return clean[start] === "[" && lastItemEnd > start
+    ? tryJson<T>(`${clean.slice(start, lastItemEnd + 1)}]`)
+    : null;
+}
+
+function tryJson<T>(text: string): T | null {
   try {
-    return JSON.parse(clean.slice(start, end + 1)) as T;
+    return JSON.parse(text) as T;
   } catch {
     return null;
   }
