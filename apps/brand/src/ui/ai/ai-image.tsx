@@ -17,7 +17,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import type { FillForm } from "@wadzzo/schemas/ai-forms";
 import { api } from "~/utils/api";
 
-import { AiQuota } from "./shared";
+import { AiCostNote, AiQuota, useAiCost } from "./shared";
 import { aiErrorToast } from "./ai-errors";
 
 const ASPECT_CLASS = {
@@ -58,12 +58,18 @@ export function AiImageButton({
     ipfsHash: string | null;
   } | null>(null);
   const utils = api.useUtils();
+  const cost = useAiCost(["ai.image"]);
   const generate = api.ai.generateImage.useMutation({
+    onMutate: () => cost.start(),
     onSuccess: (r) => {
       setResult(r);
+      cost.done();
       void utils.ai.usage.invalidate();
     },
-    onError: (e) => aiErrorToast(e),
+    onError: (e) => {
+      cost.reset();
+      aiErrorToast(e);
+    },
   });
 
   // Each time it opens, start from the latest form content (unless an image is already
@@ -136,7 +142,8 @@ export function AiImageButton({
 
           <DialogFooter className="items-center gap-2 sm:justify-between">
             <AiQuota kind="image" />
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              {!generate.isPending && <AiCostNote target={cost.target} done="Image generated" />}
               <Button
                 type="button"
                 variant={result ? "outline" : "default"}

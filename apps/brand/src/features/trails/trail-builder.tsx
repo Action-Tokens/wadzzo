@@ -76,6 +76,7 @@ import {
 import { distanceLabel, STATUS_TONE, type TrailView } from "./trail-lines";
 import { formatDistance } from "@wadzzo/platform/units";
 import { aiErrorToast } from "~/ui/ai/ai-errors";
+import { AiCostNote, useAiCost } from "~/ui/ai/shared";
 
 const toInput = (d: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -139,7 +140,14 @@ export function TrailBuilder({
   const applyStyle = api.maps.trail.applyStyle.useMutation({
     onError: (e) => toast.error(e.message),
   });
-  const assist = api.maps.trail.assist.useMutation({ onError: (e) => aiErrorToast(e) });
+  const assistCost = useAiCost(["trail.assist"]);
+  const assist = api.maps.trail.assist.useMutation({
+    onMutate: () => assistCost.start(),
+    onError: (e) => {
+      assistCost.reset();
+      aiErrorToast(e);
+    },
+  });
   // The brand's map layers (docs/layers), for the Details tab.
   const layers = useBrandLayers(draft?.creatorId);
   const [routing, setRouting] = useState(false);
@@ -285,7 +293,7 @@ export function TrailBuilder({
         ...d,
         stops: d.stops.map((s, i) => (s.clue ? s : { ...s, clue: r.clues[i] ?? null })),
       }));
-    toast.success("Filled in by ✦ Assist. Check it reads right.");
+    assistCost.done();
   };
 
   const busy = save.isPending || submit.isPending;
@@ -532,6 +540,13 @@ export function TrailBuilder({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="trail-title">Name</Label>
+              {!assist.isPending && (
+                <AiCostNote
+                  target={assistCost.target}
+                  done="Filled in by ✦ Assist. Check it reads right."
+                  className="ml-auto"
+                />
+              )}
               <Button
                 size="sm"
                 variant="ghost"

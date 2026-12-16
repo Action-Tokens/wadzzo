@@ -278,6 +278,70 @@ export const aiSettingsRouter = createTRPCRouter({
     }),
 
   /** Totals for the pill and its popover: today and the last `days` days. */
+  /**
+   * What one AI answer cost, for the coin beside the button that asked: the calls of one job
+   * (`jobId`, or `jobIds` for the map editor's plan + edit + look), or your own calls of these
+   * `operations` since `since` (an answer that runs while the page waits). Rows are written
+   * before the answer returns, so this is complete once the answer is on screen.
+   */
+  callCost: protectedProcedure
+    .input(
+      z.object({
+        since: z.date(),
+        operations: z.array(z.string().max(60)).max(10).optional(),
+        jobId: z.string().max(100).optional(),
+        jobIds: z.array(z.string().max(100)).max(20).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const me = ctx.session.user.id;
+      const admin = await isAiAdmin(me);
+      // A worker job logs to the brand (an admin's run too), so admins look a job up by its id
+      // alone; a brand sees what it ran or was billed for.
+      const byJob = Boolean(input.jobIds?.length || input.jobId);
+      const where: Prisma.AiUsageWhereInput =
+        byJob && admin ? {} : { OR: [{ userId: me }, { creatorId: me }] };
+      if (input.jobIds?.length) where.jobId = { in: input.jobIds };
+      else if (input.jobId) where.jobId = input.jobId;
+      else {
+        // A little slack for clock differences between the browser and the server.
+        where.createdAt = { gte: new Date(input.since.getTime() - 5_000) };
+        if (input.operations?.length) where.operation = { in: input.operations };
+      }
+      const rows = await ctx.db.aiUsage.findMany({
+        where,
+        orderBy: { createdAt: "asc" },
+        take: 200,
+        select: {
+          model: true,
+          keySource: true,
+          status: true,
+          costMicroUsd: true,
+          inputTokens: true,
+          outputTokens: true,
+          images: true,
+        },
+      });
+      const costMicroUsd = rows.reduce((s, r) => s + r.costMicroUsd, 0);
+      const sources = [...new Set(rows.map((r) => r.keySource))];
+      return {
+        calls: rows.length,
+        failedCalls: rows.filter((r) => r.status !== "ok").length,
+        usd: costMicroUsd / 1_000_000,
+        credits: toCredits(costMicroUsd),
+        inputTokens: rows.reduce((s, r) => s + r.inputTokens, 0),
+        outputTokens: rows.reduce((s, r) => s + r.outputTokens, 0),
+        images: rows.reduce((s, r) => s + r.images, 0),
+        models: [...new Set(rows.map((r) => r.model))],
+        /** "brand": the brand's own key (the provider bills it); "platform": ours; "mixed": both. */
+        keySource: sources.length > 1 ? "mixed" : (sources[0] ?? "platform"),
+        /** On the platform's keys for a brand: its free daily uses. */
+        free: !admin && rows.length > 0 && rows.every((r) => r.keySource === "platform"),
+        /** A call used a model with no price listed, so the cost shown is too low. */
+        unpriced: rows.some((r) => r.costMicroUsd === 0 && r.status === "ok"),
+      };
+    }),
+
   usage: protectedProcedure
     .input(
       z.object({

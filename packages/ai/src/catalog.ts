@@ -93,6 +93,7 @@ export const OPERATION_LABELS: Record<string, string> = {
   "map.edit": "Map editor: edit",
   "map.look": "Map editor: check",
   "agent.run": "Map agent",
+  "agent.events": "Event finder",
 };
 export const operationLabel = (op: string) => OPERATION_LABELS[op] ?? op;
 

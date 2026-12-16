@@ -181,12 +181,15 @@ export function AiPanel({
   pending,
   onGenerate,
   onUse,
+  cost,
 }: {
   src: ImageSourceState;
   prompt: AiPrompt;
   pending: boolean;
   onGenerate: () => void;
   onUse: () => void;
+  /** What the last shape cost (the coin), beside the daily-images note. */
+  cost?: React.ReactNode;
 }) {
   const canGenerate =
     prompt.description.trim().length >= 3 && (!prompt.hasReference || src.rights) && !pending;
@@ -258,7 +261,10 @@ export function AiPanel({
           {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}
           {pending ? "Making your shape…" : src.source?.from === "ai" ? "Try again" : "Generate"}
         </Button>
-        <p className="text-muted-foreground text-xs">Uses one of your daily AI images.</p>
+        <div className="flex items-center gap-1">
+          <p className="text-muted-foreground text-xs">Uses one of your daily AI images.</p>
+          {cost}
+        </div>
       </div>
       {prompt.hasReference && (
         <RightsCheck what="reference" checked={src.rights} onChange={src.setRights} />

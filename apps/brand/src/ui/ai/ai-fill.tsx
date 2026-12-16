@@ -2,7 +2,6 @@
 
 import { ChevronDown, Loader2, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { useState } from "react";
-import toast from "react-hot-toast";
 
 import { cn } from "@wadzzo/ui/lib/cn";
 import { Button } from "@wadzzo/ui/poster/button";
@@ -11,7 +10,7 @@ import type { FillForm, FillResult } from "@wadzzo/schemas/ai-forms";
 import { api } from "~/utils/api";
 
 import { useFormCard } from "../form-card";
-import { localNow, AiQuota } from "./shared";
+import { localNow, AiCostNote, AiQuota, useAiCost } from "./shared";
 import { aiErrorToast } from "./ai-errors";
 
 /**
@@ -38,13 +37,18 @@ export function AiFillCard<F extends FillForm>({
   const [prompt, setPrompt] = useState("");
   const [undo, setUndo] = useState<(() => void) | null>(null);
   const [open, setOpen] = useState(!card);
+  const cost = useAiCost(["ai.fill"]);
   const fill = api.ai.fillForm.useMutation({
+    onMutate: () => cost.start(),
     onSuccess: (result) => {
-      const u = apply(result as FillResult<F>);
-      setUndo(() => u ?? null);
-      toast.success("Filled in — review everything before you publish");
+      const restore = apply(result as FillResult<F>) ?? null;
+      setUndo(() => restore);
+      cost.done();
     },
-    onError: (e) => aiErrorToast(e),
+    onError: (e) => {
+      cost.reset();
+      aiErrorToast(e);
+    },
   });
 
   const run = () => fill.mutate({ form, prompt, ...localNow(), context: context ?? {} });
@@ -129,7 +133,13 @@ export function AiFillCard<F extends FillForm>({
         <p className="text-muted-foreground hidden text-xs sm:block">
           Nothing is published — you review every field first.
         </p>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex items-center gap-2">
+          {!fill.isPending && (
+            <AiCostNote
+              target={cost.target}
+              done="Filled in. Review everything before you publish."
+            />
+          )}
           {undo && !fill.isPending && (
             <Button
               type="button"

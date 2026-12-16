@@ -25,6 +25,7 @@ export function CompareView({
   onUse,
   onTryAgain,
   onKeep,
+  cost,
 }: {
   /** The brand's drawing. */
   before: { path: string; points: number };
@@ -39,6 +40,8 @@ export function CompareView({
   onUse: () => void;
   onTryAgain: () => void;
   onKeep: () => void;
+  /** What this AI version cost (the coin). */
+  cost?: React.ReactNode;
 }) {
   const versions: Version[] = [
     { label: "Before", sub: "Your drawing", ...before },
@@ -158,6 +161,7 @@ export function CompareView({
           <Button type="button" variant="ghost" className="flex-1" onClick={onKeep}>
             Keep mine
           </Button>
+          {cost && <div className="flex items-center justify-center">{cost}</div>}
         </div>
         {!after && (
           <p className="text-warning text-xs">The AI result couldn&apos;t be traced — try again.</p>

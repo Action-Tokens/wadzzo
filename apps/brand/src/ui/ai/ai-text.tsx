@@ -26,7 +26,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import type { FillForm } from "@wadzzo/schemas/ai-forms";
 import { api } from "~/utils/api";
 
-import { AiQuota, htmlToText } from "./shared";
+import { AiCostNote, AiQuota, htmlToText, useAiCost } from "./shared";
 import { aiErrorToast } from "./ai-errors";
 
 type Mode = "write" | "improve" | "shorter" | "longer" | "fun" | "professional";
@@ -64,9 +64,17 @@ export function AiTextButton({
   className?: string;
 }) {
   const [previous, setPrevious] = useState<string | null>(null);
+  const cost = useAiCost(["ai.text"]);
   const write = api.ai.writeField.useMutation({
-    onError: (e) => aiErrorToast(e),
-    onSuccess: ({ text }) => onChange(text),
+    onMutate: () => cost.start(),
+    onError: (e) => {
+      cost.reset();
+      aiErrorToast(e);
+    },
+    onSuccess: ({ text }) => {
+      onChange(text);
+      cost.done();
+    },
   });
   const empty = (format === "html" ? htmlToText(value) : value.trim()).length === 0;
 
@@ -99,6 +107,7 @@ export function AiTextButton({
           <Undo2 className="size-3.5" /> Undo
         </Button>
       )}
+      {!write.isPending && <AiCostNote target={cost.target} done="Written with AI" />}
       {empty ? (
         <Button
           type="button"

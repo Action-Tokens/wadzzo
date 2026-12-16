@@ -57,6 +57,7 @@ import {
 import { Field } from "~/ui/form-page";
 import { RadiusInput, RadiusUnit } from "./radius-input";
 import { aiErrorToast } from "~/ui/ai/ai-errors";
+import { AiCostNote, useAiCost } from "~/ui/ai/shared";
 
 export { UNLIMITED_COLLECTIONS };
 /** The collection limit as people read it ("Unlimited" for the platform's no-cap value). */
@@ -697,12 +698,17 @@ export function EnhanceDescriptionButton({ className }: { className?: string }) 
   const { watch, setValue } = useFormContext<z.infer<typeof createPinFormSchema>>();
   const description = watch("description");
   const [isLoading, setIsLoading] = useState(false);
+  const enhanceCost = useAiCost(["ai.enhance"]);
   const enhanceDescriptionMutation = api.pinAgent.enhanceDescription.useMutation({
+    onMutate: () => enhanceCost.start(),
     onSuccess: (data) => {
       setValue("description", data.enhancedDescription);
-      toast.success("Description enhanced!");
+      enhanceCost.done();
     },
-    onError: (err) => aiErrorToast(err, "Failed to enhance description"),
+    onError: (err) => {
+      enhanceCost.reset();
+      aiErrorToast(err, "Failed to enhance description");
+    },
   });
 
   const handleEnhance = async () => {
@@ -719,26 +725,30 @@ export function EnhanceDescriptionButton({ className }: { className?: string }) 
   };
 
   return (
-    <Button
-      type="button"
+    <>
+      {/* An icon button inside the field: the cost shows in the toast only. */}
+      <AiCostNote target={enhanceCost.target} done="Description enhanced" toastOnly />
+      <Button
+        type="button"
 
-      size="sm"
-      onClick={handleEnhance}
-      disabled={
-        !description || description.trim().length === 0 || enhanceDescriptionMutation.isPending
-      }
-      className={`${className} hover:bg-primary/10 h-6 w-6 gap-1 rounded-full px-2 text-xs`}
-    >
-      {enhanceDescriptionMutation.isPending ? (
-        <>
-          <Loader className="h-3 w-3 animate-spin" />
-        </>
-      ) : (
-        <>
-          <Wand2 className="h-3 w-3" />
-        </>
-      )}
-    </Button>
+        size="sm"
+        onClick={handleEnhance}
+        disabled={
+          !description || description.trim().length === 0 || enhanceDescriptionMutation.isPending
+        }
+        className={`${className} hover:bg-primary/10 h-6 w-6 gap-1 rounded-full px-2 text-xs`}
+      >
+        {enhanceDescriptionMutation.isPending ? (
+          <>
+            <Loader className="h-3 w-3 animate-spin" />
+          </>
+        ) : (
+          <>
+            <Wand2 className="h-3 w-3" />
+          </>
+        )}
+      </Button>
+    </>
   );
 }
 export function TagsSection({ suggestions }: { suggestions?: string[] } = {}) {
@@ -774,12 +784,17 @@ export function TagsSection({ suggestions }: { suggestions?: string[] } = {}) {
     onError: (err) => toast.error(err.message),
   });
 
+  const tagCost = useAiCost(["tags.generate"]);
   const aiGenerateM = api.tag.aiGenerate.useMutation({
+    onMutate: () => tagCost.start(),
     onSuccess: (data) => {
       setAiTags(data.tags);
-      toast.success("AI tags generated!");
+      tagCost.done();
     },
-    onError: (err) => aiErrorToast(err),
+    onError: (err) => {
+      tagCost.reset();
+      aiErrorToast(err);
+    },
   });
 
   const handleCreateTag = () => {
@@ -797,12 +812,17 @@ export function TagsSection({ suggestions }: { suggestions?: string[] } = {}) {
   };
 
   const handleAiGenerate = () => {
+    const latitude = getValues("lat");
+    const longitude = getValues("lng");
+    // The tags are found from where the pin is, so it needs a place first.
+    if (typeof latitude !== "number" || typeof longitude !== "number")
+      return void toast.error("Place the pin on the map first, then try AI Tags");
     aiGenerateM.mutate({
       title: title ?? "",
       description: description ?? "",
       type: type ?? "OTHER",
-      latitude: getValues("lat"),
-      longitude: getValues("lng"),
+      latitude,
+      longitude,
     });
   };
 
@@ -867,6 +887,7 @@ export function TagsSection({ suggestions }: { suggestions?: string[] } = {}) {
           )}
           AI Tags
         </Button>
+        {!aiGenerateM.isPending && <AiCostNote target={tagCost.target} done="Tags suggested" />}
       </div>
 
       {/* AI suggested tags */}

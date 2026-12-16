@@ -43,6 +43,7 @@ import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { MapPicker } from "~/components/map-kit/map-picker";
 import { BrandPicker } from "~/features/admin/brand-picker";
 import { PlatformFilter } from "~/features/admin/platform-filter";
+import { AiCostNote } from "~/ui/ai/shared";
 import { api, type RouterOutputs } from "~/utils/api";
 
 /**
@@ -160,16 +161,20 @@ function WatchCard({ watch: w, onEdit }: { watch: Watch; onEdit: () => void }) {
   });
   const runNow = api.admin.eventFinder.runNow.useMutation();
   const [running, setRunning] = useState(false);
+  /** The run just finished here, for its cost coin (and its success toast's title). */
+  const [lastRun, setLastRun] = useState<{ jobId: string; done?: string } | null>(null);
 
   /** Start a run, then check on it every few seconds until it's done (at most 10 minutes). */
   async function run() {
     setRunning(true);
+    setLastRun(null);
     try {
       const { jobId } = await runNow.mutateAsync({ id: w.id });
       for (let i = 0; i < 200; i++) {
         await new Promise((r) => setTimeout(r, 3000));
         const s = await utils.admin.eventFinder.runStatus.fetch({ jobId }, { staleTime: 0 });
         if (s.status === "FAILED") {
+          setLastRun({ jobId });
           toast.error(s.error ?? "The run failed");
           return;
         }
@@ -177,12 +182,16 @@ function WatchCard({ watch: w, onEdit }: { watch: Watch; onEdit: () => void }) {
         const result = s.result as RunSummary | { skipped: string } | null;
         if (result && "pinned" in result) {
           if (result.error) toast.error(result.error);
-          else if (result.pinned)
-            toast.success(
-              `${result.pinned} new event pin${result.pinned === 1 ? "" : "s"} dropped`,
-            );
-          else toast.success("No new events this time");
-        }
+          // Success shows as the cost toast, with this title.
+          setLastRun({
+            jobId,
+            done: result.error
+              ? undefined
+              : result.pinned
+                ? `${result.pinned} new event pin${result.pinned === 1 ? "" : "s"} dropped`
+                : "No new events this time",
+          });
+        } else setLastRun({ jobId });
         return;
       }
       toast("Still running: check back in a few minutes.");
@@ -252,7 +261,10 @@ function WatchCard({ watch: w, onEdit }: { watch: Watch; onEdit: () => void }) {
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {lastRun && !running && (
+          <AiCostNote target={{ since: new Date(0), jobId: lastRun.jobId }} done={lastRun.done} />
+        )}
         <Button size="sm" disabled={running} onClick={() => void run()}>
           {running ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           {running ? "Searching…" : "Run now"}

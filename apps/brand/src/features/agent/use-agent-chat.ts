@@ -34,6 +34,8 @@ export function useAgentChat(creatorId?: string) {
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** The job behind the newest answer, for its cost (cleared when a new message is sent). */
+  const [answerJob, setAnswerJob] = useState<string | null>(null);
 
   const conversation = api.agent.conversation.useQuery(
     { creatorId, id: conversationId ?? "" },
@@ -73,6 +75,7 @@ export function useAgentChat(creatorId?: string) {
             });
           }
           void utils.agent.conversations.invalidate();
+          setAnswerJob(jobId);
           setJobId(null);
           setSteps([]);
         } else if (data.status === "failed" || data.status === "cancelled") {
@@ -104,6 +107,7 @@ export function useAgentChat(creatorId?: string) {
       const body = text.trim();
       if (!body || jobId || sendMutation.isPending) return;
       setFailed(null);
+      setAnswerJob(null);
       setPendingText(body);
       try {
         const res = await sendMutation.mutateAsync({
@@ -213,6 +217,7 @@ export function useAgentChat(creatorId?: string) {
     if (jobId) return;
     setConversationId(null);
     setFailed(null);
+    setAnswerJob(null);
   }, [jobId, setConversationId]);
 
   const messages: AgentMessage[] = useMemo(
@@ -232,6 +237,8 @@ export function useAgentChat(creatorId?: string) {
     pendingText,
     steps,
     failed,
+    /** The newest answer's job, for its cost coin. */
+    answerJob,
     send,
     confirm,
     cancel,

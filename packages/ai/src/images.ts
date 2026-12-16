@@ -31,6 +31,18 @@ const GEMINI_RATIO: Record<ImageAspect, string> = {
 
 const noImage = () => new Error("No image came back");
 
+const QUALITY_RANK = { low: 0, medium: 1, high: 2 } as const;
+
+/**
+ * OpenAI image quality, capped by AI_IMAGE_QUALITY when it is set (e.g. "low" while testing, to
+ * keep test images cheap). Unset in production: the caller's quality, else medium.
+ */
+function openAiQuality(wanted?: ImageRequest["quality"]): "low" | "medium" | "high" {
+  const q = wanted ?? "medium";
+  const cap = process.env.AI_IMAGE_QUALITY?.trim() as keyof typeof QUALITY_RANK | undefined;
+  return cap && cap in QUALITY_RANK && QUALITY_RANK[cap] < QUALITY_RANK[q] ? cap : q;
+}
+
 /** Make (or, with references, edit) one image with the call's provider; logs its usage. */
 export async function generateImage(ai: AiCall, req: ImageRequest): Promise<ImageResult> {
   const started = Date.now();
@@ -50,14 +62,14 @@ export async function generateImage(ai: AiCall, req: ImageRequest): Promise<Imag
           ),
           prompt: req.prompt,
           size: OPENAI_SIZE[aspect],
-          quality: req.quality ?? "medium",
+          quality: openAiQuality(req.quality),
           n: 1,
         })
       : await client.images.generate({
           model: ai.model,
           prompt: req.prompt,
           size: OPENAI_SIZE[aspect],
-          quality: req.quality ?? "medium",
+          quality: openAiQuality(req.quality),
           output_format: format,
           ...(format === "jpeg" ? { output_compression: 85 } : {}),
           n: 1,

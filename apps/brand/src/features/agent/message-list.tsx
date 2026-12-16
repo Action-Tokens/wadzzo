@@ -21,6 +21,7 @@ import {
 } from "./cards/result-cards";
 import { DoneSteps, LiveSteps } from "./progress-steps";
 import type { AgentChatState } from "./use-agent-chat";
+import { AiCostNote } from "~/ui/ai/shared";
 
 /** Markers for a card that has places on the map, else null. */
 function markersOf(block: AgentBlock): AgentMarker[] | null {
@@ -101,6 +102,13 @@ export function MessageList({ chat, linkable }: { chat: AgentChatState; linkable
         ) : (
           <Answer key={m.id} message={m} chat={chat} linkable={linkable} />
         ),
+      )}
+      {chat.answerJob && !working && !pendingText && last?.role === "assistant" && (
+        <AiCostNote
+          target={{ since: new Date(0), jobId: chat.answerJob }}
+          className="-mt-2 ml-1"
+          done="Answer ready"
+        />
       )}
       {pendingText && <UserBubble text={pendingText} />}
       {working && <LiveSteps steps={steps} />}

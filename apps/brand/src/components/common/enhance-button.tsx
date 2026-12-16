@@ -1,11 +1,11 @@
 "use client";
 
 import { Loader2, Wand2 } from "lucide-react";
-import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import { api } from "~/utils/api";
 import { aiErrorToast } from "~/ui/ai/ai-errors";
+import { AiCostNote, useAiCost } from "~/ui/ai/shared";
 
 export const plainText = (html: string) =>
   html
@@ -21,15 +21,21 @@ export function EnhanceButton({
   text: string;
   onEnhanced: (t: string) => void;
 }) {
+  const cost = useAiCost(["ai.enhance"]);
   const enhance = api.pinAgent.enhanceDescription.useMutation({
+    onMutate: () => cost.start(),
     onSuccess: (d) => {
       onEnhanced(d.enhancedDescription);
-      toast.success("Enhanced");
+      cost.done();
     },
-    onError: (e) => aiErrorToast(e, "Couldn't enhance it"),
+    onError: (e) => {
+      cost.reset();
+      aiErrorToast(e, "Couldn't enhance it");
+    },
   });
   return (
-    <div className="flex justify-end">
+    <div className="flex items-center justify-end gap-1">
+      {!enhance.isPending && <AiCostNote target={cost.target} done="Enhanced" />}
       <Button
         type="button"
         variant="outline"
