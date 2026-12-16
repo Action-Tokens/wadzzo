@@ -12,7 +12,9 @@ describe("parseJsonLoose", () => {
 
   it("ignores a web search's sources after the list", () => {
     expect(
-      parseJsonLoose<{ a: number }[]>('[{"a":1}]\n\nSources: ([site.com](https://site.com/x?q=[1]))'),
+      parseJsonLoose<{ a: number }[]>(
+        '[{"a":1}]\n\nSources: ([site.com](https://site.com/x?q=[1]))',
+      ),
     ).toEqual([{ a: 1 }]);
   });
 
