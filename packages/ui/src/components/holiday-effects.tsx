@@ -1204,8 +1204,8 @@ function HolidayLights({ still }: { still: boolean }) {
             {
               left: i * BULB_SPACING + BULB_SPACING / 2 - 4,
               "--bulb": BULB_COLORS[i % BULB_COLORS.length],
-              animationDelay: `${((i * 7) % 11) * 0.23}s`,
-              animationDuration: `${1.6 + ((i * 5) % 7) * 0.25}s`,
+              "--twinkle-delay": `${((i * 7) % 11) * 0.23}s`,
+              "--twinkle-duration": `${1.6 + ((i * 5) % 7) * 0.25}s`,
             } as React.CSSProperties
           }
         />
@@ -1281,18 +1281,26 @@ const HOLIDAY_CSS = `
   top: 0;
   left: 0;
 }
+/* A dim bulb, with its lit copy (::after) fading in and out over it. Only opacity animates, which
+   the graphics chip does on its own: animating the glow or brightness repaints every bulb on
+   every frame (measured: a 144 Hz screen fell to about 100 frames a second). */
 .holiday-fx-bulb {
   position: absolute;
   top: 9px;
   width: 8px;
   height: 12px;
   border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
-  background: var(--bulb);
+  background: color-mix(in srgb, var(--bulb) 35%, transparent);
+}
+.holiday-fx-bulb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--bulb) 88%, white);
   box-shadow: 0 0 6px 1px var(--bulb), 0 0 14px 2px color-mix(in srgb, var(--bulb) 45%, transparent);
-  animation-name: holiday-fx-twinkle;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-  animation-direction: alternate;
+  animation: holiday-fx-twinkle var(--twinkle-duration, 2s) ease-in-out var(--twinkle-delay, 0s)
+    infinite alternate;
 }
 .holiday-fx-bulb::before {
   content: "";
@@ -1304,12 +1312,12 @@ const HOLIDAY_CSS = `
   border-radius: 1px;
   background: #3b4a40;
 }
-.holiday-fx-lights[data-still] .holiday-fx-bulb {
+.holiday-fx-lights[data-still] .holiday-fx-bulb::after {
   animation: none;
 }
 @keyframes holiday-fx-twinkle {
-  0%, 35% { opacity: 1; filter: brightness(1.15); }
-  100% { opacity: 0.35; filter: brightness(0.7); box-shadow: none; }
+  0%, 35% { opacity: 1; }
+  100% { opacity: 0; }
 }
 /* Santa rides along the string of lights, in front of it. */
 .holiday-fx-santa {
