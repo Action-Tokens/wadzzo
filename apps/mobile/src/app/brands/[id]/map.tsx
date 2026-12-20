@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
-import { BrandPinsMap, NoBrandDrops } from "~/components/brand/BrandMap";
+import { BrandLayersButton, BrandPinsMap, NoBrandDrops } from "~/components/brand/BrandMap";
 import { PinSheet } from "~/components/map/PinSheet";
 import { BackButton } from "~/components/shell/ScreenHeader";
 import { Skeleton } from "~/components/ui/Skeleton";
@@ -62,7 +62,12 @@ export default function BrandMapScreen() {
           padding={{ top: insets.top + 64 + 56, right: 48, bottom: insets.bottom + 60, left: 48 }}
         />
       )}
-      {!brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0 && <NoBrandDrops />}
+      {!brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0 && <NoBrandDrops filtered={brandMap.total > 0} />}
+
+      {/* Layers, on the right under the header (as the fan map's rail). */}
+      <View style={{ position: "absolute", right: 16, top: insets.top + 10 + 48 }}>
+        <BrandLayersButton brandMap={brandMap} />
+      </View>
 
       <View style={{ position: "absolute", left: 16, right: 16, top: insets.top + 10, flexDirection: "row", alignItems: "center", gap: 10 }}>
         <BackButton fallback="/brands" />

@@ -1,4 +1,4 @@
-import { Camera, MapView, MarkerView } from "@rnmapbox/maps";
+import { Camera, MapView, MarkerView, Style } from "@rnmapbox/maps";
 import { LinearGradient } from "expo-linear-gradient";
 import { Map as MapIcon } from "lucide-react-native";
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -6,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 import Supercluster, { type ClusterProperties } from "supercluster";
 
 import { ClusterBillboard } from "~/components/map/ClusterBillboard";
+import { LayerSheetButton } from "~/components/map/LayerSheet";
 import { PinMarker } from "~/components/map/PinMarker";
 import { Skeleton } from "~/components/ui/Skeleton";
 import { Glass } from "~/components/ui/surfaces";
@@ -146,6 +147,10 @@ export function BrandPinsMap({
           ? { bounds: { ne: fit.ne, sw: fit.sw, paddingTop: pad.top, paddingRight: pad.right, paddingBottom: pad.bottom, paddingLeft: pad.left } }
           : { centerCoordinate: fit.center, zoomLevel: fit.zoom })}
       />
+      {/* The other designed layers on: their drawings over the look (docs/layers). */}
+      {brandMap.overlays.map((d) => (
+        <Style key={d.ns} json={{ sources: d.sources, layers: d.layers } as never} />
+      ))}
       {groups.map((g) => (
         <MarkerView key={`g-${g.id}`} coordinate={[g.lng, g.lat]} anchor={{ x: 0.5, y: 1 }} allowOverlap>
           <ClusterBillboard id={g.id} count={g.count} images={g.imgs} onPress={openGroup} />
@@ -160,14 +165,32 @@ export function BrandPinsMap({
   );
 }
 
-/** "No drops yet", over the map. */
-export function NoBrandDrops() {
+/**
+ * The brand map's Layers button (docs/layers, brand pages): the fan map's sheet, on this brand's
+ * layers. Nothing when the brand has no layers.
+ */
+export function BrandLayersButton({ brandMap }: { brandMap: BrandMap }) {
+  const { layers } = brandMap;
+  if (layers.chips.length === 0) return null;
+  return (
+    <LayerSheetButton
+      glass
+      layers={layers.chips}
+      loaded={!brandMap.pinsLoading}
+      regularCount={layers.regularCount}
+      control={layers.control}
+    />
+  );
+}
+
+/** "No drops yet" (or every layer hidden), over the map. */
+export function NoBrandDrops({ filtered = false }: { filtered?: boolean }) {
   const { c } = useColors();
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
       <Glass style={{ borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <MapIcon size={14} strokeWidth={2.2} color={c("ar-green-hot")} />
-        <Text className="text-[12.5px] font-semibold text-ar-text">No drops yet</Text>
+        <Text className="text-[12.5px] font-semibold text-ar-text">{filtered ? "Every layer is hidden" : "No drops yet"}</Text>
       </Glass>
     </View>
   );
@@ -208,6 +231,7 @@ export const BrandMapHero = memo(function BrandMapHero({
   const expand = useCallback(() => onExpand(), [onExpand]);
   const expandOn = useCallback((pinId: string) => onExpand(pinId), [onExpand]);
   const empty = !brandMap.loading && !brandMap.pinsLoading && brandMap.pins.length === 0;
+  const filtered = brandMap.total > 0;
   return (
     <View style={{ height, overflow: "hidden" }}>
       {brandMap.loading ? (
@@ -223,7 +247,7 @@ export const BrandMapHero = memo(function BrandMapHero({
           padding={{ top: topInset + 56 + MARKER_H, right: 40, bottom: FADE_H * 0.7, left: 40 }}
         />
       )}
-      {empty && <NoBrandDrops />}
+      {empty && <NoBrandDrops filtered={filtered} />}
       {/* Fades into the page along an eased curve (no band where the map stops), so the avatar
           and name sit on the map's last light rather than on an edge. */}
       <LinearGradient
@@ -234,6 +258,10 @@ export const BrandMapHero = memo(function BrandMapHero({
       />
       <LinearGradient pointerEvents="none" colors={[c("ar-void", 0.55), c("ar-void", 0)]} style={{ position: "absolute", left: 0, right: 0, top: 0, height: topInset + 64 }} />
       <View style={{ position: "absolute", left: 16, right: 16, top: topInset + 14 }}>{topBar}</View>
+      {/* Layers, under the top buttons on the right (as the fan map's rail). */}
+      <View style={{ position: "absolute", right: 16, top: topInset + 14 + 44 }}>
+        <BrandLayersButton brandMap={brandMap} />
+      </View>
     </View>
   );
 });

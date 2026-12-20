@@ -321,12 +321,15 @@ export function useBrandPinsQuery(args: {
   brandId: string | null;
   tab: "live" | "yours";
   pageSize?: number;
+  /** The brand page's layer switches (lib/ar/brand-layers); left out = every drop. */
+  layers?: { regular: boolean; ids: string[] };
 }) {
   const query = api.pins.byBrand.useInfiniteQuery(
     {
       brandId: args.brandId ?? "",
       tab: args.tab,
       limit: args.pageSize ?? 24,
+      ...(args.layers ? { layers: args.layers } : {}),
     },
     {
       enabled: Boolean(args.brandId),

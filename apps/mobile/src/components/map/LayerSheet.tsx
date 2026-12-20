@@ -7,7 +7,8 @@ import { BottomSheet } from "~/components/ui/BottomSheet";
 import { Skeleton } from "~/components/ui/Skeleton";
 import { Text } from "~/components/ui/Text";
 import { useFeedback } from "~/lib/ar/feedback";
-import { chipLabels, layerIcon, useMapLayer } from "~/lib/ar/layers";
+import { chipLabels, layerIcon, useMapLayer, type LayerView } from "~/lib/ar/layers";
+import { Glass } from "~/components/ui/surfaces";
 import type { ArMapLayer } from "~/lib/ar/types";
 import { useColors } from "~/theme/theme";
 
@@ -17,23 +18,41 @@ import { useColors } from "~/theme/theme";
  * included), and one Show all / Hide all. A map icon marks a layer with its own map design:
  * turning it on changes how the map looks. The badge counts layers on.
  */
+/**
+ * Which layers are on, for a map other than the fan map (a brand page's; lib/ar/brandLayers).
+ * Without it the sheet drives the fan map's own choice (`useMapLayer`).
+ */
+export type LayerControl = {
+  view: LayerView;
+  toggleRegular: () => void;
+  toggleLayer: (id: string) => void;
+  setAll: (on: boolean) => void;
+  /** Each layer's brand under its name (off on a brand's own page: they're all its). */
+  showBrand?: boolean;
+};
+
 export function LayerSheetButton({
   layers,
   loaded,
   regularCount,
+  control,
+  glass = false,
 }: {
   /** The layers near the fan (`useMapLayers`). */
   layers: ArMapLayer[];
   loaded: boolean;
   /** Drops not in any layer, for the Regular drops row. */
   regularCount: number;
+  control?: LayerControl;
+  /** A round glass button of its own (over a map), not one of the rail's. */
+  glass?: boolean;
 }) {
   const { c } = useColors();
   const { tap } = useFeedback();
   const [open, setOpen] = useState(false);
-  const on = useMapLayer((s) => s.view.layers.length);
-  return (
-    <>
+  const fanOn = useMapLayer((s) => s.view.layers.length);
+  const on = control ? control.view.layers.length : fanOn;
+  const button = (
       <Pressable
         onPress={() => {
           tap();
@@ -54,7 +73,11 @@ export function LayerSheetButton({
           </View>
         )}
       </Pressable>
-      <LayerSheet open={open} onClose={() => setOpen(false)} layers={layers} loaded={loaded} regularCount={regularCount} />
+  );
+  return (
+    <>
+      {glass ? <Glass style={{ borderRadius: 22 }}>{button}</Glass> : button}
+      <LayerSheet open={open} onClose={() => setOpen(false)} layers={layers} loaded={loaded} regularCount={regularCount} control={control} />
     </>
   );
 }
@@ -68,12 +91,14 @@ export function LayerSheet({
   layers,
   loaded,
   regularCount,
+  control,
 }: {
   open: boolean;
   onClose: () => void;
   layers: ArMapLayer[];
   loaded: boolean;
   regularCount: number;
+  control?: LayerControl;
 }) {
   return (
     <BottomSheet open={open} onClose={onClose}>
@@ -82,7 +107,7 @@ export function LayerSheet({
           Layers
         </Text>
         <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ paddingBottom: 4 }}>
-          <MapLayers layers={layers} loading={!loaded} regular={regularCount} />
+          <MapLayers layers={layers} loading={!loaded} regular={regularCount} control={control} />
         </ScrollView>
       </View>
     </BottomSheet>
@@ -90,10 +115,15 @@ export function LayerSheet({
 }
 
 /** Regular drops first, then brand layers; an eye on each. Skeleton rows while they load. */
-function MapLayers({ layers, loading, regular }: { layers: ArMapLayer[]; loading: boolean; regular: number }) {
+function MapLayers({ layers, loading, regular, control }: { layers: ArMapLayer[]; loading: boolean; regular: number; control?: LayerControl }) {
   const { c } = useColors();
-  const view = useMapLayer((s) => s.view);
-  const { toggleRegular, toggleLayer, setAll } = useMapLayer.getState();
+  const fanView = useMapLayer((s) => s.view);
+  const fan = useMapLayer.getState();
+  const view = control?.view ?? fanView;
+  const toggleRegular = control?.toggleRegular ?? fan.toggleRegular;
+  const toggleLayer = control?.toggleLayer ?? fan.toggleLayer;
+  const setAll = (on: boolean, ids: readonly string[]) => (control ? control.setAll(on) : fan.setAll(on, ids));
+  const showBrand = control?.showBrand ?? true;
   const ids = layers.map((l) => l.id);
   const allOn = view.regular && ids.every((id) => view.layers.includes(id));
   const noneOn = !view.regular && !view.layers.length;
@@ -134,9 +164,9 @@ function MapLayers({ layers, loading, regular }: { layers: ArMapLayer[]; loading
                 divider
                 on={view.layers.includes(l.id)}
                 onToggle={() => toggleLayer(l.id)}
-                title={label(l)}
-                brand={l.brand}
-                brandImage={l.brandImage}
+                title={showBrand ? label(l) : l.name}
+                brand={showBrand ? l.brand : undefined}
+                brandImage={showBrand ? l.brandImage : undefined}
                 meta={[plural(l.pinCount, "drop")]}
                 designed={Boolean(l.design)}
                 badge={

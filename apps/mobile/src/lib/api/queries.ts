@@ -135,14 +135,20 @@ export function useCollectedQuery(args: { query: string; sort: "newest" | "rares
   return { ...q, pins, facets: q.data?.pages[0]?.facets ?? null, total: q.data?.pages[0]?.total ?? 0 };
 }
 
-export function useBrandPinsQuery(args: { brandId: string | null; tab: "live" | "yours"; pageSize?: number }) {
+export function useBrandPinsQuery(args: {
+  brandId: string | null;
+  tab: "live" | "yours";
+  pageSize?: number;
+  /** The brand page's layers on (lib/ar/brandLayers); left out = every drop. */
+  show?: string;
+}) {
   const uid = useUid();
   const signedIn = useSignedIn();
   const q = useInfiniteQuery({
-    queryKey: qk.brandPins(args.brandId ?? "", args.tab, uid),
+    queryKey: [...qk.brandPins(args.brandId ?? "", args.tab, uid), args.show ?? null],
     queryFn: ({ pageParam }) =>
       api<PinPage>(`/brands/${encodeURIComponent(args.brandId!)}/pins`, {
-        query: { tab: args.tab, limit: args.pageSize ?? 24, cursor: pageParam },
+        query: { tab: args.tab, limit: args.pageSize ?? 24, cursor: pageParam, ...(args.show !== undefined ? { show: args.show } : {}) },
       }),
     initialPageParam: 0 as number,
     getNextPageParam: (last) => last.nextCursor ?? undefined,

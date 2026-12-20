@@ -15,6 +15,8 @@ import { PinMarker } from "~/components/map/PinMarker";
 import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import { mapStylePath } from "@wadzzo/map-style";
 import { DrawNotes } from "~/components/map/DrawNotes";
+import { OverlayDrawings } from "~/components/map/OverlayDrawings";
+import type { DesignRef } from "@wadzzo/map-style";
 import { StyleGate } from "~/components/map/StyleGate";
 import {
   effectiveMode,
@@ -32,6 +34,8 @@ export interface EmbedMapHandle {
   flyTo: (coords: Coords, zoom?: number) => void;
   flyToPin: (pin: ArPin) => void;
   zoomBy: (delta: number) => void;
+  /** Frame these drops (one: on it; none: nothing changes), `padding` px clear of the edges. */
+  fitPins: (pins: readonly Coords[], padding?: FitPadding, animate?: boolean) => void;
 }
 
 export interface Viewport {
@@ -42,6 +46,20 @@ export interface Viewport {
 }
 
 type Bounds = [number, number, number, number];
+
+/** `b` grown by a fifth of its size on every side (clamped to the world). */
+function withMargin([w, s, e, n]: Bounds): Bounds {
+  const dx = (e - w) * 0.2;
+  const dy = (n - s) * 0.2;
+  return [
+    Math.max(w - dx, -180),
+    Math.max(s - dy, -85),
+    Math.min(e + dx, 180),
+    Math.min(n + dy, 85),
+  ];
+}
+
+export type FitPadding = number | { top: number; right: number; bottom: number; left: number };
 
 /** Below this a street of murals is a smear of frames; pins carry the view. */
 const MURAL_MIN_ZOOM = 12;
@@ -62,7 +80,11 @@ export const EmbedMap = forwardRef<
     pins: ArPin[];
     /** A custom map (docs/map-editor §7.3); null = the Default map types. */
     customMap?: { id: string; version: number; has3d: boolean } | null;
+    /** Other designs whose drawings go on top (a brand page's layers; docs/layers). */
+    overlays?: readonly DesignRef[];
     initial: { center: Coords; zoom: number };
+    /** The map has loaded (its style too): the moment to frame things on it. */
+    onReady?: () => void;
     cooperative: boolean;
     selectedId: string | null;
     onSelect: (id: string | null) => void;
@@ -77,7 +99,9 @@ export const EmbedMap = forwardRef<
   {
     pins,
     customMap,
+    overlays,
     initial,
+    onReady,
     cooperative,
     selectedId,
     onSelect,
@@ -101,6 +125,8 @@ export const EmbedMap = forwardRef<
     return () => setShownMap3d(null);
   }, [supports3d]);
   const [view, setView] = useState<{ bounds: Bounds; zoom: number } | null>(null);
+  // `report`, for the handle (defined below it): a fit records where the map ended up.
+  const reportRef = useRef<() => void>(() => undefined);
 
   useImperativeHandle(ref, () => ({
     flyTo: (c, zoom) =>
@@ -122,6 +148,31 @@ export const EmbedMap = forwardRef<
         zoom: (mapRef.current.getZoom() ?? 12) + d,
         duration: 250,
       }),
+    fitPins: (list, padding = 48, animate = true) => {
+      const duration = animate ? 600 : 0;
+      // Record the view once it settles, so drops brought into view are drawn.
+      mapRef.current?.once("moveend", () => reportRef.current());
+      const map = mapRef.current;
+      if (!map || list.length === 0) return;
+      if (list.length === 1) {
+        map.easeTo({
+          center: [list[0]!.lng, list[0]!.lat],
+          zoom: 14,
+          duration,
+          padding: typeof padding === "number" ? undefined : padding,
+        });
+        return;
+      }
+      const lngs = list.map((p) => p.lng);
+      const lats = list.map((p) => p.lat);
+      map.fitBounds(
+        [
+          [Math.min(...lngs), Math.min(...lats)],
+          [Math.max(...lngs), Math.max(...lats)],
+        ],
+        { padding, maxZoom: 15, duration },
+      );
+    },
   }));
 
   const report = useCallback(() => {
@@ -131,7 +182,9 @@ export const EmbedMap = forwardRef<
     if (!b) return;
     const zoom = map.getZoom();
     setView({
-      bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+      // A margin round the view, so a drop on its very edge (where a fit puts the outermost
+      // ones) is still drawn.
+      bounds: withMargin([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]),
       zoom,
     });
     const c = map.getCenter();
@@ -143,6 +196,9 @@ export const EmbedMap = forwardRef<
       zoom,
     });
   }, [onViewport]);
+  useEffect(() => {
+    reportRef.current = report;
+  }, [report]);
 
   const index = useMemo(() => {
     const sc = new Supercluster<{ id: string }>({ radius: 56, maxZoom: 16 });
@@ -214,7 +270,10 @@ export const EmbedMap = forwardRef<
         touchPitch={false}
         minZoom={2}
         maxZoom={19}
-        onLoad={report}
+        onLoad={() => {
+          report();
+          onReady?.();
+        }}
         onMoveEnd={report}
         onClick={() => onSelect(null)}
         style={{ width: "100%", height: "100%" }}
@@ -224,6 +283,7 @@ export const EmbedMap = forwardRef<
             <DrawNotes />
           </StyleGate>
         )}
+        {overlays && overlays.length > 0 && <OverlayDrawings overlays={overlays} theme={theme} />}
         {clusters.map((c) => {
           const [lng, lat] = c.geometry.coordinates as [number, number];
           const props = c.properties as {

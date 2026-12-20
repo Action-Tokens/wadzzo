@@ -6,13 +6,23 @@ A map layer groups a brand's drops by kind (Hospitals, Schools, Sports…) so fa
 
 - **Brands make their own layers**, from the layer switcher on their base map. There is no admin page.
 - **Names are free.** One brand, or two different brands, can each have a "Hospital". A brand can have up to 30 layers (`MAX_LAYERS_PER_BRAND`).
-- **One layer per pin, hotspot or trail, or none.** Something with no layer is *regular*.
+- **One layer per pin, hotspot or trail, or none.** Something with no layer is _regular_.
   - A hotspot's drops are in the hotspot's layer, later ones included (the worker copies the hotspot's layer onto each drop). Changing a hotspot's layer moves all of its drops.
   - A trail is in a layer as a whole. Its new stops are made in that layer; changing the trail's layer moves the stops it made. Existing pins used as stops keep their own layer.
 - **Deleting a layer** makes what was in it regular again (the foreign keys are `ON DELETE SET NULL`).
 - **Fans see regular things by default.** The Layers button on the fan map's right-hand rail opens **Layers** (web and mobile): a small 2D / 3D switch in the header (web; on mobile 2D / 3D stays on the rail), then **Show on the map**: **Regular drops** (on by default) and one row per brand layer with live drops nearby (its icon and name, a map icon when it has its own map design, the brand's name and logo, "1 drop"), each with an eye to show or hide it, and one **Show all** / **Hide all** button. Skeletons while the layers load. Several layers can be on at once; the map shows regular drops (if on) plus every layer that's on, pins and trail lines. When two layers share a name, the brand is added ("Hospital · Acme"). The button shows how many layers are on. The All / Following / … filter still applies. The map and the AR camera use the same choice. It isn't saved, so the map always opens on regular drops and the base look. The Trails list screen still lists every trail.
 - **A layer can have its own map design** (see Layer designs below): turning it on changes how the map looks, turning it off changes it back.
 - **Map style.** The map's right-hand rail has a 2D / 3D button, between the compass and Layers (web and mobile). On the web the map type and terrain are under Map in Settings, which also has 2D / 3D (the trail and directions maps keep their own button); on mobile 2D / 3D is only on the rail (the Map section in Settings is gone).
+
+## Brand pages (fans, web and mobile)
+
+- A brand's page opens on a **map of its live drops** (web: at the top of the page, with an expand button for full screen; mobile: the hero, opening the full-screen brand map).
+- The map has the fan map's **Layers** button and sheet, on that brand's layers only: **Regular drops** (on) and each of the brand's layers with live drops (off), an eye on each, Show all / Hide all. The badge counts the layers on. The button isn't shown when the brand has no layers.
+- What's on shows on the page's map, its full-screen map **and its drops list** ("Live drops" / "Your collectibles" and their counts). The stats (live, you hold) still count every drop.
+- **The look** follows the same rule as the fan map, with the brand's base look as the fallback.
+- The choice is kept while on the page (mobile: shared with the full-screen map) and starts over on regular drops each time the page opens.
+- Web: `apps/ar/src/lib/ar/brand-layers.ts` (tested in `brand-layers.test.ts`), `components/brand/BrandDropsMap.tsx`, `components/brand/BrandLayerSheet.tsx`; the sheet is `components/map/LayerSheet.tsx`'s `MapLayers`. Mobile: `apps/mobile/src/lib/ar/brandLayers.ts`, `lib/ar/brandMap.ts`, `components/brand/BrandMap.tsx` (`BrandLayersButton`); the sheet is `LayerSheet` with a `control`.
+- Server: `pins.byBrand` takes `layers: { regular, ids }` (left out = every drop) and `pins.layers` takes `brandId`; the mobile route `GET /brands/:id/pins` takes `?show=none,<layer id>,…` (`parseLayerShow`, `inLayerShow` in `packages/api/src/shared/layers.ts`). The mobile app's layers come from the brand's drops (each has its `layer`) and their designs from `GET /layers`, so it needs nothing else new.
 
 ## Brand portal (Pins › Map)
 
@@ -43,13 +53,13 @@ Brands design maps in the map editor (`docs/map-editor/README.md`), and every de
 
 ## Data
 
-| Model | Field | Notes |
-|---|---|---|
-| `PinLayer` | id, platformId, creatorId, name, icon, color | Owned by a brand (`ON DELETE CASCADE` with the brand) |
-| `CustomMap` | `layerId` (unique), `isLive` | The layer's map design (`ON DELETE CASCADE` with the layer); no layer + `isLive` = the owner's base look |
-| `LocationGroup` | `layerId` | Nullable. `ON DELETE SET NULL` |
-| `Hotspot` | `layerId` | Nullable. `ON DELETE SET NULL`. Copied to each drop |
-| `Trail` | `layerId` | Nullable. `ON DELETE SET NULL` |
+| Model           | Field                                        | Notes                                                                                                    |
+| --------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `PinLayer`      | id, platformId, creatorId, name, icon, color | Owned by a brand (`ON DELETE CASCADE` with the brand)                                                    |
+| `CustomMap`     | `layerId` (unique), `isLive`                 | The layer's map design (`ON DELETE CASCADE` with the layer); no layer + `isLive` = the owner's base look |
+| `LocationGroup` | `layerId`                                    | Nullable. `ON DELETE SET NULL`                                                                           |
+| `Hotspot`       | `layerId`                                    | Nullable. `ON DELETE SET NULL`. Copied to each drop                                                      |
+| `Trail`         | `layerId`                                    | Nullable. `ON DELETE SET NULL`                                                                           |
 
 Migrations: `packages/db/prisma/sql/2026-11-11-pin-layers.sql` (additive; apply before deploying the code), `2026-12-07-layer-designs.sql` (`CustomMap.layerId`; apply before deploying layer designs) and `2026-12-07-drop-layer-map-links.sql` (drops `PinLayerMap`, `PinLayer.onDefault` and `MapEmbed.mapId`; apply only **after** the code without them is deployed everywhere: older code still reads them). The old `2026-12-05-layer-on-default.sql` added what the last one drops.
 
@@ -65,7 +75,7 @@ Migrations: `packages/db/prisma/sql/2026-11-11-pin-layers.sql` (additive; apply 
   - `features/pins/map-form-card.ts` (which card is open) and `features/pins/last-pin.ts`.
   - The base map (`features/pins/map-view.tsx`) wires them in.
 - Fan web: `apps/ar/src/lib/ar/layers.ts` (`inLayer`, `trailInLayer`), `lib/ar/layer-designs.ts` (`useFanLayerDesigns`), `components/map/OverlayDrawings.tsx` and `components/map/LayerSheet.tsx`.
-- Mobile: `apps/mobile/src/lib/ar/layers.ts`, `lib/ar/layerDesigns.ts` (the look and overlays, `GET /api/mobile/v1/maps/base`) and `components/map/LayerSheet.tsx`. A brand page's map shows the brand's base look. The mobile map draws only the trail being followed, so it doesn't filter trails.
+- Mobile: `apps/mobile/src/lib/ar/layers.ts`, `lib/ar/layerDesigns.ts` (the look and overlays, `GET /api/mobile/v1/maps/base`) and `components/map/LayerSheet.tsx`. A brand page's map has its own Layers sheet (Brand pages, above). The mobile map draws only the trail being followed, so it doesn't filter trails.
 - Icons are listed in three places that must match: `LAYER_ICONS` (schemas), `packages/ui/src/patterns/layer-icon.tsx`, and the mobile `layers.ts`. A test checks that they do.
 
 ## Fan API (backward compatible)

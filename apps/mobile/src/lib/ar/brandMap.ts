@@ -5,18 +5,28 @@ import { api } from "~/lib/api/client";
 import { useUid } from "~/lib/api/queries";
 import { mapStyleFor, useResolvedTheme } from "~/theme/theme";
 
-import { mapStyleUrl, useBaseLook } from "./layerDesigns";
+import { inBrandView, useBrandLayers, type BrandLayers } from "./brandLayers";
+import { mapStyleUrl, pickLayerDesigns, useBaseLook, useOverlayDrawings, type DesignRef, type Drawings } from "./layerDesigns";
 import type { ArPin, Coords } from "./types";
 
 /**
- * A brand page's map (mobile only; the web brand page is a list): only this brand's live drops,
- * on the brand's base look (docs/layers, layer designs), else the platform's, else the app's own map.
+ * A brand page's map (and the web's: wadzzoAR `components/brand/BrandDropsMap.tsx`): this brand's
+ * live drops in the layers turned on in its Layers sheet (lib/ar/brandLayers; regular drops at
+ * first), on the look those layers give (docs/layers, layer designs): the last designed layer on,
+ * else the brand's base look, else the platform's, else the app's own map. The other designed
+ * layers on add their drawings.
  */
 
 const NO_PINS: ArPin[] = [];
 
 export type BrandMap = {
+  /** The drops shown: those in the layers on. */
   pins: ArPin[];
+  /** Every live drop of the brand, shown or not. */
+  total: number;
+  layers: BrandLayers;
+  /** The other designed layers' drawings, over the look. */
+  overlays: Drawings[];
   /** First load (the brand, its base look or its drops): the skeleton. */
   loading: boolean;
   /** The drops not in yet: the map stays, without "No drops". */
@@ -37,14 +47,26 @@ export function useBrandMap(brandId: string | null): BrandMap {
     staleTime: 30_000,
   });
   const data = q.data;
-  const pins = useMemo(() => ownPins(data, brandId), [data, brandId]);
+  const all = useMemo(() => ownPins(data, brandId), [data, brandId]);
+  const layers = useBrandLayers(brandId, all);
+  const pins = useMemo(() => all.filter((p) => inBrandView(p, layers.view)), [all, layers.view]);
+  const designs = useMemo(() => {
+    const byLayer = new Map<string, DesignRef>();
+    for (const l of layers.chips) if (l.design) byLayer.set(l.id, l.design);
+    return pickLayerDesigns(layers.view.layers, byLayer, base);
+  }, [layers.chips, layers.view.layers, base]);
+  const overlays = useOverlayDrawings(designs.overlays, theme);
   // Brand not in yet (query off) counts as loading too, so "No drops" never flashes.
   const pinsLoading = data === undefined && !q.isError;
   const loading = !brandId || baseLoading || pinsLoading;
-  const styleURL = base ? mapStyleUrl(base, theme) : mapStyleFor("2d", theme);
+  const styleURL = designs.look ? mapStyleUrl(designs.look, theme) : mapStyleFor("2d", theme);
+  const total = all.length;
   // One stable object while nothing changes: the hero is memoised on it, so a re-render of the
   // page (a tab switch) doesn't redraw the map and its markers.
-  return useMemo(() => ({ pins, loading, pinsLoading, styleURL }), [pins, loading, pinsLoading, styleURL]);
+  return useMemo(
+    () => ({ pins, total, layers, overlays, loading, pinsLoading, styleURL }),
+    [pins, total, layers, overlays, loading, pinsLoading, styleURL],
+  );
 }
 
 /** An older server ignores `?brandId=`: keep only this brand's drops on the device too. */

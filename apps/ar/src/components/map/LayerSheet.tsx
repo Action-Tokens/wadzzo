@@ -29,44 +29,65 @@ const SECTION = "font-hud text-ar-faint text-[10px] font-semibold tracking-[0.2e
 export function LayerSheetButton({ bare = false }: { bare?: boolean }) {
   const [open, setOpen] = useState(false);
   const on = layersOn(useMapLayer((s) => s.view));
-  // Only in the browser (the portal needs the document; the server renders no sheet).
+  return (
+    <>
+      <LayersButton on={on} bare={bare} onClick={() => setOpen(true)} />
+      <InAppFrame>
+        <LayerSheet open={open} onClose={() => setOpen(false)} />
+      </InAppFrame>
+    </>
+  );
+}
+
+/**
+ * Into the phone screen, not where it's written: a sheet fills its nearest positioned box, and a
+ * map rail (absolute, translated) would squeeze it into the button's capsule. Only in the
+ * browser (the portal needs the document; the server renders no sheet).
+ */
+export function InAppFrame({ children }: { children: ReactNode }) {
   const client = useSyncExternalStore(
     noSubscribe,
     () => true,
     () => false,
   );
+  return client
+    ? createPortal(children, document.querySelector("[data-ar-app-frame]") ?? document.body)
+    : null;
+}
+
+/** The round Layers button; its badge counts the layers on (`on`, 0 = none). */
+export function LayersButton({
+  on,
+  onClick,
+  bare = false,
+}: {
+  on: number;
+  onClick: () => void;
+  bare?: boolean;
+}) {
   return (
-    <>
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.9 }}
-        onClick={() => setOpen(true)}
-        aria-label={on ? `Layers, ${on} on` : "Layers"}
-        title="Layers"
-        className={cn(
-          "pointer-events-auto relative flex h-11 w-11 items-center justify-center transition-colors",
-          on ? "text-ar-green-hot" : "text-ar-dim hover:text-ar-text",
-          !bare && "ar-glass rounded-full",
-        )}
-      >
-        <Layers size={18} strokeWidth={2.1} />
-        {on > 0 && (
-          <span
-            aria-hidden
-            className="bg-ar-green-hot font-hud absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-black"
-          >
-            {on}
-          </span>
-        )}
-      </motion.button>
-      {/* Into the phone screen, not here: a sheet fills its nearest positioned box, and the
-          map rail (absolute, translated) would squeeze it into the button's capsule. */}
-      {client &&
-        createPortal(
-          <LayerSheet open={open} onClose={() => setOpen(false)} />,
-          document.querySelector("[data-ar-app-frame]") ?? document.body,
-        )}
-    </>
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.9 }}
+      onClick={onClick}
+      aria-label={on ? `Layers, ${on} on` : "Layers"}
+      title="Layers"
+      className={cn(
+        "pointer-events-auto relative flex h-11 w-11 items-center justify-center transition-colors",
+        on ? "text-ar-green-hot" : "text-ar-dim hover:text-ar-text",
+        !bare && "ar-glass rounded-full",
+      )}
+    >
+      <Layers size={18} strokeWidth={2.1} />
+      {on > 0 && (
+        <span
+          aria-hidden
+          className="bg-ar-green-hot font-hud absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-black"
+        >
+          {on}
+        </span>
+      )}
+    </motion.button>
   );
 }
 
@@ -91,7 +112,7 @@ export function LayerSheet({ open, onClose }: { open: boolean; onClose: () => vo
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           aria-busy={!loaded || pinsLoading}
         >
-          <MapLayers layers={layers} loading={!loaded || pinsLoading} regular={regular} />
+          <FanMapLayers layers={layers} loading={!loaded || pinsLoading} regular={regular} />
         </div>
       </div>
     </BottomSheet>
@@ -99,7 +120,7 @@ export function LayerSheet({ open, onClose }: { open: boolean; onClose: () => vo
 }
 
 /** 2D / 3D, as in the map type sheet. */
-function ViewSwitch() {
+export function ViewSwitch() {
   const can3d = useCan3d();
   const chosen = useMapMode();
   const mode = can3d ? chosen : "2d";
@@ -131,17 +152,57 @@ function ViewSwitch() {
  * with its own map design: turning it on changes how the map looks (docs/layers, layer
  * designs). Skeleton rows while they load.
  */
-function MapLayers({
+function FanMapLayers(props: { layers: ArMapLayer[]; loading: boolean; regular: number }) {
+  const view = useMapLayer((s) => s.view);
+  const { toggleRegular, toggleLayer, setAll } = useMapLayer.getState();
+  return (
+    <MapLayers
+      {...props}
+      view={view}
+      onToggleRegular={toggleRegular}
+      onToggleLayer={toggleLayer}
+      onSetAll={(on) =>
+        setAll(
+          on,
+          props.layers.map((l) => l.id),
+        )
+      }
+    />
+  );
+}
+
+/**
+ * The layer list, for any map: the fan map's (its own store) or a brand page's (lib/ar/brand-
+ * layers). `regularTitle` names the drops with no layer.
+ */
+export function MapLayers({
   layers,
   loading,
   regular,
+  view,
+  onToggleRegular,
+  onToggleLayer,
+  onSetAll,
+  regularTitle = "Regular drops",
+  showBrand = true,
 }: {
-  layers: ArMapLayer[];
+  layers: Pick<
+    ArMapLayer,
+    "id" | "name" | "icon" | "color" | "pinCount" | "design" | "brand" | "brandImage"
+  >[];
   loading: boolean;
   regular: number;
+  view: { regular: boolean; layers: readonly string[] };
+  onToggleRegular: () => void;
+  onToggleLayer: (id: string) => void;
+  onSetAll: (on: boolean) => void;
+  regularTitle?: string;
+  /** Each layer's brand under its name (off on a brand's own page: they're all its). */
+  showBrand?: boolean;
 }) {
-  const view = useMapLayer((s) => s.view);
-  const { toggleRegular, toggleLayer, setAll } = useMapLayer.getState();
+  const toggleRegular = onToggleRegular;
+  const toggleLayer = onToggleLayer;
+  const setAll = (on: boolean, _ids: readonly string[]) => onSetAll(on);
   const ids = layers.map((l) => l.id);
   const allOn = view.regular && ids.every((id) => view.layers.includes(id));
   const noneOn = !view.regular && !view.layers.length;
@@ -169,7 +230,7 @@ function MapLayers({
             <LayerRow
               on={view.regular}
               onToggle={toggleRegular}
-              title="Regular drops"
+              title={regularTitle}
               meta={[regular ? plural(regular, "drop") : "Drops not in any layer"]}
               badge={
                 <span className="bg-ar-green/20 text-ar-green-hot flex size-9 shrink-0 items-center justify-center rounded-full">
@@ -182,9 +243,9 @@ function MapLayers({
                 key={l.id}
                 on={view.layers.includes(l.id)}
                 onToggle={() => toggleLayer(l.id)}
-                title={label(l)}
-                brand={l.brand}
-                brandImage={l.brandImage}
+                title={showBrand ? label(l) : l.name}
+                brand={showBrand ? l.brand : undefined}
+                brandImage={showBrand ? l.brandImage : undefined}
                 meta={[plural(l.pinCount, "drop")]}
                 designed={Boolean(l.design)}
                 badge={

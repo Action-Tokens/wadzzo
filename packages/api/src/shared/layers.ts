@@ -31,13 +31,16 @@ export type LayerDesign = {
 };
 
 export function presentDesign(
-  row: {
-    id: string;
-    publishedBy: string | null;
-    publishedVersion: number;
-    template: string;
-    thumbnailUrl: string | null;
-  } | null | undefined,
+  row:
+    | {
+        id: string;
+        publishedBy: string | null;
+        publishedVersion: number;
+        template: string;
+        thumbnailUrl: string | null;
+      }
+    | null
+    | undefined,
 ): LayerDesign | null {
   if (!row) return null;
   return {
@@ -93,6 +96,40 @@ export function layerFilterWhere(layer: string | undefined): Prisma.LocationGrou
     .filter(Boolean)
     .slice(0, 50);
   return ids.length ? { layerId: { in: ids } } : { layerId: null };
+}
+
+/**
+ * Which of a brand's drops its page shows (docs/layers, brand pages): drops with no layer when
+ * `regular`, and those in the layers listed. Left out = every drop.
+ */
+export type LayerShow = { regular: boolean; ids: string[] };
+
+/** The most layer ids one request can name (a brand has at most 30 layers). */
+const MAX_SHOW_IDS = 50;
+
+/**
+ * `?show=` on `GET /api/mobile/v1/brands/:id/pins`: comma-separated layer ids, `none` standing
+ * for the drops with no layer. Missing = every drop (older builds send none); empty = nothing.
+ */
+export function parseLayerShow(show: string | undefined): LayerShow | undefined {
+  if (show === undefined) return undefined;
+  const parts = show
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return {
+    regular: parts.includes("none"),
+    ids: parts.filter((p) => p !== "none").slice(0, MAX_SHOW_IDS),
+  };
+}
+
+/** Whether a drop shows for `show` (every drop when it's left out). */
+export function inLayerShow(
+  pin: { layer?: { id: string } | null },
+  show: LayerShow | undefined,
+): boolean {
+  if (!show) return true;
+  return pin.layer ? show.ids.includes(pin.layer.id) : show.regular;
 }
 
 /** A fan-map chip: one brand's layer, with its brand's name and how many live drops it has. */

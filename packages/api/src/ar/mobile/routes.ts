@@ -7,6 +7,7 @@ import { signEntryUpload } from "@wadzzo/storage";
 import { authCredentialSchema } from "@wadzzo/wallet/shared";
 
 import type { Caller } from "./context";
+import { parseLayerShow } from "../../shared/layers";
 import { followBrand } from "./follow";
 import { HttpError, clientIp, rateLimit } from "./http";
 import { signMobileToken } from "./token";
@@ -381,6 +382,9 @@ export const ROUTES: Route[] = [
         tab: (query.tab as "live" | "yours" | undefined) ?? "live",
         limit: num(query.limit),
         cursor: num(query.cursor),
+        // `?show=none,<layer id>,…` (added later): the brand page's layer switches. Without it,
+        // every drop, as before.
+        layers: parseLayerShow(query.show),
       }),
   },
   {

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { BadgeCheck, Maximize2, Share2 } from "lucide-react-native";
-import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, Share, View, type ListRenderItem } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,6 +17,7 @@ import { Text } from "~/components/ui/Text";
 import { useToggleFollow } from "~/lib/api/follow";
 import { useBrandPinsQuery, useBrandQuery } from "~/lib/api/queries";
 import { useSession } from "~/lib/auth/session";
+import { useBrandLayerViews } from "~/lib/ar/brandLayers";
 import { useBrandMap, WORLD_VIEW } from "~/lib/ar/brandMap";
 import type { ArPin } from "~/lib/ar/types";
 import { useColors } from "~/theme/theme";
@@ -30,6 +31,10 @@ export default function BrandScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: brand, isLoading } = useBrandQuery(id ?? null);
+  // Opening the page starts on regular drops (docs/layers, brand pages).
+  useEffect(() => {
+    if (id) useBrandLayerViews.getState().reset(id);
+  }, [id]);
   // The hero: this brand's live drops on its base look.
   const brandMap = useBrandMap(brand?.id ?? null);
   const heroHeight = 350 + insets.top;
@@ -47,8 +52,14 @@ export default function BrandScreen() {
   const requireAuth = useSession((s) => s.requireAuth);
   const signedIn = useSession((s) => Boolean(s.user));
   const [tab, setTab] = useState<"live" | "yours">("live");
-  const live = useBrandPinsQuery({ brandId: id ?? null, tab: "live", pageSize: PAGE_SIZE });
-  const yours = useBrandPinsQuery({ brandId: signedIn ? (id ?? null) : null, tab: "yours", pageSize: PAGE_SIZE });
+  // The stats count every drop; the list shows the layers on in the map's Layers sheet.
+  const show = brandMap.layers.show;
+  const liveAll = useBrandPinsQuery({ brandId: id ?? null, tab: "live", pageSize: PAGE_SIZE });
+  const yoursAll = useBrandPinsQuery({ brandId: signedIn ? (id ?? null) : null, tab: "yours", pageSize: PAGE_SIZE });
+  const liveShown = useBrandPinsQuery({ brandId: show !== undefined ? (id ?? null) : null, tab: "live", pageSize: PAGE_SIZE, show });
+  const yoursShown = useBrandPinsQuery({ brandId: show !== undefined && signedIn ? (id ?? null) : null, tab: "yours", pageSize: PAGE_SIZE, show });
+  const live = show !== undefined ? liveShown : liveAll;
+  const yours = show !== undefined ? yoursShown : yoursAll;
   // The tab pill moves at once; the card grid (heavy foil cards) follows in a deferred render,
   // so switching tabs doesn't wait for the new cards to mount.
   const shownTab = useDeferredValue(tab);
@@ -156,11 +167,11 @@ export default function BrandScreen() {
       <View className="mt-3.5 flex-row flex-wrap items-baseline px-5" accessibilityRole="summary">
         <Stat value={compact(brand.followers)} label={brand.followers === 1 ? "follower" : "followers"} />
         <Dot />
-        <Stat value={String(live.total)} label="live" accent />
+        <Stat value={String(liveAll.total)} label="live" accent />
         {signedIn && (
           <>
             <Dot />
-            <Stat value={String(yours.total)} label="you hold" />
+            <Stat value={String(yoursAll.total)} label="you hold" />
           </>
         )}
       </View>
@@ -215,9 +226,11 @@ export default function BrandScreen() {
           </View>
         ) : (
           <View className="items-center py-12">
-            <Text className="font-hud text-[13px] font-bold uppercase tracking-[1.8px] text-ar-dim">{shownTab === "live" ? "Nothing live right now" : "None yet"}</Text>
+            <Text className="font-hud text-[13px] font-bold uppercase tracking-[1.8px] text-ar-dim">{show !== undefined ? "Nothing in the layers shown" : shownTab === "live" ? "Nothing live right now" : "None yet"}</Text>
             <Text className="mt-1.5 max-w-[17rem] text-center text-[12.5px] leading-5 text-ar-faint">
-              {shownTab === "live" ? `Follow ${brand.name} and you'll see their next drop the moment it lands.` : `Capture one of ${brand.name}'s pins and it'll show up here.`}
+              {show !== undefined
+                ? "Turn on more layers in the map's Layers button to see their drops."
+                : shownTab === "live" ? `Follow ${brand.name} and you'll see their next drop the moment it lands.` : `Capture one of ${brand.name}'s pins and it'll show up here.`}
             </Text>
           </View>
         )

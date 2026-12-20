@@ -4,7 +4,13 @@ vi.mock("@wadzzo/auth", () => ({ getServerAuthSession: vi.fn() }));
 vi.mock("@wadzzo/db/server", () => ({ db: {} }));
 vi.mock("../env", () => ({ env: { PLATFORM_SLUG: "wadzzo" } }));
 
-import { checkLayer, layerFilterWhere, mapLayerChips } from "../shared/layers";
+import {
+  checkLayer,
+  inLayerShow,
+  layerFilterWhere,
+  mapLayerChips,
+  parseLayerShow,
+} from "../shared/layers";
 import { matchRoute } from "../ar/mobile/routes";
 
 describe("layerFilterWhere", () => {
@@ -21,7 +27,6 @@ describe("layerFilterWhere", () => {
     expect(layerFilterWhere("a, b,")).toEqual({ layerId: { in: ["a", "b"] } });
   });
 });
-
 
 describe("mapLayerChips", () => {
   it("gives each brand's layer its own chip, by name then brand, with its published design", async () => {
@@ -360,7 +365,6 @@ describe("maps.layer router", () => {
     });
   });
 
-
   it("deletes the brand's own layer", async () => {
     const { ctx, db } = ctxFor();
     await expect(caller(ctx).delete({ id: "L1" })).resolves.toEqual({
@@ -472,5 +476,50 @@ describe("mobile /pins contract", () => {
     });
     expect(list).toHaveBeenCalledTimes(1);
     expect(out).toBe(answer);
+  });
+});
+
+describe("a brand page's layer switches", () => {
+  it("shows every drop when nothing is asked for (older app builds)", () => {
+    expect(parseLayerShow(undefined)).toBeUndefined();
+    expect(inLayerShow({ layer: { id: "a" } }, undefined)).toBe(true);
+    expect(inLayerShow({ layer: null }, undefined)).toBe(true);
+  });
+
+  it('reads ?show=: "none" is the drops with no layer, the rest are layer ids', () => {
+    expect(parseLayerShow("none, a,b,")).toEqual({ regular: true, ids: ["a", "b"] });
+    expect(parseLayerShow("a")).toEqual({ regular: false, ids: ["a"] });
+    // Every switch off: nothing.
+    expect(parseLayerShow("")).toEqual({ regular: false, ids: [] });
+  });
+
+  it("keeps the drops in a layer that's on, and those with no layer only while regular is on", () => {
+    const show = { regular: false, ids: ["a"] };
+    expect(inLayerShow({ layer: { id: "a" } }, show)).toBe(true);
+    expect(inLayerShow({ layer: { id: "b" } }, show)).toBe(false);
+    expect(inLayerShow({ layer: null }, show)).toBe(false);
+    expect(inLayerShow({}, { regular: true, ids: [] })).toBe(true);
+  });
+
+  it("the app's brand drops route passes ?show= on, and nothing without it", async () => {
+    const call = async (query: Record<string, string | undefined>) => {
+      const byBrand = vi.fn(async (_input: Record<string, unknown>) => ({}));
+      const m = matchRoute("GET", "/brands/b1/pins");
+      if (!m || typeof m === "string") throw new Error("no /brands/:id/pins route");
+      await m.route.handler({
+        req: new Request("http://x/api/mobile/v1/brands/b1/pins"),
+        params: m.params,
+        query,
+        body: undefined,
+        caller: { pins: { byBrand } } as never,
+        session: null,
+      });
+      return byBrand.mock.calls[0]![0];
+    };
+    expect((await call({ tab: "live" })).layers).toBeUndefined();
+    expect((await call({ tab: "live", show: "none,a" })).layers).toEqual({
+      regular: true,
+      ids: ["a"],
+    });
   });
 });

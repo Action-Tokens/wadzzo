@@ -16,6 +16,7 @@ import { formatDistance } from "@wadzzo/platform/units";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import {
   LAYER_REF_SELECT,
+  inLayerShow,
   layerFilterWhere,
   mapLayerChips,
 } from "../../shared/layers";
@@ -644,7 +645,13 @@ export const pinsRouter = createTRPCRouter({
    * chip's `id` back to `list` as `layer`. Empty when no layer is in use.
    */
   layers: publicProcedure
-    .input(areaInput.pick({ lat: true, lng: true, radiusKm: true, map: true }).optional())
+    .input(
+      areaInput
+        .pick({ lat: true, lng: true, radiusKm: true, map: true })
+        // Only this brand's layers (a brand page's layer switches; the web only).
+        .extend({ brandId: z.string().min(1).optional() })
+        .optional(),
+    )
     .query(async ({ ctx, input }): Promise<ArMapLayer[]> => {
       const area =
         input?.lat != null && input.lng != null && input.radiusKm != null
@@ -653,6 +660,7 @@ export const pinsRouter = createTRPCRouter({
       const box = area ? boundingBox(area) : null;
       return mapLayerChips(ctx.db, {
         ...liveGroupWhere(ctx),
+        ...(input?.brandId ? { creatorId: input.brandId } : {}),
         locations: { some: { hidden: false, ...(box ?? {}) } },
       });
     }),
@@ -831,6 +839,16 @@ export const pinsRouter = createTRPCRouter({
          * `orderBy` below), so position means the same thing between requests.
          */
         cursor: z.number().int().min(0).nullish(),
+        /**
+         * The brand page's layer switches (docs/layers, brand pages): drops with no layer when
+         * `regular`, and those in `ids`. Left out = every drop, as before.
+         */
+        layers: z
+          .object({
+            regular: z.boolean(),
+            ids: z.array(z.string().min(1).max(64)).max(50),
+          })
+          .optional(),
       }),
     )
     .query(
@@ -885,8 +903,10 @@ export const pinsRouter = createTRPCRouter({
           ),
         );
 
-        const matching = all.filter((pin) =>
-          input.tab === "yours" ? pin.collected : pinStatus(pin) === "collectible",
+        const matching = all.filter(
+          (pin) =>
+            (input.tab === "yours" ? pin.collected : pinStatus(pin) === "collectible") &&
+            inLayerShow(pin, input.layers),
         );
 
         const pins = matching.slice(offset, offset + input.limit);

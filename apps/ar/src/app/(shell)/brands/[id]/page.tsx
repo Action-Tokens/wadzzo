@@ -1,11 +1,17 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { BadgeCheck, ChevronLeft, Share2 } from "lucide-react";
+import { BadgeCheck, ChevronLeft, Share2, X } from "lucide-react";
 import { useQueryParams, useRouter } from "~/lib/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
+import { BrandDropsMap, ExpandMapButton, NoBrandDrops } from "~/components/brand/BrandDropsMap";
+import { BrandLayerSheetButton } from "~/components/brand/BrandLayerSheet";
+import { PinSheet } from "~/components/map/PinSheet";
+import type { ArPin, TravelMode } from "@wadzzo/ar-core/ar/types";
+import { useBrandLayers } from "~/lib/ar/brand-layers";
+import { useGeolocation } from "~/lib/ar/useGeolocation";
 import { HoloCard } from "~/components/cards/HoloCard";
 import { AppShell } from "~/components/shell/AppShell";
 import { CardSkeleton, Skeleton, SkeletonText, StatRowSkeleton } from "~/components/ui/Skeleton";
@@ -62,7 +68,34 @@ export default function BrandDetail() {
 
   const brand = useMemo(() => brands.find((b) => b.id === id) ?? null, [brands, id]);
 
-  // Counts for the tab labels. These come from the two paginated queries'
+  // The map of the brand's drops and its layer switches (docs/layers, brand pages).
+  const layers = useBrandLayers(id);
+  const [fullMap, setFullMap] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected: ArPin | null = layers.pins.find((p) => p.id === selectedId) ?? null;
+  // For a drop's distance and directions: asked for only once the map is open full screen.
+  const { fix } = useGeolocation({ enabled: fullMap });
+  const openMap = useCallback((pinId: string | null) => {
+    setSelectedId(pinId);
+    setFullMap(true);
+  }, []);
+  const capture = useCallback(
+    (pin: ArPin) => {
+      if (!requireAuth("collect")) return;
+      setSelectedId(null);
+      void router.push(`/ar?target=${pin.id}`);
+    },
+    [requireAuth, router],
+  );
+  const directions = useCallback(
+    (pin: ArPin, mode: TravelMode) => {
+      setSelectedId(null);
+      void router.push(`/directions/${pin.id}?mode=${mode}`);
+    },
+    [router],
+  );
+
+  // Counts for the stats. These come from the two paginated queries'
   // `total`, not from a client-side filter over every pin on the map — see
   // `useBrandPinsQuery`.
   const liveQuery = useBrandPinsQuery({
@@ -75,8 +108,23 @@ export default function BrandDetail() {
     tab: "yours",
     pageSize: PAGE_SIZE,
   });
+  // The drops list follows the layer switches: while some are off, it asks for only what's on.
+  const liveShown = useBrandPinsQuery({
+    brandId: layers.show ? id : null,
+    tab: "live",
+    pageSize: PAGE_SIZE,
+    layers: layers.show,
+  });
+  const yoursShown = useBrandPinsQuery({
+    brandId: layers.show && signedIn ? id : null,
+    tab: "yours",
+    pageSize: PAGE_SIZE,
+    layers: layers.show,
+  });
+  const live = layers.show ? liveShown : liveQuery;
+  const yours = layers.show ? yoursShown : yoursQuery;
 
-  const active = tab === "live" ? liveQuery : yoursQuery;
+  const active = tab === "live" ? live : yours;
 
   // Same reasoning as the card page: absence is only true once the list has
   // actually loaded.
@@ -119,20 +167,36 @@ export default function BrandDetail() {
   return (
     <AppShell>
       <div className="ar-scroll h-full">
-        {/* ── Cover ────────────────────────────────────────────────── */}
-        <div className="relative h-[188px]">
-          {}
-          {/* Not every creator has uploaded a cover; the gradient below
-              carries the header on its own when they haven't. */}
-          {brand.coverUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={brand.coverUrl} alt="" className="h-full w-full object-cover" />
+        {/* ── Map of the brand's drops (as the app's brand page) ──── */}
+        <div className="relative h-[300px] overflow-hidden">
+          {!fullMap && (
+            <BrandDropsMap
+              pins={layers.pins}
+              look={layers.look}
+              overlays={layers.overlays}
+              loading={layers.loading}
+              full={false}
+              selectedId={null}
+              onSelect={openMap}
+              // Clear of the top buttons, the Layers button and the avatar on the lower edge.
+              padding={{ top: 96, right: 64, bottom: 96, left: 40 }}
+            />
           )}
-          <div className="from-ar-void/70 to-ar-bg absolute inset-0 bg-linear-to-b via-transparent" />
-          <div className="ar-grid absolute inset-0 opacity-25" />
+          {!layers.loading && layers.pins.length === 0 && (
+            <NoBrandDrops filtered={layers.total > 0} />
+          )}
+          <div className="from-ar-void/60 pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b to-transparent" />
+          <div className="to-ar-bg pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-linear-to-b from-transparent" />
+          {/* Layers: hide or show each on the map and in the drops below. */}
+          <div
+            className="absolute right-4 z-10"
+            style={{ top: "calc(var(--ar-top-inset) + 60px)" }}
+          >
+            <BrandLayerSheetButton layers={layers} />
+          </div>
 
           <div
-            className="absolute inset-x-0 top-0 flex items-center justify-between px-4"
+            className="absolute inset-x-0 top-0 z-10 flex items-center justify-between px-4"
             style={{ paddingTop: "calc(var(--ar-top-inset) + 14px)" }}
           >
             <button
@@ -142,6 +206,10 @@ export default function BrandDetail() {
             >
               <ChevronLeft size={17} strokeWidth={2.4} />
             </button>
+            <span className="flex-1" />
+            <span className="mr-2">
+              <ExpandMapButton onClick={() => openMap(null)} />
+            </span>
             <button
               aria-label="Share this brand"
               onClick={() => {
@@ -256,11 +324,11 @@ export default function BrandDetail() {
             onChange={setTab}
             className="mx-5"
             tabs={[
-              { id: "live", label: "Live drops", count: liveQuery.total },
+              { id: "live", label: "Live drops", count: live.total },
               {
                 id: "yours",
                 label: "Your collectibles",
-                count: yoursQuery.total,
+                count: yours.total,
               },
             ]}
           />
@@ -315,18 +383,90 @@ export default function BrandDetail() {
             ) : (
               <div className="py-12 text-center">
                 <p className="font-hud text-ar-dim text-[13px] font-bold tracking-[0.14em] uppercase">
-                  {tab === "live" ? "Nothing live right now" : "None yet"}
+                  {layers.show
+                    ? "Nothing in the layers shown"
+                    : tab === "live"
+                      ? "Nothing live right now"
+                      : "None yet"}
                 </p>
                 <p className="text-ar-faint mx-auto mt-1.5 max-w-[17rem] text-[12.5px] leading-relaxed">
-                  {tab === "live"
-                    ? `Follow ${brand.name} and you'll see their next drop the moment it lands.`
-                    : `Capture one of ${brand.name}'s pins and it'll show up here.`}
+                  {layers.show
+                    ? "Turn on more layers above to see their drops."
+                    : tab === "live"
+                      ? `Follow ${brand.name} and you'll see their next drop the moment it lands.`
+                      : `Capture one of ${brand.name}'s pins and it'll show up here.`}
                 </p>
               </div>
             )}
           </div>
         </section>
       </div>
+
+      {/* ── The map, full screen ─────────────────────────────────── */}
+      {fullMap && (
+        <div
+          className="bg-ar-bg absolute inset-0 z-40"
+          role="dialog"
+          aria-label={`${brand.name}'s map`}
+        >
+          <BrandDropsMap
+            pins={layers.pins}
+            look={layers.look}
+            overlays={layers.overlays}
+            loading={layers.loading}
+            full
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            // Clear of the header, the Layers button and the tab bar.
+            padding={{ top: 120, right: 72, bottom: 110, left: 48 }}
+          />
+          {!layers.loading && layers.pins.length === 0 && (
+            <NoBrandDrops filtered={layers.total > 0} />
+          )}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-10"
+            style={{ paddingTop: "calc(var(--ar-top-inset) + 10px)" }}
+          >
+            <div className="pointer-events-auto flex items-center gap-2.5 px-4">
+              <button
+                onClick={() => {
+                  setFullMap(false);
+                  setSelectedId(null);
+                }}
+                aria-label="Close the map"
+                className="ar-glass text-ar-text flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+              >
+                <X size={17} strokeWidth={2.4} />
+              </button>
+              <span className="ar-glass flex h-9 min-w-0 items-center gap-2 rounded-full pr-3 pl-1">
+                <BrandAvatar src={brand.avatarUrl} className="size-7 shrink-0 rounded-full" />
+                <span className="text-ar-text truncate text-[13px] font-semibold">
+                  {brand.name}
+                </span>
+                <span className="font-hud text-ar-faint shrink-0 text-[11px]">
+                  {layers.loading
+                    ? "…"
+                    : `${layers.pins.length} ${layers.pins.length === 1 ? "drop" : "drops"}`}
+                </span>
+              </span>
+            </div>
+          </div>
+          {/* Layers, on the right as on the fan map's rail. */}
+          <div
+            className="absolute right-4 z-10"
+            style={{ top: "calc(var(--ar-top-inset) + 64px)" }}
+          >
+            <BrandLayerSheetButton layers={layers} />
+          </div>
+          <PinSheet
+            pin={selected}
+            fix={fix}
+            onClose={() => setSelectedId(null)}
+            onCapture={capture}
+            onDirections={directions}
+          />
+        </div>
+      )}
     </AppShell>
   );
 }

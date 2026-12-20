@@ -81,7 +81,7 @@ everyone out — the only kill switch.
 | GET | `/maps/base?creatorId=` | optional | `maps.base` (added later; an older server answers 404 = the app's own map): the base look, `{ id, version, has3d }` or null (the app's own map). Shown when no designed layer is on. Its style is `GET {server}/api/maps/:id/style/light\|dark?v=<version>`. `?creatorId=<brand id>`: that brand's base look first (the brand page's map). |
 | GET | `/pins/search?q=&lat=&lng=&limit=` | optional | `pins.search` — every live drop (not just the loaded area), matched on title / brand / description / tags, each word must match, best match first; one result per drop (nearest point to `lat`/`lng`). `q` ≥ 2 chars, `limit` ≤ 30. |
 | GET | `/pins/:id` | optional | new `pins.byId` (web currently finds it in the list) |
-| GET | `/brands/:id/pins?tab=live\|yours&cursor=` | optional | `pins.byBrand` |
+| GET | `/brands/:id/pins?tab=live\|yours&cursor=&show=` | optional | `pins.byBrand`. `show` (added later; an older server ignores it and lists every drop): the brand page's layers on, `none` (regular drops) and layer ids by commas; empty = nothing; left out = every drop (docs/layers, brand pages). |
 | GET | `/me/collection?cursor=&query=&sort=` | ✓ | `pins.collected` |
 | POST | `/pins/:id/collect` | ✓ | `pins.collect` `{ lat, lng, units? }` — server geofence applies. `units` (`metric`\|`imperial`, added later) puts the "too far" message in the fan's units; without it, the platform default. |
 | POST | `/pins/:id/collect-qr` | ✓ | `pins.collectByQr` |
