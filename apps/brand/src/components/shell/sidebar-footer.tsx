@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 
 import { platformBranding } from "@wadzzo/platform/branding";
 import { cn } from "@wadzzo/ui/lib/cn";
+import { HolidayToggle } from "@wadzzo/ui/components/holiday-effects";
 import { api } from "~/utils/api";
 
 import { AppDownload } from "./app-download";
@@ -141,7 +142,10 @@ export function SidebarFooter() {
     <div className="space-y-2">
       <ProfileRow />
       <div className="flex items-center justify-between gap-2">
-        <ThemeSwitch />
+        <div className="flex items-center gap-1.5">
+          <ThemeSwitch />
+          <HolidayToggle className="bg-side-ink/10 text-side-ink/60 hover:text-side-ink data-on:bg-[#c62828] data-on:text-white flex size-7 shrink-0 items-center justify-center rounded-full transition-colors" iconClassName="size-3" />
+        </div>
         <div className="flex gap-1">
           {SOCIALS.map((so) => (
             <a

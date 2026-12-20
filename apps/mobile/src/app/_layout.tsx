@@ -14,6 +14,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthGate } from "~/components/auth/AuthGate";
 import { MuralPackHud } from "~/components/murals/MuralPackHud";
 import { BootSequence } from "~/components/boot/BootSequence";
+import { HolidayEffects } from "~/components/fx/HolidayEffects";
 import { OfflineBanner } from "~/components/shell/OfflineBanner";
 import { AppUpdateGate } from "~/components/update/AppUpdateGate";
 import { WelcomeGate } from "~/components/welcome/WelcomeGate";
@@ -79,6 +80,7 @@ export default function RootLayout() {
               <Stack.Screen name="murals/index" options={{ animation: "fade", gestureEnabled: false }} />
               <Stack.Screen name="auth" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
             </Stack>
+            <HolidayEffects paused={booting} />
             <OfflineBanner />
             <AuthGate />
             <MuralPackHud />

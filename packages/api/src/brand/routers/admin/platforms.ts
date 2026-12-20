@@ -4,6 +4,8 @@ import { adminProcedure, createTRPCRouter, superAdminProcedure } from "../../trp
 import { logAudit } from "@wadzzo/platform/server";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
+import { readAllSeasonalThemes, saveSeasonalThemes } from "../../../shared/seasonal-themes";
+
 const PlatformInput = z.object({
   /** slug; must equal the deployment's PLATFORM_SLUG */
   id: z.string().regex(/^[a-z0-9-]{2,40}$/, "Lowercase letters, digits and dashes"),
@@ -14,6 +16,11 @@ const PlatformInput = z.object({
   assetIssuer: z.string().trim().length(56).nullable(),
   active: z.boolean(),
 });
+
+const seasonDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date");
+const SeasonalTheme = z
+  .object({ enabled: z.boolean(), startsOn: seasonDay, endsOn: seasonDay })
+  .refine((theme) => theme.startsOn <= theme.endsOn, "The last day comes before the first");
 
 const count = (rows: { platformId: string; _count: { _all: number } }[]) =>
   new Map(rows.map((r) => [r.platformId, r._count._all]));
@@ -103,5 +110,36 @@ export const platformsRouter = createTRPCRouter({
         meta: data,
       });
       return platform;
+    }),
+
+  /** Christmas and New Year decorations for every platform (shared/seasonal-themes). */
+  seasonalThemes: superAdminProcedure.query(({ ctx }) => readAllSeasonalThemes(ctx.db)),
+
+  /** Switch a platform's Christmas and New Year decorations on or off and set their dates. */
+  saveSeasonalThemes: superAdminProcedure
+    .input(
+      z.object({
+        platformId: PlatformInput.shape.id,
+        christmas: SeasonalTheme,
+        newYear: SeasonalTheme,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { platformId, ...themes } = input;
+      const existing = await ctx.db.platform.findUnique({
+        where: { id: platformId },
+        select: { id: true },
+      });
+      if (!existing)
+        throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Platform not found" });
+      await saveSeasonalThemes(ctx.db, platformId, themes);
+      await logAudit(ctx, {
+        action: "platform.seasonal_themes",
+        entityType: "Platform",
+        entityId: platformId,
+        targetPlatformId: platformId,
+        meta: themes,
+      });
+      return { ok: true };
     }),
 });

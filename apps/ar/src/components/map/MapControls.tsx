@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { Compass, Crosshair } from "lucide-react";
 
+import { HolidayToggle, useHolidaySeason } from "@wadzzo/ui/components/holiday-effects";
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { setMapMode, useCan3d, useMapMode as useMapModeValue } from "~/lib/ar/theme";
@@ -39,6 +40,7 @@ export function MapControls({
   const key = "relative flex h-11 w-11 items-center justify-center transition-colors";
   const lit = "text-ar-green-hot drop-shadow-[0_0_8px_hsl(var(--ar-green)/0.9)]";
   const idle = "text-ar-dim hover:text-ar-text";
+  const holidaySeason = useHolidaySeason();
   const can3d = useCan3d();
   const chosenMode = useMapModeValue();
   const mode = can3d ? chosenMode : "2d";
@@ -116,6 +118,17 @@ export function MapControls({
           <>
             <span aria-hidden className="bg-ar-line mx-2.5 h-px" />
             {layers}
+          </>
+        )}
+
+        {/* ── Holiday decorations on / off, only in the season ─────────── */}
+        {holidaySeason && (
+          <>
+            <span aria-hidden className="bg-ar-line mx-2.5 h-px" />
+            <HolidayToggle
+              className={cn(key, idle, "data-on:text-ar-green-hot data-on:drop-shadow-[0_0_8px_hsl(var(--ar-green)/0.9)]")}
+              iconClassName="size-[18px]"
+            />
           </>
         )}
       </div>

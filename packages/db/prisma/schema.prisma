@@ -1841,8 +1841,26 @@ model Platform {
     trails             Trail[]
     trailRuns          TrailRun[]
     admins             Admin[]
+    seasonalThemes     SeasonalTheme[]
     coinBalances       CoinBalance[]
     assetTransactions  AssetTransaction[]
+}
+
+/// Seasonal decorations a super admin switches on per platform: Christmas (snow, lights, Santa)
+/// and Happy New Year (fireworks, a greeting), each with the first and last day it shows. A theme
+/// with no row uses its defaults (packages/utils/src/seasonal-themes.ts), switched on for the root
+/// platform only. Read by /api/seasonal-themes and the mobile app.
+model SeasonalTheme {
+    platformId String
+    platform   Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+    /// "christmas" | "newYear"
+    theme      String
+    enabled    Boolean
+    startsOn   DateTime @db.Date
+    endsOn     DateTime @db.Date
+    updatedAt  DateTime @updatedAt
+
+    @@id([platformId, theme])
 }
 
 /// History of every platform a user has used (first and last seen).

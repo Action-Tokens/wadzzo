@@ -2,6 +2,7 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 
 import { authorizeCredentials } from "@wadzzo/auth";
+import { db } from "@wadzzo/db/server";
 import { signEntryUpload } from "@wadzzo/storage";
 import { authCredentialSchema } from "@wadzzo/wallet/shared";
 
@@ -10,6 +11,7 @@ import { followBrand } from "./follow";
 import { HttpError, clientIp, rateLimit } from "./http";
 import { signMobileToken } from "./token";
 import { appVersionInfo } from "./version";
+import { currentSeasonalThemes } from "../../shared/seasonal-themes";
 
 /**
  * ── /api/mobile/v1 route table ─────────────────────────────────────────────
@@ -311,6 +313,14 @@ export const ROUTES: Route[] = [
       rateLimit(`collect:${session!.user.id}`, 30, 60_000);
       return caller.trails.claimReward({ id: params.id! });
     },
+  },
+
+  // ── Seasonal decorations (Christmas, New Year), as set on Admin › Platforms ──
+  {
+    method: "GET",
+    path: "/seasonal-themes",
+    auth: "none",
+    handler: () => currentSeasonalThemes(db),
   },
 
   // ── Marketplace (read-only: buying happens in the marketplace app) ───────

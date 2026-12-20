@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { env } from "~/env";
 
+import { HolidayEffects } from "@wadzzo/ui/components/holiday-effects";
 import { sharedThemeSeedScript } from "@wadzzo/ui/lib/shared-theme";
 
 import { THEME_STORAGE_KEY } from "~/components/shell/theme-storage-key";
@@ -52,6 +53,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <Providers>{children}</Providers>
+        <HolidayEffects />
       </body>
     </html>
   );

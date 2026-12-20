@@ -28,6 +28,7 @@ import { formatTokenShort } from "~/lib/money";
 import { WadzzoMark } from "~/ui/wadzzo-mark";
 import { useSidebarCollapsed } from "~/hooks/use-sidebar-collapsed";
 import { cn } from "@wadzzo/ui/lib/cn";
+import { HolidayToggle } from "@wadzzo/ui/components/holiday-effects";
 import { api } from "~/utils/api";
 import { truncateMiddle } from "@wadzzo/utils/string";
 
@@ -428,7 +429,10 @@ function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
       )}
       {signedIn && <ProfileRow onNavigate={onNavigate} />}
       <div className="flex items-center justify-between gap-2">
-        <ThemeSwitch />
+        <div className="flex items-center gap-1.5">
+          <ThemeSwitch />
+          <HolidayToggle className="bg-side-ink/10 text-side-ink/60 hover:text-side-ink data-on:bg-[#c62828] data-on:text-white flex size-7 shrink-0 items-center justify-center rounded-full transition-colors" iconClassName="size-3" />
+        </div>
         <div className="flex gap-1">
           {SOCIALS.map((so) => (
             <a
@@ -667,6 +671,7 @@ function SidebarRail() {
           <Store className="size-5" strokeWidth={2.4} />
         </a>
         <ThemeSwitch vertical />
+        <HolidayToggle className="text-side-ink/70 hover:bg-side-ink/10 hover:text-side-ink data-on:text-[#e53935] flex size-10 items-center justify-center rounded-full transition-colors" iconClassName="size-4" />
       </div>
     </div>
   );

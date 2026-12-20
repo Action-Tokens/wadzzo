@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { Camera, Coins, Footprints, Frame, LogOut, MonitorSmartphone, Moon, Pencil, Ruler, Sun, Trash2, Users, Vibrate, Volume2, Wallet, Zap, type LucideIcon } from "lucide-react-native";
+import { Camera, Coins, Footprints, Frame, LogOut, MonitorSmartphone, Moon, Pencil, Ruler, Snowflake, Sparkles, Sun, Trash2, Users, Vibrate, Volume2, Wallet, Zap, type LucideIcon } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ import { RARITY_META, RARITY_ORDER } from "~/lib/ar/rarity";
 import type { ArSettings } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
 import { pickFromLibrary } from "~/lib/media";
+import { useHolidayPreference, useSeasonalTheme } from "~/lib/seasonal";
 import { useDistanceUnits, useUnitsPreference, type DistanceUnits } from "~/lib/units";
 import { useColors, useResolvedTheme, useThemePreference, type ThemePreference } from "~/theme/theme";
 
@@ -195,6 +196,7 @@ function SignedIn() {
             </View>
           </Bevel>
           <UnitsSetting />
+          <HolidaySetting />
         </Section>
 
         {/* Settings */}
@@ -234,6 +236,26 @@ function SignedIn() {
       <EditProfileSheet open={editOpen} onClose={() => setEditOpen(false)} />
       <DeleteAccountSheet open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </View>
+  );
+}
+
+/** Holiday decorations on or off, shown only while Christmas or New Year is on (lib/seasonal). */
+function HolidaySetting() {
+  const theme = useSeasonalTheme();
+  const on = useHolidayPreference((s) => s.enabled);
+  const setEnabled = useHolidayPreference((s) => s.setEnabled);
+  if (!theme) return null;
+  return (
+    <Bevel className="mt-2.5 rounded-ar" style={{ borderRadius: 16 }}>
+      <Pressable onPress={() => setEnabled(!on)} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel="Holiday decorations" className="flex-row items-start gap-3 p-3.5">
+        <IconTile icon={theme === "newYear" ? Sparkles : Snowflake} on={on} />
+        <View className="min-w-0 flex-1">
+          <Text className="font-hud text-[12.5px] font-bold uppercase tracking-[1.2px] text-ar-text">Holiday decorations</Text>
+          <Text className="mt-1 text-[11.5px] leading-5 text-ar-faint">{theme === "newYear" ? "Fireworks and a New Year greeting over the app." : "Snow, lights and Santa's sleigh over the app."}</Text>
+        </View>
+        <Switch on={on} />
+      </Pressable>
+    </Bevel>
   );
 }
 

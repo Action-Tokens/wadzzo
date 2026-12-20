@@ -15,7 +15,13 @@ import {
   Users,
   Frame,
   Contrast,
+  Snowflake,
 } from "lucide-react";
+import {
+  setHolidayEffectsEnabled,
+  useHolidayEffectsEnabled,
+  useHolidaySeason,
+} from "@wadzzo/ui/components/holiday-effects";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "~/lib/navigation";
@@ -416,6 +422,8 @@ export default function ProfileScreen() {
               );
             })}
 
+            <HolidaySetting />
+
             <MuralLayerSetting />
 
             {SHOW_FEEDBACK_TEST && <FeedbackTest />}
@@ -558,6 +566,43 @@ function ReadoutRow({ label, ok, value }: { label: string; ok: boolean; value: s
       <dt className="font-hud text-ar-faint font-semibold tracking-[0.1em] uppercase">{label}</dt>
       <dd className={cn("font-medium", ok ? "text-ar-green-hot" : "text-ar-dim")}>{value}</dd>
     </div>
+  );
+}
+
+/** Holiday decorations (snow, lights, Santa) on or off; shown only in the season. Saved on this device. */
+function HolidaySetting() {
+  const on = useHolidayEffectsEnabled();
+  const inSeason = useHolidaySeason();
+  if (!inSeason) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => setHolidayEffectsEnabled(!on)}
+      aria-pressed={on}
+      className="flex w-full items-start gap-3 p-3.5 text-left"
+    >
+      <span
+        className={cn(
+          "mt-[1px] flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border transition-colors",
+          on
+            ? "border-ar-accent/50 bg-ar-accent/14 text-ar-accent-hot"
+            : "border-ar-line text-ar-faint bg-white/[0.04]",
+        )}
+      >
+        <Snowflake size={15} strokeWidth={2.2} />
+      </span>
+
+      <span className="min-w-0 flex-1">
+        <span className="font-hud text-ar-text block text-[12.5px] font-bold tracking-[0.1em] uppercase">
+          Holiday decorations
+        </span>
+        <span className="text-ar-faint mt-1 block text-[11.5px] leading-relaxed">
+          Snow, twinkling lights and Santa&apos;s sleigh over the app, until 6 January.
+        </span>
+      </span>
+
+      <Switch on={on} />
+    </button>
   );
 }
 

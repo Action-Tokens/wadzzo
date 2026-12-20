@@ -21,6 +21,7 @@
     "@wadzzo/utils": "workspace:*",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
+    "lottie-web": "catalog:",
     "lucide-react": "catalog:",
     "radix-ui": "catalog:",
     "react-day-picker": "catalog:",

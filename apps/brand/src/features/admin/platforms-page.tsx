@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Loader2, Map as MapIcon, Pencil, Plus } from "lucide-react";
+import { Building2, Loader2, Map as MapIcon, Pencil, Plus, Snowflake } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import toast from "react-hot-toast";
@@ -21,6 +21,8 @@ import { Field } from "~/ui/form-page";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { api, type RouterOutputs } from "~/utils/api";
+
+import { PlatformSeasonsDialog, seasonSummary } from "./platform-seasons-dialog";
 
 type Platform = RouterOutputs["admin"]["platforms"]["list"][number];
 type Form = {
@@ -49,6 +51,10 @@ export default function PlatformsPage() {
     refetchOnWindowFocus: false,
   });
   const [editing, setEditing] = useState<{ form: Form; isNew: boolean } | null>(null);
+  const seasons = api.admin.platforms.seasonalThemes.useQuery(undefined, {
+    refetchOnWindowFocus: false,
+  });
+  const [decorating, setDecorating] = useState<Platform | null>(null);
   const router = useRouter();
   const utils = api.useUtils();
   const makeBase = api.maps.custom.create.useMutation();
@@ -137,6 +143,14 @@ export default function PlatformsPage() {
       cell: (p) => n(p.stats.admins),
     },
     {
+      id: "seasons",
+      header: "Holidays",
+      skeleton: "pill",
+      cell: (p) => (
+        <span className="text-muted-foreground text-xs">{seasonSummary(seasons.data?.[p.id])}</span>
+      ),
+    },
+    {
       id: "status",
       header: "Status",
       skeleton: "pill",
@@ -178,6 +192,14 @@ export default function PlatformsPage() {
             onSelect: () => void designBase(p),
           },
           {
+            label: "Holiday decorations",
+            icon: Snowflake,
+            onSelect: () => {
+              if (seasons.data?.[p.id]) setDecorating(p);
+              else toast.error("Couldn't load the holiday decorations");
+            },
+          },
+          {
             label: "Edit",
             icon: Pencil,
             onSelect: () =>
@@ -201,6 +223,14 @@ export default function PlatformsPage() {
           description: "Run the multi-platform migration to create Wadzzo's own platform.",
         }}
       />
+
+      {decorating && seasons.data?.[decorating.id] && (
+        <PlatformSeasonsDialog
+          platform={decorating}
+          saved={seasons.data[decorating.id]!}
+          onClose={() => setDecorating(null)}
+        />
+      )}
 
       {editing && (
         <PlatformDialog
