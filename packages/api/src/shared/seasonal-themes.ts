@@ -8,8 +8,9 @@ import {
 } from "@wadzzo/utils/seasonal-themes";
 
 /**
- * Seasonal themes (Christmas, Happy New Year) per platform: a super admin switches them on and
- * sets their dates on Admin › Platforms; the sites read them from `/api/seasonal-themes` and the
+ * Seasonal themes (Christmas, Happy New Year) per platform: admins switch them on and set their
+ * dates on Admin › Holidays (Wadzzo's portal: every platform's, also on Admin › Platforms; a
+ * partner platform's portal: its own); the sites read them from `/api/seasonal-themes` and the
  * mobile app from `/api/mobile/v1/seasonal-themes`. Rules and defaults live in
  * @wadzzo/utils/seasonal-themes. A platform with no rows yet shows the default dates, switched on
  * for the root platform (Wadzzo) only, so a sub-platform opts in.
@@ -35,21 +36,31 @@ export async function readSeasonalThemes(
   return seasonalThemesFromRows(rows, defaultsOnFor(platformId, isRoot ?? platform?.isRoot));
 }
 
-/** Every platform's themes, for the Platforms admin page. */
-export async function readAllSeasonalThemes(db: Db): Promise<Record<string, SeasonalThemes>> {
+/**
+ * The platforms whose themes this portal's admins may set, with their themes: every platform on
+ * Wadzzo's portal (root first), only its own on a partner platform's portal
+ * (`canEditPlatformSeasons`).
+ */
+export async function readEditableSeasonalThemes(
+  db: Db,
+  portal: { id: string; isRoot: boolean },
+): Promise<{ id: string; name: string; isRoot: boolean; themes: SeasonalThemes }[]> {
+  const only = portal.isRoot ? undefined : portal.id;
   const [platforms, rows] = await Promise.all([
-    db.platform.findMany({ select: { id: true, isRoot: true } }),
-    db.seasonalTheme.findMany(),
+    db.platform.findMany({
+      where: only ? { id: only } : undefined,
+      select: { id: true, name: true, isRoot: true },
+      orderBy: [{ isRoot: "desc" }, { name: "asc" }],
+    }),
+    db.seasonalTheme.findMany({ where: only ? { platformId: only } : undefined }),
   ]);
-  return Object.fromEntries(
-    platforms.map((platform) => [
-      platform.id,
-      seasonalThemesFromRows(
-        rows.filter((row) => row.platformId === platform.id),
-        platform.isRoot,
-      ),
-    ]),
-  );
+  return platforms.map((platform) => ({
+    ...platform,
+    themes: seasonalThemesFromRows(
+      rows.filter((row) => row.platformId === platform.id),
+      platform.isRoot,
+    ),
+  }));
 }
 
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);

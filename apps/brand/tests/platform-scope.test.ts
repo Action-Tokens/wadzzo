@@ -93,16 +93,22 @@ describe("admin nav", () => {
       .flatMap((g) => g.items)
       .map((i) => i.href);
 
-  it("shows platform management and the audit log only to Wadzzo admins", () => {
-    for (const href of ["/admin/platforms", "/admin/audit"]) {
+  it("shows platform management and app releases only to Wadzzo admins on Wadzzo's portal", () => {
+    for (const href of ["/admin/platforms", "/admin/app-releases"]) {
       expect(adminItems(true)).toContain(href);
       expect(adminItems(false)).not.toContain(href);
     }
   });
 
-  it("keeps the everyday admin pages for every admin", () => {
+  it("keeps the everyday admin pages, the audit log and holidays for every admin", () => {
     expect(adminItems(false)).toEqual(
-      expect.arrayContaining(["/admin/creators", "/admin/users", "/admin/pins"]),
+      expect.arrayContaining([
+        "/admin/creators",
+        "/admin/users",
+        "/admin/pins",
+        "/admin/audit",
+        "/admin/holidays",
+      ]),
     );
   });
 });

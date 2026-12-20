@@ -89,9 +89,12 @@ describe("Wadzzo (root) admin", () => {
     expect(await panel(ctxFor(CLINTON, WADZZO) as never)).toBe("ok");
   });
 
-  it("can use Wadzzo-only controls (platforms, audit log) on any site", async () => {
+  it("uses Wadzzo-only controls (platforms, app releases) on Wadzzo's own portal", async () => {
     expect(await platforms(ctxFor(WADZZO, WADZZO) as never)).toBe("ok");
-    expect(await platforms(ctxFor(CLINTON, WADZZO) as never)).toBe("ok");
+  });
+
+  it("works as a Clinton admin on Clinton's portal: no Wadzzo-only controls there", async () => {
+    await expect(platforms(ctxFor(CLINTON, WADZZO) as never)).rejects.toMatchObject(refused);
   });
 });
 

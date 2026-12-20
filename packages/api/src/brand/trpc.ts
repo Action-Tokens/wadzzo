@@ -1,5 +1,9 @@
 import { AppError, ErrorCodes } from "@wadzzo/errors";
-import { brandWorksOnPlatform, canAdminPlatform } from "@wadzzo/platform/scope";
+import {
+  brandWorksOnPlatform,
+  canAdminPlatform,
+  hasSuperAdminPowers,
+} from "@wadzzo/platform/scope";
 
 import {
   createCallerFactory,
@@ -29,12 +33,14 @@ export const adminProcedure = publicProcedure.use(async ({ ctx, next }) => {
     ctx: {
       // infers the `session` as non-nullable
       session: { ...ctx.session, user: ctx.session.user },
-      isSuperAdmin: admin.platform.isRoot,
+      // Wadzzo-wide powers only on Wadzzo's own portal: elsewhere a Wadzzo admin works as that
+      // platform's admin.
+      isSuperAdmin: hasSuperAdminPowers(admin, ctx.platform),
     },
   });
 });
 
-/** Wadzzo (root-platform) admins, on any platform's site: platform management, audit log, cross-platform admin. */
+/** Wadzzo (root-platform) admins on Wadzzo's own portal: platform management, app releases, cross-platform admin. */
 export const superAdminProcedure = adminProcedure.use(({ ctx, next }) => {
   if (!ctx.isSuperAdmin) {
     throw new AppError(ErrorCodes.AUTH_ADMIN_ONLY, { message: "Wadzzo admin access required" });

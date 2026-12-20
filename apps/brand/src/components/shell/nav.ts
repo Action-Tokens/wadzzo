@@ -22,6 +22,7 @@ import {
   Radar,
   ImagePlus,
   ScrollText,
+  Snowflake,
   type LucideIcon,
   MapPinned,
   LayoutTemplate,
@@ -155,8 +156,8 @@ export const ADMIN_NAV: NavGroup = {
       label: "Audit log",
       shortLabel: "Audit",
       icon: ScrollText,
-      superAdmin: true,
     },
+    { href: "/admin/holidays", label: "Holidays", icon: Snowflake },
     {
       href: "/admin/platforms",
       label: "Platforms",

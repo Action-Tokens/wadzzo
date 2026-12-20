@@ -4,6 +4,7 @@ import { getPlatformAdmin } from "../../access";
 import { createTRPCRouter, protectedProcedure, adminProcedure } from "../../trpc";
 import { logAudit } from "@wadzzo/platform/server";
 import { isInPlatformScope, platformScope } from "@wadzzo/platform/server";
+import { hasSuperAdminPowers } from "@wadzzo/platform/scope";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
 export const adminRouter = createTRPCRouter({
@@ -13,8 +14,9 @@ export const adminRouter = createTRPCRouter({
     if (admin) {
       return {
         ...admin,
-        // A Wadzzo admin has full control on every platform's site.
-        isSuperAdmin: admin.platform.isRoot,
+        // Wadzzo-wide powers only on Wadzzo's own portal; on a partner platform's portal a
+        // Wadzzo admin works as that platform's admin.
+        isSuperAdmin: hasSuperAdminPowers(admin, ctx.platform),
         platform: {
           id: ctx.platform.id,
           name: ctx.platform.name,

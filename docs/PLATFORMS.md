@@ -25,3 +25,11 @@ A platform (Wadzzo, Clinton County, ...) is _configuration_, never a branch.
 - `pnpm sync:platform` (run by `predev`/`prebuild`) writes `src/styles/platform-theme.css` and `public/platform/**`. Both are generated and git-ignored.
 - Code reads `platformBranding` from `@wadzzo/platform/branding`; there is no `if (slug === ...)` in components.
 - Server code scopes queries with `platformScope(ctx)` and creates rows with `platformId` (guarded by `packages/api/src/brand/__tests__/platform-stamping.test.ts`).
+
+## Who can do what in the brand portal
+
+The portal decides, not the account: Wadzzo is the main platform and its portal manages every platform; a partner platform's portal (Clinton County) is that platform's alone.
+
+- **Wadzzo's portal**: Wadzzo admins have every power (`hasSuperAdminPowers` in `@wadzzo/platform/scope`): Platforms, App releases, the platform picker on Users, Creators, Pin review, Event finder, Home area and the Audit log, deleting users and assets, other platforms' admins, and every platform's Holidays.
+- **A partner platform's portal**: everyone, Wadzzo admins included, works as that platform's admin. Its own rows only, no platform picker, no Platforms or App releases; its own Audit log entries and its own Holidays (`canEditPlatformSeasons`).
+- A partner platform's own admins can't open Wadzzo's portal (`canAdminPlatform`).

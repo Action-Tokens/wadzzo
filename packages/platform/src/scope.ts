@@ -45,6 +45,27 @@ export function canAdminPlatform(
 }
 
 /**
+ * Wadzzo-wide admin powers (platform management, app releases, the platform picker, deleting
+ * users and assets, other platforms' admins and holidays): a root-platform (Wadzzo) admin, on the
+ * root platform's own portal. On a partner platform's portal everyone, Wadzzo admins included,
+ * works as that platform's admin and sees only its rows.
+ */
+export function hasSuperAdminPowers(
+  admin: { platform: { isRoot: boolean } },
+  platform: ScopePlatform,
+) {
+  return admin.platform.isRoot && platform.isRoot;
+}
+
+/**
+ * Whether this portal's admins may set `platformId`'s holiday decorations: Wadzzo's portal sets
+ * every platform's, a partner platform's portal only its own.
+ */
+export function canEditPlatformSeasons(platform: ScopePlatform, platformId: string) {
+  return platform.isRoot || platform.id === platformId;
+}
+
+/**
  * Whether a brand of `brandPlatformId` may work in this deployment's brand
  * portal: its own platform's portal, or the root (Wadzzo) portal, where every
  * platform's brands can manage and drop pins (the pins keep the brand's own

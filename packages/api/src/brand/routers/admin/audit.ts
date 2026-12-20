@@ -1,16 +1,19 @@
 import type { Prisma } from "@wadzzo/db";
 import { z } from "zod";
 
-import { createTRPCRouter, superAdminProcedure } from "../../trpc";
+import { platformScope } from "@wadzzo/platform/scope";
+
+import { adminProcedure, createTRPCRouter } from "../../trpc";
 
 /**
- * Admin › Audit log: Wadzzo's oversight of every platform (sign-ups, platform joins,
- * admin actions). Partner platforms' admins don't see it.
+ * Admin › Audit log (sign-ups, platform joins, admin actions). On Wadzzo's portal every
+ * platform's, narrowed by the platform picker; on a partner platform's portal only its own.
  */
 export const auditRouter = createTRPCRouter({
-  list: superAdminProcedure
+  list: adminProcedure
     .input(
       z.object({
+        /** The platform picker (Wadzzo's portal only; ignored elsewhere). */
         platformId: z.string().optional(),
         /** prefix, e.g. "brand." or "user.signup" */
         action: z.string().trim().max(60).optional(),
@@ -20,7 +23,7 @@ export const auditRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const platformId = input.platformId;
+      const { platformId } = platformScope(ctx, input.platformId);
       const where: Prisma.AuditLogWhereInput = {
         ...(platformId ? { OR: [{ platformId }, { targetPlatformId: platformId }] } : {}),
         ...(input.action ? { action: { startsWith: input.action } } : {}),

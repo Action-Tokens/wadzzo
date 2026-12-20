@@ -2,9 +2,10 @@ import { z } from "zod";
 
 import { adminProcedure, createTRPCRouter, superAdminProcedure } from "../../trpc";
 import { logAudit } from "@wadzzo/platform/server";
+import { canEditPlatformSeasons } from "@wadzzo/platform/scope";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
-import { readAllSeasonalThemes, saveSeasonalThemes } from "../../../shared/seasonal-themes";
+import { readEditableSeasonalThemes, saveSeasonalThemes } from "../../../shared/seasonal-themes";
 
 const PlatformInput = z.object({
   /** slug; must equal the deployment's PLATFORM_SLUG */
@@ -112,11 +113,16 @@ export const platformsRouter = createTRPCRouter({
       return platform;
     }),
 
-  /** Christmas and New Year decorations for every platform (shared/seasonal-themes). */
-  seasonalThemes: superAdminProcedure.query(({ ctx }) => readAllSeasonalThemes(ctx.db)),
+  /**
+   * Christmas and New Year decorations of the platforms this portal may set: every platform's on
+   * Wadzzo's portal, only its own on a partner platform's (shared/seasonal-themes).
+   */
+  seasonalThemes: adminProcedure.query(({ ctx }) =>
+    readEditableSeasonalThemes(ctx.db, ctx.platform),
+  ),
 
   /** Switch a platform's Christmas and New Year decorations on or off and set their dates. */
-  saveSeasonalThemes: superAdminProcedure
+  saveSeasonalThemes: adminProcedure
     .input(
       z.object({
         platformId: PlatformInput.shape.id,
@@ -126,6 +132,10 @@ export const platformsRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { platformId, ...themes } = input;
+      if (!canEditPlatformSeasons(ctx.platform, platformId))
+        throw new AppError(ErrorCodes.AUTH_ADMIN_ONLY, {
+          message: "This portal can only set its own platform's holiday decorations.",
+        });
       const existing = await ctx.db.platform.findUnique({
         where: { id: platformId },
         select: { id: true },

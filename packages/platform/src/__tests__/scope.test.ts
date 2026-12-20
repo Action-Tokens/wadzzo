@@ -4,6 +4,8 @@ import {
   assertInPlatformScope,
   brandWorksOnPlatform,
   canAdminPlatform,
+  canEditPlatformSeasons,
+  hasSuperAdminPowers,
   isInPlatformScope,
   platformScope,
   relationScope,
@@ -53,6 +55,23 @@ describe("who may manage a platform", () => {
     expect(canAdminPlatform(clintonAdmin, clinton.platform)).toBe(true);
     expect(canAdminPlatform(clintonAdmin, root.platform)).toBe(false);
     expect(canAdminPlatform(rootAdmin, clinton.platform)).toBe(true);
+  });
+
+  it("Wadzzo-wide powers only on Wadzzo's own portal, and only for Wadzzo admins", () => {
+    const clintonAdmin = { platformId: "clintoncounty", platform: { isRoot: false } };
+    const rootAdmin = { platformId: "wadzzo", platform: { isRoot: true } };
+    expect(hasSuperAdminPowers(rootAdmin, root.platform)).toBe(true);
+    // On Clinton's portal a Wadzzo admin works as a Clinton admin.
+    expect(hasSuperAdminPowers(rootAdmin, clinton.platform)).toBe(false);
+    expect(hasSuperAdminPowers(clintonAdmin, clinton.platform)).toBe(false);
+    expect(hasSuperAdminPowers(clintonAdmin, root.platform)).toBe(false);
+  });
+
+  it("Wadzzo's portal sets every platform's holidays, Clinton's only Clinton's", () => {
+    expect(canEditPlatformSeasons(root.platform, "wadzzo")).toBe(true);
+    expect(canEditPlatformSeasons(root.platform, "clintoncounty")).toBe(true);
+    expect(canEditPlatformSeasons(clinton.platform, "clintoncounty")).toBe(true);
+    expect(canEditPlatformSeasons(clinton.platform, "wadzzo")).toBe(false);
   });
 
   it("brands work on their own platform's portal or the root portal", () => {

@@ -54,6 +54,7 @@ export default function PlatformsPage() {
   const seasons = api.admin.platforms.seasonalThemes.useQuery(undefined, {
     refetchOnWindowFocus: false,
   });
+  const seasonsById = new Map(seasons.data?.map((s) => [s.id, s.themes]));
   const [decorating, setDecorating] = useState<Platform | null>(null);
   const router = useRouter();
   const utils = api.useUtils();
@@ -147,7 +148,9 @@ export default function PlatformsPage() {
       header: "Holidays",
       skeleton: "pill",
       cell: (p) => (
-        <span className="text-muted-foreground text-xs">{seasonSummary(seasons.data?.[p.id])}</span>
+        <span className="text-muted-foreground text-xs">
+          {seasonSummary(seasonsById.get(p.id))}
+        </span>
       ),
     },
     {
@@ -195,7 +198,7 @@ export default function PlatformsPage() {
             label: "Holiday decorations",
             icon: Snowflake,
             onSelect: () => {
-              if (seasons.data?.[p.id]) setDecorating(p);
+              if (seasonsById.has(p.id)) setDecorating(p);
               else toast.error("Couldn't load the holiday decorations");
             },
           },
@@ -224,10 +227,10 @@ export default function PlatformsPage() {
         }}
       />
 
-      {decorating && seasons.data?.[decorating.id] && (
+      {decorating && seasonsById.has(decorating.id) && (
         <PlatformSeasonsDialog
           platform={decorating}
-          saved={seasons.data[decorating.id]!}
+          saved={seasonsById.get(decorating.id)!}
           onClose={() => setDecorating(null)}
         />
       )}
