@@ -1,0 +1,23 @@
+# Local development database only (`pnpm db:up`, then `pnpm db:setup`). Never point a
+# deployment at it; `db:setup` refuses anything but a database on this computer.
+# Postgres 16, as on the server.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: wadzzo-dev-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wadzzo
+      POSTGRES_PASSWORD: wadzzo
+      POSTGRES_DB: wadzzo_dev
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - wadzzo-dev-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wadzzo -d wadzzo_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  wadzzo-dev-pgdata:

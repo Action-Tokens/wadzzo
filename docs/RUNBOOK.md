@@ -50,10 +50,17 @@ Real values are git-ignored (`.env`, `.env.*`); only `.env.example` is tracked. 
 
 ### 3.1 Database
 
-| Option                         | How                                                                                                                                                        | When                                    |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| **Embedded** (`pnpm db:local`) | Postgres on `127.0.0.1:54329`, the schema from `packages/db`, and the two platform rows (`wadzzo`, `clintoncounty`). **In memory**: gone when you stop it. | quick checks, tests by hand, no network |
-| A development database         | `DATABASE_URL` in the app's `.env.local`                                                                                                                   | working with realistic data             |
+| Option                                          | How                                                                                                                                                                                                                                                       | When                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| **Embedded** (`pnpm db:local`)                  | Postgres on `127.0.0.1:54329`, the schema from `packages/db`, and the two platform rows (`wadzzo`, `clintoncounty`). **In memory**: gone when you stop it.                                                                                                | quick checks, tests by hand, no network    |
+| **Docker** (`pnpm db:up`, then `pnpm db:setup`) | Postgres 16 on `127.0.0.1:55433`, database `wadzzo_dev` (user and password `wadzzo`). `db:setup` creates the tables from `packages/db` and the two platform rows; run it again after a schema change. **Kept** between restarts; `pnpm db:down` stops it. | everyday development, several apps at once |
+| A development database                          | `DATABASE_URL` in the app's `.env.local`                                                                                                                                                                                                                  | working with realistic data                |
+
+For the Docker one put this in each app's `.env.development.local` (git-ignored; it wins over `.env.development` in `next dev`):
+
+```
+DATABASE_URL="postgresql://wadzzo:wadzzo@127.0.0.1:55433/wadzzo_dev"
+```
 
 For the embedded one use:
 
