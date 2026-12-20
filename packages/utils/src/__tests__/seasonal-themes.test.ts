@@ -49,7 +49,9 @@ describe("activeSeasonalTheme", () => {
   });
 
   it("shows nothing when switched off or unknown", () => {
-    expect(activeSeasonalTheme(defaultSeasonalThemes(false, on(2026, 12, 1)), on(2026, 12, 20))).toBeNull();
+    expect(
+      activeSeasonalTheme(defaultSeasonalThemes(false, on(2026, 12, 1)), on(2026, 12, 20)),
+    ).toBeNull();
     expect(activeSeasonalTheme(null, on(2026, 12, 20))).toBeNull();
   });
 });
@@ -69,8 +71,16 @@ describe("seasonalThemesFromRows", () => {
       true,
       on(2026, 12, 20),
     );
-    expect(themes.newYear).toEqual({ enabled: false, startsOn: "2026-12-30", endsOn: "2027-01-02" });
-    expect(themes.christmas).toEqual({ enabled: true, startsOn: "2026-12-01", endsOn: "2027-01-06" });
+    expect(themes.newYear).toEqual({
+      enabled: false,
+      startsOn: "2026-12-30",
+      endsOn: "2027-01-02",
+    });
+    expect(themes.christmas).toEqual({
+      enabled: true,
+      startsOn: "2026-12-01",
+      endsOn: "2027-01-06",
+    });
   });
 });
 
@@ -82,9 +92,15 @@ describe("newYearGreetingYear", () => {
 
 describe("validSeasonalThemeDates", () => {
   it("wants real days with the end on or after the start", () => {
-    expect(validSeasonalThemeDates({ enabled: true, startsOn: "2026-12-01", endsOn: "2026-12-01" })).toBe(true);
-    expect(validSeasonalThemeDates({ enabled: true, startsOn: "2026-12-02", endsOn: "2026-12-01" })).toBe(false);
-    expect(validSeasonalThemeDates({ enabled: true, startsOn: "Dec 1", endsOn: "2026-12-01" })).toBe(false);
+    expect(
+      validSeasonalThemeDates({ enabled: true, startsOn: "2026-12-01", endsOn: "2026-12-01" }),
+    ).toBe(true);
+    expect(
+      validSeasonalThemeDates({ enabled: true, startsOn: "2026-12-02", endsOn: "2026-12-01" }),
+    ).toBe(false);
+    expect(
+      validSeasonalThemeDates({ enabled: true, startsOn: "Dec 1", endsOn: "2026-12-01" }),
+    ).toBe(false);
   });
 });
 

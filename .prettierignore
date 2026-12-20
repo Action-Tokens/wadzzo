@@ -14,3 +14,5 @@ apps/*/AGENTS.md
 apps/*/CLAUDE.md
 apps/*/changelog.json
 apps/*/README.md
+# Lottie animations: data, minified on purpose
+packages/ui/src/assets/*.json

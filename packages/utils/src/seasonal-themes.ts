@@ -79,7 +79,9 @@ export function seasonalThemesFromRows(
 
 /** Whether a theme's dates are valid days with the end on or after the start. */
 export function validSeasonalThemeDates(setting: SeasonalThemeSetting): boolean {
-  return DAY.test(setting.startsOn) && DAY.test(setting.endsOn) && setting.startsOn <= setting.endsOn;
+  return (
+    DAY.test(setting.startsOn) && DAY.test(setting.endsOn) && setting.startsOn <= setting.endsOn
+  );
 }
 
 /** Whether a theme is switched on and today falls within its dates. */

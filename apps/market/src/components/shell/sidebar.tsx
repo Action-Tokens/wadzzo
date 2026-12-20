@@ -431,7 +431,10 @@ function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <ThemeSwitch />
-          <HolidayToggle className="bg-side-ink/10 text-side-ink/60 hover:text-side-ink data-on:bg-[#c62828] data-on:text-white flex size-7 shrink-0 items-center justify-center rounded-full transition-colors" iconClassName="size-3" />
+          <HolidayToggle
+            className="bg-side-ink/10 text-side-ink/60 hover:text-side-ink flex size-7 shrink-0 items-center justify-center rounded-full transition-colors data-on:bg-[#c62828] data-on:text-white"
+            iconClassName="size-3"
+          />
         </div>
         <div className="flex gap-1">
           {SOCIALS.map((so) => (
@@ -671,7 +674,10 @@ function SidebarRail() {
           <Store className="size-5" strokeWidth={2.4} />
         </a>
         <ThemeSwitch vertical />
-        <HolidayToggle className="text-side-ink/70 hover:bg-side-ink/10 hover:text-side-ink data-on:text-[#e53935] flex size-10 items-center justify-center rounded-full transition-colors" iconClassName="size-4" />
+        <HolidayToggle
+          className="text-side-ink/70 hover:bg-side-ink/10 hover:text-side-ink flex size-10 items-center justify-center rounded-full transition-colors data-on:text-[#e53935]"
+          iconClassName="size-4"
+        />
       </div>
     </div>
   );

@@ -126,7 +126,11 @@ export function MapControls({
           <>
             <span aria-hidden className="bg-ar-line mx-2.5 h-px" />
             <HolidayToggle
-              className={cn(key, idle, "data-on:text-ar-green-hot data-on:drop-shadow-[0_0_8px_hsl(var(--ar-green)/0.9)]")}
+              className={cn(
+                key,
+                idle,
+                "data-on:text-ar-green-hot data-on:drop-shadow-[0_0_8px_hsl(var(--ar-green)/0.9)]",
+              )}
               iconClassName="size-[18px]"
             />
           </>

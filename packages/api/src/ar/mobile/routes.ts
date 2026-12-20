@@ -58,7 +58,11 @@ const idParam = (ctx: Ctx, key: string) => {
 const ip = clientIp;
 
 // `units` (added later; older builds don't send it): the fan's choice, for the "too far" message.
-const collectBody = z.object({ lat: z.number(), lng: z.number(), units: z.enum(["metric", "imperial"]).optional() });
+const collectBody = z.object({
+  lat: z.number(),
+  lng: z.number(),
+  units: z.enum(["metric", "imperial"]).optional(),
+});
 const marketKind = z.enum(["all", "drops", "resale"]);
 const marketSort = z.enum(["new", "price_asc", "price_desc"]);
 const followBody = z.object({ signedXdr: z.string().min(1).optional() }).optional();
@@ -221,7 +225,8 @@ export const ROUTES: Route[] = [
     path: "/maps",
     auth: "optional",
     // `?creatorId=` (added later): one brand's maps for its page, its live map as defaultId.
-    handler: ({ caller, query }) => (query.creatorId ? caller.maps.list({ creatorId: query.creatorId }) : caller.maps.list()),
+    handler: ({ caller, query }) =>
+      query.creatorId ? caller.maps.list({ creatorId: query.creatorId }) : caller.maps.list(),
   },
   // The base look (docs/layers, layer designs): `{ id, version, has3d }` or null for the app's
   // own map. `?creatorId=` → that brand's base look first (a brand page's map).
@@ -229,7 +234,8 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/maps/base",
     auth: "optional",
-    handler: ({ caller, query }) => (query.creatorId ? caller.maps.base({ creatorId: query.creatorId }) : caller.maps.base()),
+    handler: ({ caller, query }) =>
+      query.creatorId ? caller.maps.base({ creatorId: query.creatorId }) : caller.maps.base(),
   },
   // Before /pins/:id — both are two segments and the first match wins.
   {
