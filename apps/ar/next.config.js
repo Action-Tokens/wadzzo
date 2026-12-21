@@ -111,6 +111,13 @@ const config = {
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
   },
 
+  async redirects() {
+    return [
+      // A short link to the account deletion steps, for the app stores and support.
+      { source: "/delete-account", destination: "/profile?delete=1", permanent: false },
+    ];
+  },
+
   async rewrites() {
     return [
       {

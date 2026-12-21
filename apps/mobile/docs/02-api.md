@@ -41,7 +41,7 @@ wadzzoAR/src/
 | POST | `/auth/session` | – | One of the credential shapes below → `{ token, expiresAt, user }` |
 | GET | `/auth/me` | ✓ | → `{ user }` |
 | DELETE | `/auth/session` | ✓ | No-op on the server (no revocation, by decision); the app clears its token. Kept so revocation can be added later without an app change. |
-| DELETE | `/me` | ✓ | **Account deletion** (App Store rule 5.1.1(v)). Mirrors wadzz0 `api/game/user/delete-user`. |
+| DELETE | `/me` | ✓ | **Account deletion** (App Store rule 5.1.1(v), Google Play). Removes every linked login and the account (`shared/delete-account` in packages/api; the website and Admin › Users use it too). An account that runs a brand, or whose wallet we hold and isn't empty, is refused with a message to show. What is deleted and kept is public on app.wadzzo.com/profile (`/delete-account` goes straight to it). |
 
 Not a wadzzoAR endpoint, but part of sign-in: the app itself calls the
 accounts service's `GET /api/account_xdr?email=` after email/Google/Apple

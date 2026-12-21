@@ -16,6 +16,7 @@ import {
   Frame,
   Contrast,
   Snowflake,
+  Trash2,
 } from "lucide-react";
 import {
   setHolidayEffectsEnabled,
@@ -24,11 +25,17 @@ import {
 } from "@wadzzo/ui/components/holiday-effects";
 import { motion } from "framer-motion";
 import Link from "next/link";
-import { useRouter } from "~/lib/navigation";
+import { useQueryParams, useRouter } from "~/lib/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { HoloCard } from "~/components/cards/HoloCard";
 import { MuralPackSettings } from "~/components/murals/MuralPackSettings";
+import {
+  DELETE_INFO_ID,
+  DeleteAccountDetails,
+  DeleteAccountInfo,
+} from "~/components/profile/DeleteAccountInfo";
+import { DeleteAccountSheet } from "~/components/profile/DeleteAccountSheet";
 import { UnitsChoice } from "~/components/profile/UnitsChoice";
 import { Skeleton } from "~/components/ui/Skeleton";
 import { AppShell, BackButton, ScreenHeader } from "~/components/shell/AppShell";
@@ -122,6 +129,11 @@ export default function ProfileScreen() {
   const settings = useSettings();
   const theme = useTheme();
 
+  // `/profile?delete=1` (where /delete-account leads) goes straight to the
+  // steps when signed out, and opens the sheet once signed in.
+  const askedToDelete = Boolean(useQueryParams().query.delete);
+  const [deleteOpen, setDeleteOpen] = useState(askedToDelete);
+
   const recentRailRef = useDragScroll<HTMLDivElement>();
 
   const { pins, isLoading: pinsLoading } = usePinsQuery();
@@ -149,7 +161,8 @@ export default function ProfileScreen() {
 
   const following = brands.filter((b) => b.followed).length;
 
-  if (!user) return <SignedOut onSignIn={() => requireAuth("profile")} />;
+  if (!user)
+    return <SignedOut onSignIn={() => requireAuth("profile")} showDeletion={askedToDelete} />;
 
   return (
     <AppShell tabs={false}>
@@ -438,12 +451,28 @@ export default function ProfileScreen() {
           <MuralPackSettings />
         </section>
 
-        <div className="px-5 pt-4 pb-8">
+        <div className="px-5 pt-4">
           <ArButton variant="ghost" size="md" block icon={LogOut} onClick={signOut}>
             Sign out
           </ArButton>
         </div>
+
+        {/* ── Delete account ───────────────────────────────────────── */}
+        <div className="space-y-3 px-5 pt-4 pb-8">
+          <ArButton
+            variant="outline"
+            size="md"
+            block
+            icon={Trash2}
+            className="text-ar-danger"
+            onClick={() => setDeleteOpen(true)}
+          >
+            Delete account
+          </ArButton>
+          <DeleteAccountDetails />
+        </div>
       </div>
+      <DeleteAccountSheet open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </AppShell>
   );
 }
@@ -627,7 +656,11 @@ function Switch({ on }: { on: boolean }) {
   );
 }
 
-function SignedOut({ onSignIn }: { onSignIn: () => void }) {
+function SignedOut({ onSignIn, showDeletion }: { onSignIn: () => void; showDeletion: boolean }) {
+  useEffect(() => {
+    if (showDeletion) document.getElementById(DELETE_INFO_ID)?.scrollIntoView();
+  }, [showDeletion]);
+
   const perks = [
     { icon: Footprints, text: "Capture pins and keep them forever" },
     { icon: Zap, text: "Auto-collect drops as you walk past them" },
@@ -640,11 +673,11 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
       <div className="absolute left-5 z-20" style={{ top: "calc(var(--ar-top-inset) + 16px)" }}>
         <BackButton />
       </div>
-      <div className="ar-scroll relative flex h-full flex-col justify-center px-7">
+      <div className="ar-scroll relative h-full px-7">
         <div className="ar-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(60%_46%_at_50%_42%,black,transparent)] opacity-45" />
         <div className="pointer-events-none absolute top-[36%] left-1/2 h-[360px] w-[360px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,hsl(var(--ar-green)/0.2),transparent_64%)] blur-[60px]" />
 
-        <div className="relative">
+        <div className="relative flex min-h-full flex-col justify-center py-16">
           {/* Fanned empty cards */}
           <div className="mx-auto mb-7 flex w-fit">
             {[0, 1, 2].map((i) => (
@@ -684,7 +717,20 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
             <ArLinkButton href="/map" variant="ghost" size="md" block>
               Keep browsing
             </ArLinkButton>
+            <button
+              onClick={() =>
+                document.getElementById(DELETE_INFO_ID)?.scrollIntoView({ behavior: "smooth" })
+              }
+              className="text-ar-faint hover:text-ar-text block w-full py-1 text-center text-[12px] underline underline-offset-2"
+            >
+              Delete your {platformBranding.name} account
+            </button>
           </div>
+        </div>
+
+        {/* Public, signed out too: Google Play links here. */}
+        <div className="relative pb-8">
+          <DeleteAccountInfo />
         </div>
       </div>
     </AppShell>

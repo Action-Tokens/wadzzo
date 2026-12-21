@@ -1,9 +1,10 @@
-import { deleteFirebaseUserByEmail } from "@wadzzo/wallet/server";
 import { z } from "zod";
 
+import { platformBranding } from "@wadzzo/platform/branding";
 import { PLATFORM_ASSET } from "@wadzzo/wallet/config";
 import { StellarAccount } from "@wadzzo/stellar/account";
 import { createTRPCRouter, protectedProcedure } from "../..";
+import { assertWalletEmpty, deleteAccount } from "../../shared/delete-account";
 import { isOwnS3Url } from "@wadzzo/storage";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
@@ -11,8 +12,8 @@ import { AppError, ErrorCodes } from "@wadzzo/errors";
  * ── User ───────────────────────────────────────────────────────────────────
  *
  * Wallet-derived facts about the signed-in viewer that don't belong to any
- * one brand or drop, plus the viewer's own profile. Profile editing and
- * account deletion exist for the mobile app (the web has neither yet); they
+ * one brand or drop, plus the viewer's own profile. Profile editing exists for
+ * the mobile app only (not the web yet); account deletion for both. They
  * mirror the marketplace's `api/game/user/update-profile-details` and `delete-user`.
  */
 export const userRouter = createTRPCRouter({
@@ -109,36 +110,30 @@ export const userRouter = createTRPCRouter({
     }),
 
   /**
-   * Permanently delete the viewer's account: their Firebase login (when they
-   * signed up with one) and their `User` row, which cascades their follows,
-   * claims, bounty activity and comments. Required by App Store review.
+   * Permanently delete the viewer's account: their logins and their `User`
+   * row, which cascades their follows, claims, bounty activity and comments
+   * (shared/delete-account). Required by App Store and Google Play review; the
+   * public page about it is the AR website's /delete-account.
    *
    * Mirrors the marketplace's `delete-user`, with one guard it lacks: an account that
    * is also a brand (`Creator` row) is refused here. Deleting it would cascade
    * into the brand's page, drops and bounties — that belongs in the marketplace, not
-   * behind a button in a fan app.
+   * behind a button in a fan app. So is one whose wallet we hold and isn't empty.
    */
   deleteAccount: protectedProcedure.mutation(async ({ ctx }) => {
     const userId = ctx.session.user.id;
     const user = await ctx.db.user.findUnique({
       where: { id: userId },
-      select: { email: true, creator: { select: { id: true } } },
+      select: { creator: { select: { id: true } } },
     });
-    if (!user) return { deleted: true };
-    if (user.creator) {
+    if (user?.creator) {
       throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {
-        message:
-          "This account runs a brand. Delete it from wadzzo.com so the brand's drops and bounties are handled properly.",
+        message: `This account runs a brand, so we delete it for you. Email ${platformBranding.contact.supportEmail} and we'll take care of the brand's drops and bounties too.`,
       });
     }
 
-    if (user.email) {
-      // No Firebase user for this email (wallet sign-up) is fine; any other
-      // failure means the login would survive the deletion, so it propagates.
-      await deleteFirebaseUserByEmail(user.email);
-    }
-
-    await ctx.db.user.delete({ where: { id: userId } });
+    await assertWalletEmpty(ctx.session.user);
+    await deleteAccount(ctx.db, userId);
     return { deleted: true };
   }),
 });

@@ -9,6 +9,7 @@ import {
 import { logAudit } from "@wadzzo/platform/server";
 import { isInPlatformScope, platformScope, relationScope } from "@wadzzo/platform/server";
 
+import { deleteAccount } from "../../../shared/delete-account";
 import { sendRequiredEmail } from "../../../shared/email/mailer";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
@@ -176,14 +177,17 @@ export const userRouter = createTRPCRouter({
     return user;
   }),
   // Accounts are shared by every platform, so only Wadzzo admins can delete one.
+  // Removes their logins too, or the person could sign straight back in.
   deleteUser: superAdminProcedure.input(z.string()).mutation(async ({ ctx, input }) => {
-    const deleted = await ctx.db.user.delete({ where: { id: input } });
+    if (!(await deleteAccount(ctx.db, input))) {
+      throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "User not found" });
+    }
     await logAudit(ctx, {
       action: "user.delete",
       entityType: "User",
       entityId: input,
     });
-    return deleted;
+    return { id: input };
   }),
 
   deleteAPost: adminProcedure.input(z.number()).mutation(async ({ ctx, input }) => {
