@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { CenteredSpinner } from "@wadzzo/ui/patterns/spinner";
 
-import { isMapEditorRoute } from "~/features/maps/feature-flag";
+import { isFullScreenRoute } from "~/features/maps/feature-flag";
 
 import { getPortalLandingRoute } from "./access-rules";
 import { AdminGate, CreatorGate, MapEditorGate, OnboardingGate, SignInScreen } from "./gates";
@@ -76,9 +76,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
     );
   }
 
-  // The map editor is full screen (docs/map-editor D11): no sidebar, mobile nav or header,
+  // The map editor (docs/map-editor D11) and the hunt map maker: no sidebar, mobile nav or header,
   // and open to platform admins as well as approved brands.
-  if (isMapEditorRoute(pathname))
+  if (isFullScreenRoute(pathname))
     return (
       <main className="bg-background h-dvh w-dvw overflow-hidden">
         <MapEditorGate access={access}>{children}</MapEditorGate>

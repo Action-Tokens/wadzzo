@@ -35,7 +35,7 @@ export { describeCounts } from "./layer-dialog-text";
 
 /**
  * New layer, or edit one (docs/layers): name, icon and colour. Editing also shows the layer's
- * map design (add, edit or remove it) and can delete the layer; its pins, hotspots and trails
+ * map design (add, edit or remove it) and can delete the layer; its pins, hotspots and hunts
  * then become regular ones, and its design is deleted. Render it with a `key` per layer so the
  * fields start from that layer.
  */
@@ -69,7 +69,7 @@ export function LayerDialog({
       utils.maps.pin.getCreatorPins.invalidate(),
       utils.maps.pin.getCreatorHotspots.invalidate(),
       utils.maps.pin.getLocationGroups.invalidate(),
-      utils.maps.trail.list.invalidate(),
+      utils.maps.hunt.list.invalidate(),
     ]);
   const create = api.maps.layer.create.useMutation({ onError: (e) => toast.error(e.message) });
   const update = api.maps.layer.update.useMutation({ onError: (e) => toast.error(e.message) });

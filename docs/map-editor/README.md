@@ -347,7 +347,7 @@ Layer router (`maps/layer.ts`): `create` / `update` take `mapIds?: string[]` (em
   Apply `layerMapWhere(map)`: regular pins always; layer pins only if the layer has no `PinLayerMap`
   rows **or** has a row for `map`. **Backward compatibility:** when `map` is missing (old mobile
   builds), keep today's behaviour exactly: no map filtering. Add a test for this.
-- Trails: same rule through `Trail.layer` (trails are in a layer as a whole).
+- Hunts: same rule through `Hunt.layer` (hunts are in a layer as a whole).
 
 ### 6.3 Templates
 
@@ -737,7 +737,7 @@ are tappable.
 layers show everywhere; regular pins always show.
 
 ### Phase 6: Fan web + embeds
-- [x] `pins.list` / `pins.layers` / trails accept `map` (missing → unchanged behaviour; tested)
+- [x] `pins.list` / `pins.layers` / hunts accept `map` (missing → unchanged behaviour; tested)
 - [x] apps/ar `MapCanvas` + Maps section in `MapLayersSheet` + `LayerSheet` filtering + AR camera filter
 - [x] Embed: `MapEmbed.mapId`, embed editor map select, `EmbedConfig.mapId`, `/embed/[id]` style
 - [x] Mapbox token URL restriction (ops task: tell the owner)
@@ -851,7 +851,7 @@ Add one line per working session: date, agent/person, what was done, what's next
   **Finding:** a custom style imports Standard; the root style reports loaded before the import
   does, and `addSource` validation serializes the import → "Style is not done loading". So a custom
   map's children (sources, layers, user location) wait for the map's `load` event.
-  Layers: `/pins` filters pins/hotspots/trails and the layer switcher on the client with
+  Layers: `/pins` filters pins/hotspots/hunts and the layer switcher on the client with
   `layerVisibleOnMap` (the brand's queries already load all its drops, so switching is instant);
   a picked/shown layer that isn't on the new map drops back to No layer with a toast.
   `layerMapWhere(map)` added to `shared/layers.ts` (tested) for the fan queries in Phase 6.
@@ -860,10 +860,10 @@ Add one line per working session: date, agent/person, what was done, what's next
   Gate A note popup, "Food stalls" layer linked to Festival night hidden on Default.
   Unrelated pre-existing failure: `apps/brand/tests/portal-access.test.ts` expects `/admin/creators`
   for a pure admin but the code returns `/admin/maps`.
-- 2026-11-28: **Phase 6 done.** ar router: `pins.list`, `pins.layers`, `trails.nearby`,
-  `trails.inArea` take optional `map` (custom map id or "default") and apply `layerMapWhere`;
+- 2026-11-28: **Phase 6 done.** ar router: `pins.list`, `pins.layers`, `hunts.nearby`,
+  `hunts.inArea` take optional `map` (custom map id or "default") and apply `layerMapWhere`;
   without it nothing changes (tested: `layerMapWhere(undefined)` = `{}`, mobile `/pins` passes no
-  map unless `?map=` is sent). Mobile routes `/pins`, `/layers`, `/trails` pass `?map=` through
+  map unless `?map=` is sent). Mobile routes `/pins`, `/layers`, `/hunts` pass `?map=` through
   (added param only; the contract is unchanged).
   apps/ar (now depends on `@wadzzo/map-style`): `lib/ar/active-map.ts` (per device,
   `wadzzo-ar-active-map`; falls back to the platform's live map, then Default). `MapCanvas` waits
@@ -892,7 +892,7 @@ Add one line per working session: date, agent/person, what was done, what's next
   preview of the current view, My maps with Live/Draft badges and a hover Edit link, New map,
   From the platform), View 2D/3D, and Edit this map / Customize this map (on Default) / Manage
   maps. `BaseMap typePicker={false}` on `/pins`: no Layers button, always the Default map type, no
-  Terrain switch (terrain still shows when forced for a Hike trail). Other portal maps keep the
+  Terrain switch (terrain still shows when forced for a Hike hunt). Other portal maps keep the
   Layers panel. Toolbar buttons have a solid background (`TOOLBAR_BUTTON`).
 - 2026-11-28: **3D only where a map has it (owner request, everywhere).** `@wadzzo/map-style`
   `templateSupports3d` (wadzzo-3d, standard, standard-satellite) and `styleSupports3d` (Standard
@@ -902,7 +902,7 @@ Add one line per working session: date, agent/person, what was done, what's next
   types: Default, Streets and Satellite have 3D, Outdoors/Light/Dark don't. Brand: `BaseMap`
   (+ terrain slot), the `/pins` Map menu and the Layers panel; shared state `setShownMap3d` /
   `useShownMap3d` in `map-mode.ts`. Fan app: `MapCanvas`, `EmbedMap`, the rail 2D/3D button, the
-  embed's 3D button, the Settings / map style sheet (`useCan3d`), and the trail, directions and
+  embed's 3D button, the Settings / map style sheet (`useCan3d`), and the hunt, directions and
   card maps (`useMapModeFor(base)`). `maps.list` and `embedMap()` return `has3d`.
   **Also fixed:** published styles kept the template's camera (e.g. Light & dark: New York, z11),
   so switching to such a map jumped the zoom. `buildStyle` now drops `center/zoom/pitch/bearing`

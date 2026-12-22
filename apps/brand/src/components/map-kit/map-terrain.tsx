@@ -13,26 +13,24 @@ import {
 } from "./map-mode";
 
 /**
- * Terrain (the Layers panel; on by itself for a Hike trail): hill shading and contour lines
+ * Terrain (the Layers panel): hill shading and contour lines
  * with heights, from Mapbox's terrain tiles. Under roads and labels: Standard's bottom slot, or
  * below the first label layer of the other styles. BaseMap draws it before its children.
  */
 export function MapTerrain({
-  force = false,
   choice = true,
   base: fixedBase,
   mode: shownMode,
 }: {
   /** The mode the map is drawn in (2D on a map without 3D). */
   mode?: MapMode;
-  force?: boolean;
-  /** False: ignore the viewer's Terrain switch (a map without the Layers panel): only `force`. */
+  /** False: ignore the viewer's Terrain switch (a map without the Layers panel): never shown. */
   choice?: boolean;
   /** The map type when the map ignores the stored choice. */
   base?: MapBase;
 }) {
   const chosen = useMapTerrain();
-  const on = (choice && chosen) || force;
+  const on = choice && chosen;
   const chosenMode = useMapMode();
   const mode = shownMode ?? chosenMode;
   const storedBase = useMapBase();

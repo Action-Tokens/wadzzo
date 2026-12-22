@@ -103,6 +103,22 @@ export interface ArPin {
    * only while that layer is picked (docs/layers).
    */
   layer?: ArPinLayer | null;
+  /**
+   * The treasure hunt this pin is a spot of (docs/hunts), or null for a regular drop. A hunt spot
+   * is found in order and only through its hunt: the camera view draws it as its puzzle piece,
+   * never as a coin. Optional: older servers don't send it.
+   */
+  hunt?: ArPinHunt | null;
+}
+
+/** The hunt a pin is a spot of: which one, and which of its spots. */
+export interface ArPinHunt {
+  id: string;
+  title: string;
+  /** 1 for the first spot. */
+  position: number;
+  /** How many spots the hunt has. */
+  total: number;
 }
 
 /** A map layer as fan clients draw it: a chip with an icon (a lucide name) and a colour. */

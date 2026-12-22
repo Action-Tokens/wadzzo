@@ -110,7 +110,7 @@ function DeletedAndKept() {
       <Block title="Deleted right away">
         <ul className="list-disc space-y-1 pl-4">
           <li>Your name, photo, bio, email address and every sign-in linked to the account</li>
-          <li>Your collection, coins, redeemed codes and trail progress</li>
+          <li>Your collection, coins, redeemed codes and hunt progress</li>
           <li>Your follows, likes, comments, event replies, bounty entries and messages</li>
           <li>The murals you added and your mural scans</li>
         </ul>

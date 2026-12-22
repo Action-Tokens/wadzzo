@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { AR_CAPTURE_RADIUS, distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import { deriveRarity, pinStatus, RARITY_ORDER } from "@wadzzo/ar-core/ar/rarity";
-import type { ArMapLayer, ArPin, Rarity } from "@wadzzo/ar-core/ar/types";
+import type { ArMapLayer, ArPin, ArPinHunt, Rarity } from "@wadzzo/ar-core/ar/types";
 import { resolvePinLook } from "@wadzzo/schemas/pin-look";
 import { generateRedeemCode } from "@wadzzo/utils/redeem-code";
 import { StellarAccount } from "@wadzzo/stellar/account";
@@ -22,11 +22,11 @@ import {
 } from "../../shared/layers";
 
 import {
-  assertTrailOrder,
-  hiddenByTrail,
-  recordTrailCollect,
-  trailApprovalGate,
-} from "../server/trails";
+  assertHuntOrder,
+  hiddenByHunt,
+  recordHuntCollect,
+  huntApprovalGate,
+} from "../server/hunts";
 
 /**
  * ── Pins ───────────────────────────────────────────────────────────────────
@@ -88,6 +88,14 @@ const groupInclude = {
   pinShape: { select: { path: true, anchor: true } },
   // the map layer (docs/layers), if the drop is in one
   layer: { select: LAYER_REF_SELECT },
+  // the treasure hunt it is a spot of (docs/hunts), if any
+  huntStops: {
+    take: 1,
+    select: {
+      position: true,
+      hunt: { select: { id: true, title: true, _count: { select: { stops: true } } } },
+    },
+  },
 } as const;
 
 const consumerSelect = {
@@ -238,8 +246,8 @@ const liveGroupWhere = (ctx: PlatformContext) =>
     endDate: { gte: new Date() },
     remaining: { gt: 0 },
     hidden: false,
-    // Not a stop of a trail that's still a draft or in review (docs/trails).
-    ...trailApprovalGate(),
+    // Not a stop of a hunt that's still a draft or in review (docs/hunts).
+    ...huntApprovalGate(),
   }) satisfies Prisma.LocationGroupWhereInput;
 
 /**
@@ -271,6 +279,19 @@ function groupFacts(group: GroupWithLocations) {
 }
 
 type GroupFacts = ReturnType<typeof groupFacts>;
+
+/** The treasure hunt a drop is a spot of, as fans get it, or null for a regular drop. */
+function huntOf(group: GroupWithLocations): ArPinHunt | null {
+  const stop = group.huntStops[0];
+  return stop
+    ? {
+        id: stop.hunt.id,
+        title: stop.hunt.title,
+        position: stop.position,
+        total: stop.hunt._count.stops,
+      }
+    : null;
+}
 type Claim = GroupWithLocations["locations"][number]["consumers"][number];
 
 /** One physical point, as the app consumes it. */
@@ -326,6 +347,7 @@ function toPin(
 
     tags: facts.tags,
     layer: group.layer ?? null,
+    hunt: huntOf(group),
   };
 }
 
@@ -377,7 +399,7 @@ async function assertClaimable(db: Db, userId: string, locationId: string, ctx: 
     group.hidden ||
     group.approved !== true ||
     group.endDate < now ||
-    (await hiddenByTrail(db, group.id))
+    (await hiddenByHunt(db, group.id))
   ) {
     throw new AppError(ErrorCodes.ITEM_NOT_AVAILABLE, { message: "This drop isn't available" });
   }
@@ -399,8 +421,8 @@ async function assertClaimable(db: Db, userId: string, locationId: string, ctx: 
     throw new AppError(ErrorCodes.AUTH_FORBIDDEN, { message: lockReason });
   }
 
-  // A stop on an ordered trail waits for the stops before it (docs/trails).
-  await assertTrailOrder(db, userId, group.id);
+  // A stop on an ordered hunt waits for the stops before it (docs/hunts).
+  await assertHuntOrder(db, userId, group.id);
 
   return { location, group };
 }
@@ -418,8 +440,8 @@ async function writeClaim(
   platformId: string,
 ) {
   const claim = await writeClaimRow(db, userId, location, group, platformId);
-  // Starts or finishes the fan's runs of trails this pin is a stop on (best effort).
-  await recordTrailCollect(db, userId, group.id, platformId);
+  // Starts or finishes the fan's runs of hunts this pin is a stop on (best effort).
+  await recordHuntCollect(db, userId, group.id, platformId);
   // Tell the brand (best effort; never fails the collect).
   const info = await db.locationGroup
     .findUnique({
@@ -780,10 +802,10 @@ export const pinsRouter = createTRPCRouter({
         !group ||
         group.approved !== true ||
         !isInPlatformScope(ctx, group.platformId) ||
-        // Held back while its trail isn't approved, except from fans who already collected it
+        // Held back while its hunt isn't approved, except from fans who already collected it
         // (their collection still opens it).
         (!group.locations.some((l) => l.consumers.some((c) => c.userId === userId)) &&
-          (await hiddenByTrail(ctx.db, group.id)))
+          (await hiddenByHunt(ctx.db, group.id)))
       ) {
         throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Drop not found" });
       }

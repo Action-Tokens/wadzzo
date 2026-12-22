@@ -6,11 +6,13 @@ import { db } from "@wadzzo/db/server";
 import { signEntryUpload } from "@wadzzo/storage";
 import { authCredentialSchema } from "@wadzzo/wallet/shared";
 
+import type { FanHunt } from "../routers/hunts";
 import type { Caller } from "./context";
 import { parseLayerShow } from "../../shared/layers";
 import { followBrand } from "./follow";
 import { HttpError, clientIp, rateLimit } from "./http";
 import { signMobileToken } from "./token";
+import { toMobileTrail } from "./trail-shape";
 import { appVersionInfo } from "./version";
 import { currentSeasonalThemes } from "../../shared/seasonal-themes";
 
@@ -84,6 +86,56 @@ const uploadBody = z.object({
     )
     .length(1),
 });
+
+/** The hunt routes at `base`, each hunt answered through `shape`. */
+function huntRoutes(base: string, shape: (h: FanHunt) => object): Route[] {
+  return [
+    {
+      method: "GET",
+      path: base,
+      auth: "optional",
+      // `?lat=&lng=` → nearest first, within `radiusKm` (default 50).
+      handler: async ({ caller, query }) => {
+        const list = await caller.hunts.nearby({
+          lat: num(query.lat),
+          lng: num(query.lng),
+          radiusKm: num(query.radiusKm),
+          brandId: query.brandId || undefined,
+          map: query.map || undefined,
+        });
+        return list.map(shape);
+      },
+    },
+    // Before :id — both are two segments and the first match wins.
+    {
+      method: "GET",
+      path: `${base}/mine`,
+      auth: "required",
+      handler: async ({ caller }) => (await caller.hunts.mine()).map(shape),
+    },
+    {
+      method: "GET",
+      path: `${base}/:id`,
+      auth: "optional",
+      handler: async ({ caller, params }) => shape(await caller.hunts.get({ id: params.id! })),
+    },
+    {
+      method: "POST",
+      path: `${base}/:id/start`,
+      auth: "required",
+      handler: async ({ caller, params }) => shape(await caller.hunts.start({ id: params.id! })),
+    },
+    {
+      method: "POST",
+      path: `${base}/:id/claim-reward`,
+      auth: "required",
+      handler: ({ caller, params, session }) => {
+        rateLimit(`collect:${session!.user.id}`, 30, 60_000);
+        return caller.hunts.claimReward({ id: params.id! });
+      },
+    },
+  ];
+}
 
 export const ROUTES: Route[] = [
   // ── Auth ────────────────────────────────────────────────────────────────
@@ -278,49 +330,11 @@ export const ROUTES: Route[] = [
     },
   },
 
-  // ── Trails (docs/trails; added routes, nothing above changes) ─────────────
-  {
-    method: "GET",
-    path: "/trails",
-    auth: "optional",
-    // `?lat=&lng=` → nearest first, within `radiusKm` (default 50).
-    handler: ({ caller, query }) =>
-      caller.trails.nearby({
-        lat: num(query.lat),
-        lng: num(query.lng),
-        radiusKm: num(query.radiusKm),
-        brandId: query.brandId || undefined,
-        map: query.map || undefined,
-      }),
-  },
-  // Before /trails/:id — both are two segments and the first match wins.
-  {
-    method: "GET",
-    path: "/trails/mine",
-    auth: "required",
-    handler: ({ caller }) => caller.trails.mine(),
-  },
-  {
-    method: "GET",
-    path: "/trails/:id",
-    auth: "optional",
-    handler: ({ caller, params }) => caller.trails.get({ id: params.id! }),
-  },
-  {
-    method: "POST",
-    path: "/trails/:id/start",
-    auth: "required",
-    handler: ({ caller, params }) => caller.trails.start({ id: params.id! }),
-  },
-  {
-    method: "POST",
-    path: "/trails/:id/claim-reward",
-    auth: "required",
-    handler: ({ caller, params, session }) => {
-      rateLimit(`collect:${session!.user.id}`, 30, 60_000);
-      return caller.trails.claimReward({ id: params.id! });
-    },
-  },
+  // ── Treasure hunts (docs/hunts) ─────────────────────────────────────────
+  // Every hunt route is answered at two addresses: /hunts…, and /trails… (their old name) in the
+  // old shape, for app builds already on phones.
+  ...huntRoutes("/hunts", (h) => h),
+  ...huntRoutes("/trails", toMobileTrail),
 
   // ── Seasonal decorations (Christmas, New Year), as set on Admin › Platforms ──
   {

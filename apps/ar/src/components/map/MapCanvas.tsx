@@ -181,10 +181,8 @@ interface Props {
   onSelectMural?: (id: string) => void;
   /** The visible area, on load and after every pan/zoom settles. */
   onBoundsChange?: (b: { north: number; south: number; east: number; west: number }) => void;
-  /** Drawn inside the map under the pins (the followed trail). */
+  /** Drawn inside the map under the pins (treasure hunts). */
   overlay?: ReactNode;
-  /** Show terrain whatever the Layers choice (a Hike trail is being followed). */
-  terrain?: boolean;
 }
 
 export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
@@ -204,7 +202,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
     onSelectMural,
     onBoundsChange,
     overlay,
-    terrain = false,
   },
   ref,
 ) {
@@ -443,7 +440,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         reuseMaps
         style={{ width: "100%", height: "100%" }}
       >
-        {(!look || terrain) && <MapTerrain force={terrain} mode={mapMode} />}
+        {!look && <MapTerrain mode={mapMode} />}
         <MapViewProbe />
         <StyleGate>
           {overlay}

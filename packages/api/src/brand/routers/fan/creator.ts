@@ -25,6 +25,7 @@ import { StellarAccount } from "@wadzzo/stellar/account";
 import { custodialSignerSchema } from "@wadzzo/wallet/shared";
 import { BLANK_KEYWORD } from "@wadzzo/utils/blank";
 import { createCircularImage } from "@wadzzo/storage";
+import { onPublicMaps } from "../../../ar/server/hunts";
 import {
   adminProcedure,
   createTRPCRouter,
@@ -314,11 +315,11 @@ export const creatorRouter = createTRPCRouter({
     if (!creator) return null;
 
     const [pins, hotspots, storeItems, recentPins] = await Promise.all([
-      ctx.db.locationGroup.count({ where: { creatorId: id, hotspotId: null } }),
+      ctx.db.locationGroup.count({ where: { creatorId: id, hotspotId: null, ...onPublicMaps() } }),
       ctx.db.hotspot.count({ where: { creatorId: id, hidden: false } }),
       ctx.db.marketAsset.count({ where: { asset: { creatorId: id } } }),
       ctx.db.locationGroup.findMany({
-        where: { creatorId: id, hotspotId: null },
+        where: { creatorId: id, hotspotId: null, ...onPublicMaps() },
         orderBy: { createdAt: "desc" },
         take: 8,
         select: {

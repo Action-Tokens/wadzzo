@@ -13,10 +13,13 @@ import type { SearchedPlace } from "~/store/map-stores";
 export function SearchedPlaceMarker({
   place,
   onDrop,
+  dropLabel = "Pin here",
   onClear,
 }: {
   place: SearchedPlace;
-  onDrop: (place: SearchedPlace) => void;
+  /** The drop button (a pin, or a hunt's spot); left out, there is none. */
+  onDrop?: (place: SearchedPlace) => void;
+  dropLabel?: string;
   onClear: () => void;
 }) {
   return (
@@ -30,13 +33,15 @@ export function SearchedPlaceMarker({
       <div className="flex flex-col items-center">
         <div className="bg-card flex max-w-56 items-center gap-1 rounded-full border py-1 pr-1 pl-3 text-xs shadow-lg">
           <span className="truncate font-medium">{place.name}</span>
-          <button
-            type="button"
-            onClick={() => onDrop(place)}
-            className="bg-primary text-primary-foreground flex shrink-0 items-center gap-0.5 rounded-full px-2 py-1 font-semibold"
-          >
-            <Plus className="size-3" /> Pin here
-          </button>
+          {onDrop && (
+            <button
+              type="button"
+              onClick={() => onDrop(place)}
+              className="bg-primary text-primary-foreground flex shrink-0 items-center gap-0.5 rounded-full px-2 py-1 font-semibold"
+            >
+              <Plus className="size-3" /> {dropLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClear}

@@ -4,6 +4,7 @@ import { ItemPrivacy } from "@wadzzo/db";
 import { getToken } from "next-auth/jwt";
 import { z } from "zod";
 import { EnableCors } from "../cors";
+import { onPublicMaps } from "../../../ar/server/hunts";
 import { db } from "@wadzzo/db/server";
 import { Location } from "../types/location";
 import { avaterIconUrl as abaterIconUrl } from "../brands";
@@ -108,12 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         endDate: { gte: new Date() },
         subscriptionId: { equals: null },
         remaining: { gt: 0 },
-        hidden: { equals: false },
-        locations: {
-          some: {
-            hidden: false,
-          },
-        },
+        ...onPublicMaps(),
       },
       include: {
         locations: {
@@ -201,8 +197,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         description: location.description ?? "No description provided",
         brand_name: location.creator.name,
         url: location.link ?? "https://wadzzo.com/",
-        image_url:
-          imageOrPlatformUrl(location.optimizedImage, location.image, location.creator.profileUrl),
+        image_url: imageOrPlatformUrl(
+          location.optimizedImage,
+          location.image,
+          location.creator.profileUrl,
+        ),
         circular_image_url: location.creator.circularProfileUrl ?? WadzzoCircularIconURL,
         collected: location.collected,
         collection_limit_remaining: location.remaining,

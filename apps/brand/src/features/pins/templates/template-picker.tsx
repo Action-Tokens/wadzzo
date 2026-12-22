@@ -2,7 +2,7 @@
 
 import { ChevronDown, LayoutTemplate, MapPin, Settings2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { PinTemplateFormType } from "@wadzzo/schemas/pin-template";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -60,7 +60,10 @@ export function TemplatePicker({
   className,
   label = "Start from template",
   align = "start",
+  trigger,
 }: {
+  /** The button that opens the list, in place of "Start from template ▾" (it must take a ref). */
+  trigger?: ReactNode;
   formType?: PinTemplateFormType;
   creatorId?: string;
   onPick: (template: TemplateRow) => void;
@@ -78,10 +81,12 @@ export function TemplatePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className={className}>
-          <LayoutTemplate /> <span className="hidden sm:inline">{label}</span>
-          <ChevronDown className="opacity-60" />
-        </Button>
+        {trigger ?? (
+          <Button type="button" variant="outline" className={className}>
+            <LayoutTemplate /> <span className="hidden sm:inline">{label}</span>
+            <ChevronDown className="opacity-60" />
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent align={align} className="w-[min(92vw,340px)] p-1.5">
         {list.isLoading ? (

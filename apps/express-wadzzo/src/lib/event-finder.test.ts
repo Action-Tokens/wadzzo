@@ -17,6 +17,22 @@ const CENTER = { lat: 41.844, lng: -90.189 };
 
 type Row = Record<string, any>;
 
+/** What the tests read back from the stand-in's tables (the rest stays loose). */
+type Stored = { id: string };
+type WatchRow = Stored & { nextRunAt: Date };
+type PinRow = Stored & {
+  title: string;
+  description: string;
+  locations: { create: { autoCollect: boolean }[] };
+};
+
+/*
+ * The stand-in below takes Prisma's arguments and keeps loose rows on purpose: it only has to act
+ * like the few queries the finder makes. Its own body is exempt from the any-safety checks; what
+ * it hands back to the tests is typed (Stored, WatchRow, PinRow).
+ */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call */
+
 /** Just enough of Prisma for the finder: the filters it uses, and the unique key on records. */
 function fakeDb(watch: Row, existingPins: Row[] = []) {
   const watches: Row[] = [watch];
@@ -95,8 +111,15 @@ function fakeDb(watch: Row, existingPins: Row[] = []) {
     },
   };
   db.$transaction = async (work: (tx: Row) => Promise<unknown>) => work(db);
-  return { db: db as unknown as PrismaClient, watches, records, events, pins };
+  return {
+    db: db as unknown as PrismaClient,
+    watches: watches as WatchRow[],
+    records,
+    events: events as Stored[],
+    pins: pins as PinRow[],
+  };
 }
+/* eslint-enable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call */
 
 const watch = (over: Row = {}): Row => ({
   id: "w1",
@@ -283,7 +306,7 @@ describe("the daily event finder", () => {
     found([event()]);
     await runWatch(f.db, "w1", { now: NOW });
     expect(f.pins[0]).toMatchObject({ limit: 50, remaining: 50, layerId: "layer_events" });
-    expect(f.pins[0]!.locations.create[0].autoCollect).toBe(true);
+    expect(f.pins[0]!.locations.create[0]!.autoCollect).toBe(true);
   });
 
   it("tries again in an hour when the search fails", async () => {

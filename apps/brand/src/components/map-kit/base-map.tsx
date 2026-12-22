@@ -185,8 +185,6 @@ export const BaseMap = forwardRef<
     /** Add a "show my location" button and the blue puck at the viewer's position. */
     locate?: boolean;
     controlsPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
-    /** Show terrain whatever the Layers choice (a Hike trail being built). */
-    forceTerrain?: boolean;
     /**
      * A published custom map (docs/map-editor §7.1): its style replaces the map type, and the
      * Layers panel's map type and terrain are hidden. 2D / 3D still sets the tilt.
@@ -217,7 +215,6 @@ export const BaseMap = forwardRef<
     controls = true,
     locate = false,
     controlsPosition = "bottom-right",
-    forceTerrain = false,
     customMap,
     overlays,
     styleReady = true,
@@ -326,9 +323,7 @@ export const BaseMap = forwardRef<
       >
         <FollowContainerSize />
         <ApplyMapMode mode={mode} />
-        {(!customMap || forceTerrain) && (
-          <MapTerrain force={forceTerrain} choice={typePicker} base={base} mode={mode} />
-        )}
+        {!customMap && <MapTerrain choice={typePicker} base={base} mode={mode} />}
         {controls ? (
           <>
             <MapControls position={controlsPosition}>

@@ -179,7 +179,7 @@ export function PinLookSection({
   /** Shown above the look (the pin's cover image). */
   children?: ReactNode;
 }) {
-  // In a narrow map card the preview sits above the controls (as in the trail builder).
+  // In a narrow map card the preview sits above the controls (as in the hunt builder).
   const card = useFormCard();
   return (
     <FormSection

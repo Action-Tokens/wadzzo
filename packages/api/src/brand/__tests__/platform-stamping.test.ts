@@ -30,8 +30,8 @@ const STAMPED = [
   "pinTemplate",
   "pinLayer",
   "pinShape",
-  "trail",
-  "trailRun",
+  "hunt",
+  "huntRun",
 ];
 
 /** Copies an existing row (which already carries its platformId). */

@@ -185,7 +185,7 @@ describe("maps.layer router", () => {
             name: "Hospitals",
             icon: "Hospital",
             color: "#E5484D",
-            _count: { locationGroups: 3, hotspots: 1, trails: 2 },
+            _count: { locationGroups: 3, hotspots: 1, hunts: 2 },
           },
         ]),
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
@@ -231,13 +231,13 @@ describe("maps.layer router", () => {
   const row = (id: string) => ({
     id,
     ...fields,
-    _count: { locationGroups: 0, hotspots: 0, trails: 0 },
+    _count: { locationGroups: 0, hotspots: 0, hunts: 0 },
   });
 
   it("lists the brand's layers with what's in each", async () => {
     const { ctx, db } = ctxFor();
     await expect(caller(ctx).list()).resolves.toEqual([
-      { id: "L1", ...fields, design: null, pins: 3, hotspots: 1, trails: 2 },
+      { id: "L1", ...fields, design: null, pins: 3, hotspots: 1, hunts: 2 },
     ]);
     expect(db.pinLayer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { creatorId: BRAND } }),

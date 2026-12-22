@@ -12,6 +12,7 @@ import {
   Map,
   MapPin,
   Plus,
+  Puzzle,
   Shield,
   Store,
   Target,
@@ -62,7 +63,7 @@ export const BRAND_NAV: NavGroup[] = [
         href: "/pins",
         label: "Map",
         icon: Map,
-        exclude: ["/pins/manage", "/pins/templates", "/pins/studio", "/pins/trails"],
+        exclude: ["/pins/manage", "/pins/templates", "/pins/studio"],
       },
       {
         href: "/pins/manage",
@@ -129,6 +130,7 @@ export const ADMIN_NAV: NavGroup = {
       shortLabel: "Review",
       icon: MapPin,
     },
+    { href: "/admin/hunts", label: "Hunt review", shortLabel: "Hunts", icon: Puzzle },
     {
       href: "/admin/event-finder",
       label: "Event finder",
@@ -219,7 +221,7 @@ export const MOBILE_TABS: { left: NavItem[]; right: NavItem[] } = {
       href: "/pins",
       label: "Map",
       icon: Map,
-      exclude: ["/pins/manage", "/pins/templates", "/pins/studio", "/pins/trails"],
+      exclude: ["/pins/manage", "/pins/templates", "/pins/studio"],
     },
     { href: "/stores", label: "Stores", icon: Store, gated: true },
   ],

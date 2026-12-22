@@ -11,6 +11,7 @@ import { findNearestLocation } from "@wadzzo/geo/distance";
 import { AppError, ErrorCodes, isAppError } from "@wadzzo/errors";
 import { platformBranding } from "@wadzzo/platform/branding";
 import { formatDistance } from "@wadzzo/platform/units";
+import { onPublicMaps } from "../../ar/server/hunts";
 import { withAi, withPlatformAi } from "../server/ai/run-ai";
 
 export const widgetRouter = createTRPCRouter({
@@ -137,6 +138,7 @@ export const widgetRouter = createTRPCRouter({
         endDate: { gte: new Date() },
         subscriptionId: { equals: null },
         remaining: { gt: 0 },
+        ...onPublicMaps(),
       };
 
       // Add creator filter if creatorIds are provided
@@ -156,7 +158,7 @@ export const widgetRouter = createTRPCRouter({
       const locationGroup = await ctx.db.locationGroup.findMany({
         where: whereCondition,
         include: {
-          locations: true,
+          locations: { where: { hidden: false } },
           creator: {
             include: {
               pageAsset: {
@@ -253,9 +255,10 @@ export const widgetRouter = createTRPCRouter({
               }
             : { privacy: { in: [ItemPrivacy.PUBLIC] } }),
           remaining: { gt: 0 },
+          ...onPublicMaps(),
         },
         include: {
-          locations: true,
+          locations: { where: { hidden: false } },
           creator: {
             include: {
               pageAsset: {

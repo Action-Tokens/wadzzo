@@ -12,20 +12,17 @@ import {
 } from "~/lib/ar/theme";
 
 /**
- * Terrain (the Layers panel, docs/trails for Hike): hill shading and contour lines with
- * heights, from Mapbox's terrain tiles. On when the viewer switched it on, or `force`d (a Hike
- * trail). Under roads and labels: Standard's bottom slot, or below the first label layer of the
- * other styles. Render it before the app's own layers so theirs stay on top.
+ * Terrain (the Layers panel): hill shading and contour lines with heights, from Mapbox's
+ * terrain tiles. On when the viewer switched it on. Under roads and labels: Standard's bottom
+ * slot, or below the first label layer of the other styles. Render it before the app's own layers so theirs stay on top.
  */
 export function MapTerrain({
-  force = false,
   mode: shownMode,
 }: {
-  force?: boolean;
   /** The mode the map is drawn in (2D on a map without 3D). */
   mode?: MapMode;
 }) {
-  const on = useMapTerrain() || force;
+  const on = useMapTerrain();
   const chosenMode = useMapMode();
   const mode = shownMode ?? chosenMode;
   const base = useMapBase();

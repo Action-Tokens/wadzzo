@@ -7,7 +7,7 @@ export const REGULAR = "none";
 
 /**
  * The layer picked on the base map (docs/layers): the one the brand is "in". The map shows its
- * pins, hotspots and trails, and new ones are made in it. Null = "No layer": the regular map.
+ * pins, hotspots and hunts, and new ones are made in it. Null = "No layer": the regular map.
  *
  * `shown` are other layers switched on with their eye (REGULAR for the regular map), shown
  * alongside it so the brand can see several at once; what's made still goes in `id`. All off by
@@ -71,7 +71,7 @@ export const useSelectedLayer = create<
 
 export type BrandLayer = RouterOutputs["maps"]["layer"]["list"][number];
 
-/** The brand's layers, by name (shared by the switcher, the forms and the trail builder). */
+/** The brand's layers, by name (shared by the switcher, the forms and the hunt builder). */
 export function useBrandLayers(creatorId?: string) {
   return api.maps.layer.list.useQuery(creatorId ? { creatorId } : undefined, {
     staleTime: 30_000,
@@ -79,7 +79,7 @@ export function useBrandLayers(creatorId?: string) {
 }
 
 /**
- * True when a pin, hotspot or trail with this `layerId` belongs on the map: it's in the layer
+ * True when a pin, hotspot or hunt with this `layerId` belongs on the map: it's in the layer
  * the brand is in (`selected`, unless its eye is off: `pickedHidden`), or in one switched on with
  * its eye (`shown`).
  */

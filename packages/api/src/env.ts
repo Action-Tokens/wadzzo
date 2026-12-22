@@ -44,7 +44,7 @@ const OPTIONAL = [
   "SMTP_PASS",
   "MAIL_FROM",
   "BRAND_APP_ORIGINS",
-  /** Server-only Mapbox token (trail routing); falls back to NEXT_PUBLIC_MAPBOX_API. */
+  /** Server-only Mapbox token (hunt routing); falls back to NEXT_PUBLIC_MAPBOX_API. */
   "MAPBOX_TOKEN",
   "NEXT_PUBLIC_MAPBOX_API",
   "NEXT_PUBLIC_WADZZO_AR_URL",

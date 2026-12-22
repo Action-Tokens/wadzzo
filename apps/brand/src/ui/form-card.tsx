@@ -3,7 +3,7 @@
 import { createContext, useContext } from "react";
 
 /**
- * A pin or hotspot form opened as a floating card on the base map (docs/layers), like the trail
+ * A pin or hotspot form opened as a floating card on the base map (docs/layers), like the hunt
  * builder, instead of as its own page. The same page components read this: with a card they
  * close it instead of navigating, leave out the side map (the base map is right there), and take
  * the location from map clicks (`at`).

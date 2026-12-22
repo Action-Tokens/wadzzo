@@ -5,7 +5,11 @@ export type MapFormCard =
   | { kind: "newPin" }
   | { kind: "editPin"; id: string }
   | { kind: "newHotspot" }
-  | { kind: "editHotspot"; id: string };
+  | { kind: "editHotspot"; id: string }
+  /** The brand's hunts (docs/hunts), opened by "+ Hunt". */
+  | { kind: "hunts" }
+  /** The hunt maker: a saved hunt, or a new one (id null). */
+  | { kind: "hunt"; id: string | null };
 
 /**
  * The base map's form card. `hosted` is true while the map is on screen: the pin and hotspot

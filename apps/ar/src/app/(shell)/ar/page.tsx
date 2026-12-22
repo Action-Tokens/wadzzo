@@ -6,16 +6,26 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ArPermissionGate, type PermState } from "~/components/ar/ArPermissionGate";
 import { ArSceneWebGL } from "~/components/ar/ArSceneWebGL";
+import { HuntOverlay } from "~/components/ar/HuntOverlay";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
+import { HuntCompleteSheet } from "~/components/hunts/HuntCompleteSheet";
 import { AppShell } from "~/components/shell/AppShell";
 import { useAuth } from "~/lib/ar/store";
 import type { ArPin } from "@wadzzo/ar-core/ar/types";
 import { useFeedback } from "~/lib/ar/feedback";
+import {
+  activeHunt,
+  piecesInAr,
+  pinsInCamera,
+  useFollowHunt,
+  useHuntsAround,
+} from "~/lib/ar/hunts";
 import { useCamera } from "~/lib/ar/useCamera";
 import { useDeviceHeading } from "~/lib/ar/useDeviceHeading";
 import { useGeolocation } from "~/lib/ar/useGeolocation";
-import { useCollectPin, useDiscoveryPins } from "~/lib/ar/usePins";
+import { useCollectPin, useDiscoveryPins, usePins } from "~/lib/ar/usePins";
 import { units } from "@wadzzo/platform/units";
+import { api } from "~/utils/api";
 
 /**
  * ── /ar ────────────────────────────────────────────────────────────────────
@@ -52,6 +62,9 @@ import { units } from "@wadzzo/platform/units";
  * needed again.
  */
 const COMPASS_ENABLED = true;
+
+/** How long a piece just taken flies and rests in its place before the hunt goes on. */
+const PIECE_FLIES_MS = 1_900;
 
 export default function ArScreen() {
   const router = useRouter();
@@ -95,10 +108,52 @@ export default function ArScreen() {
    * specifically to revisit a pin already in the collection — filtering it
    * out here would make its one job impossible.
    */
-  const pins = useMemo(
-    () => discoveryPins.filter((p) => p.id === focusPinId || (!p.locked && !p.collected)),
-    [discoveryPins, focusPinId],
+  const allPins = usePins();
+  const around = useHuntsAround(fix);
+  const hunts = useMemo(() => around.data ?? [], [around.data]);
+  // Treasure hunts (docs/hunts): of each hunt only the next spot shows, as its puzzle piece,
+  // whatever the viewer's filters; its other spots aren't there yet, or are found already.
+  const { pieces, hidden } = useMemo(
+    () => piecesInAr(hunts, focusPinId ?? null),
+    [hunts, focusPinId],
   );
+  const pins = useMemo(
+    () =>
+      pinsInCamera({
+        discovery: discoveryPins,
+        all: allPins,
+        focusPinId: focusPinId ?? null,
+        pieces,
+        hidden,
+      }),
+    [discoveryPins, allPins, focusPinId, pieces, hidden],
+  );
+
+  const opened = useFollowHunt((s) => s.huntId);
+  /** The piece just taken, while it flies into the puzzle. */
+  const [taken, setTaken] = useState<{ huntId: string; index: number } | null>(null);
+  const [finishedId, setFinishedId] = useState<string | null>(null);
+  const utils = api.useUtils();
+  const shownHunt = taken
+    ? hunts.find((h) => h.id === taken.huntId)
+    : focusPinId
+      ? null
+      : activeHunt(hunts, fix, opened);
+  const finished = hunts.find((h) => h.id === finishedId) ?? null;
+
+  useEffect(() => {
+    if (!taken) return;
+    const id = setTimeout(() => {
+      setTaken(null);
+      const { celebrated, markCelebrated } = useFollowHunt.getState();
+      const h = hunts.find((x) => x.id === taken.huntId);
+      if (h?.progress.complete && !celebrated.includes(h.id)) {
+        markCelebrated(h.id);
+        setFinishedId(h.id);
+      }
+    }, PIECE_FLIES_MS);
+    return () => clearTimeout(id);
+  }, [taken, hunts]);
 
   useEffect(() => {
     if (!captureError) return;
@@ -219,13 +274,19 @@ export default function ArScreen() {
         {
           onSuccess: () => {
             feedback.captured(pin.rarity);
-            setCelebrating(pin);
+            const hunt = hunts.find((h) => h.spots.some((s) => s.pinId === pin.id));
+            const spot = hunt?.spots.find((s) => s.pinId === pin.id);
+            if (!hunt || !spot) return setCelebrating(pin);
+            // A hunt goes on right here: its piece flies into the puzzle.
+            useFollowHunt.getState().follow(hunt.id);
+            setTaken({ huntId: hunt.id, index: spot.position - 1 });
+            void utils.hunts.invalidate();
           },
           onError: (err) => setCaptureError(err.message),
         },
       );
     },
-    [requireAuth, fix, collectPin, feedback],
+    [requireAuth, fix, collectPin, feedback, hunts, utils],
   );
 
   if (!entered) {
@@ -245,6 +306,7 @@ export default function ArScreen() {
     <AppShell tabs={false} bleed>
       <ArSceneWebGL
         pins={pins}
+        pieces={pieces}
         fix={fix}
         onCapture={handleCapture}
         videoElement={camera.videoNode}
@@ -266,6 +328,15 @@ export default function ArScreen() {
           />
         }
       />
+
+      {shownHunt && (
+        <HuntOverlay
+          hunt={shownHunt}
+          fix={fix}
+          fresh={taken?.huntId === shownHunt.id ? taken.index : null}
+        />
+      )}
+      {finished && <HuntCompleteSheet hunt={finished} open onClose={() => setFinishedId(null)} />}
 
       {/* Why a capture was refused — range, eligibility, or stock. Sits above
           the scene because the reticle is where the viewer is looking when it

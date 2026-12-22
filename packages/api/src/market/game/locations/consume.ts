@@ -3,6 +3,9 @@ import { getToken } from "next-auth/jwt";
 import { z } from "zod";
 import { generateRedeemCode } from "@wadzzo/utils/redeem-code";
 import { EnableCors } from "../cors";
+import { hiddenByHunt } from "../../../ar/server/hunts";
+import { huntSpotProblem } from "../../../brand/server/hunts";
+import { platformBranding } from "@wadzzo/platform/branding";
 import { db } from "@wadzzo/db/server";
 import { getCurrentPlatform } from "@wadzzo/platform/server";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
@@ -43,6 +46,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!location?.locationGroup) {
     return res.status(422).json({ success: false, data: "Could not find the location" });
+  }
+
+  // This old game checks neither distance nor order, so it can't collect a hunt's spots
+  // (docs/hunts), and never a pin that isn't on the map: a hunt's reward is one of those.
+  if (
+    location.hidden ||
+    location.locationGroup.hidden ||
+    (await huntSpotProblem(db, [location.locationGroup.id])) ||
+    (await hiddenByHunt(db, location.locationGroup.id))
+  ) {
+    return res
+      .status(422)
+      .json({ success: false, data: `Collect this one in the ${platformBranding.name} app` });
   }
 
   // ── Helper: generate a unique redeem code with collision retry ──────────────

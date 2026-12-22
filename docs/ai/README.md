@@ -27,7 +27,7 @@ visitor".
 
 | Slot  | Used for                                                                 |
 | ----- | ------------------------------------------------------------------------ |
-| text  | Form filling, writing, enhance description, trails, tags, widget, agent |
+| text  | Form filling, writing, enhance description, hunts, tags, widget, agent |
 | image | AI images, pin silhouettes                                               |
 | map   | Ask AI in the map editor (plan, edit, look)                              |
 

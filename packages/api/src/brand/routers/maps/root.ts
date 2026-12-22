@@ -5,7 +5,7 @@ import { pinRouter } from "./pin";
 import { reportRouter } from "./report";
 import { shapeRouter } from "./shape";
 import { templateRouter } from "./template";
-import { trailRouter } from "./trail";
+import { huntRouter } from "./hunt";
 import { trxRouter } from "./transactions";
 
 /**
@@ -20,7 +20,7 @@ export const mapsRouter = createTRPCRouter({
   report: reportRouter,
   shape: shapeRouter,
   template: templateRouter,
-  trail: trailRouter,
+  hunt: huntRouter,
   trx: trxRouter,
 });
 

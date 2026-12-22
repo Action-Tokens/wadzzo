@@ -1,4 +1,14 @@
-import { Bike, Bus, Car, Navigation, Package, ScanLine, Timer, Footprints } from "lucide-react";
+import {
+  Bike,
+  Bus,
+  Car,
+  Navigation,
+  Package,
+  Puzzle,
+  ScanLine,
+  Timer,
+  Footprints,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -18,6 +28,10 @@ import { DETECTION_META, DetectionBadge, RarityPlate, StatusBadge } from "~/comp
 import { BottomSheet } from "~/components/ui/BottomSheet";
 import { BrandAvatar } from "~/components/brand/BrandAvatar";
 import { PinImage } from "~/components/brand/PinImage";
+
+import { waitingStatus } from "~/lib/ar/hunts";
+
+type HuntSpotOf = { id: string; title: string; position: number; total: number };
 
 const MODES: { id: TravelMode; icon: typeof Bike; label: string }[] = [
   { id: "walk", icon: Footprints, label: "Walk" },
@@ -42,12 +56,18 @@ export function PinSheet({
   onClose,
   onCapture,
   onDirections,
+  hunt,
+  waiting = false,
 }: {
   pin: ArPin | null;
   fix: GeoFix | null;
   onClose: () => void;
   onCapture: (pin: ArPin) => void;
   onDirections: (pin: ArPin, mode: TravelMode) => void;
+  /** The treasure hunt this pin is a spot of: it is collected there, in order. */
+  hunt?: HuntSpotOf | null;
+  /** A hunt spot that isn't the fan's next one yet (docs/hunts). */
+  waiting?: boolean;
 }) {
   const [mode, setMode] = useState<TravelMode>("walk");
 
@@ -61,6 +81,8 @@ export function PinSheet({
           setMode={setMode}
           onCapture={onCapture}
           onDirections={onDirections}
+          hunt={hunt}
+          waiting={waiting}
         />
       )}
     </BottomSheet>
@@ -74,6 +96,8 @@ function PinSheetBody({
   setMode,
   onCapture,
   onDirections,
+  hunt,
+  waiting,
 }: {
   pin: ArPin;
   fix: GeoFix | null;
@@ -81,9 +105,13 @@ function PinSheetBody({
   setMode: (m: TravelMode) => void;
   onCapture: (pin: ArPin) => void;
   onDirections: (pin: ArPin, mode: TravelMode) => void;
+  /** The treasure hunt this pin is a spot of: it is collected there, in order. */
+  hunt?: HuntSpotOf | null;
+  /** A hunt spot that isn't the fan's next one yet (docs/hunts). */
+  waiting: boolean;
 }) {
   const rarity = pin.rarity;
-  const status = pinStatus(pin);
+  const status = waiting ? waitingStatus(pin) : pinStatus(pin);
   const ends = timeRemaining(pin.endsAt);
 
   const distance = fix ? distanceMeters(fix, pin) : null;
@@ -143,13 +171,22 @@ function PinSheetBody({
           sub={bearing != null ? compassPoint(bearing) : undefined}
           accent={inRange}
         />
-        <Fact
-          icon={Package}
-          label="Left"
-          value={pin.remaining > 0 ? String(pin.remaining) : "0"}
-          // Uncapped drops have no denominator to count against.
-          sub={pin.supply != null ? `of ${pin.supply.toLocaleString()}` : "Open drop"}
-        />
+        {hunt ? (
+          <Fact
+            icon={Puzzle}
+            label="Piece"
+            value={String(hunt.position)}
+            sub={`of ${hunt.total}`}
+          />
+        ) : (
+          <Fact
+            icon={Package}
+            label="Left"
+            value={pin.remaining > 0 ? String(pin.remaining) : "0"}
+            // Uncapped drops have no denominator to count against.
+            sub={pin.supply != null ? `of ${pin.supply.toLocaleString()}` : "Open drop"}
+          />
+        )}
         <Fact
           icon={Timer}
           label="Window"
@@ -211,6 +248,32 @@ function PinSheetBody({
           >
             View your collectible
           </ArLinkButton>
+        ) : hunt ? (
+          <>
+            {status === "collectible" && inRange && (
+              <ArButton
+                variant="primary"
+                size="lg"
+                block
+                icon={ScanLine}
+                onClick={() => onCapture(pin)}
+              >
+                Capture in AR
+              </ArButton>
+            )}
+            <p className="text-ar-dim text-center text-[12.5px]">
+              Spot {hunt.position} of {hunt.total} in {hunt.title}. Spots are found in order.
+            </p>
+            <ArLinkButton
+              href={`/hunts/${hunt.id}`}
+              variant="primary"
+              size="lg"
+              block
+              icon={Puzzle}
+            >
+              See the treasure map
+            </ArLinkButton>
+          </>
         ) : status === "collectible" && inRange ? (
           <ArButton
             variant="primary"

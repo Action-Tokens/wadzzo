@@ -5,6 +5,8 @@ import type { ArPin } from "@wadzzo/ar-core/ar/types";
 import { imageOrPlatform } from "@wadzzo/platform/branding";
 import { formatDistance } from "@wadzzo/platform/units";
 
+import type { HuntPiece } from "../hunts";
+import { createPieceMesh } from "./puzzlePiece";
 import { RARITY_HSL } from "./rarityColor";
 
 /**
@@ -95,11 +97,29 @@ export class ArPinObject3D {
   private distanceM: number | null = null;
   private inRange = false;
 
-  constructor(pin: ArPin) {
+  /** With `piece` the pin is a hunt's next spot, drawn as its puzzle piece instead of a coin. */
+  constructor(
+    pin: ArPin,
+    readonly piece: HuntPiece | null = null,
+  ) {
     this.pin = pin;
-    this.mesh = this.createCoinMesh();
+    this.mesh = piece ? this.createPuzzlePiece(piece) : this.createCoinMesh();
     this.createGroundShadow();
     this.createCardSprite();
+  }
+
+  // ── Puzzle piece (docs/hunts) ──────────────────────────────────────────
+
+  private createPuzzlePiece(piece: HuntPiece): THREE.Mesh {
+    const mesh = createPieceMesh({
+      piece,
+      spotImage: this.pin.imageUrl,
+      size: PIN_RADIUS_M * 2.1,
+      depth: PIN_THICKNESS_M,
+    });
+    mesh.userData.pinId = this.pin.id;
+    this.addFloatingAnimation(mesh);
+    return mesh;
   }
 
   // ── Coin ───────────────────────────────────────────────────────────────
@@ -245,7 +265,8 @@ export class ArPinObject3D {
       // Deliberately independent of camera position, matching bandfan
       // exactly: every coin turns in sync on the same world clock, rather
       // than each one separately tracking whoever's looking at it.
-      mesh.rotation.y = t * SPIN_RATE;
+      // A puzzle piece faces you instead (`update`): it has a front to look at.
+      if (!this.piece) mesh.rotation.y = t * SPIN_RATE;
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -378,7 +399,15 @@ export class ArPinObject3D {
     // ── Row 1: rarity chip, and status chip pinned to the right ───────────
     const chipH = 54;
     ctx.font = "700 27px ui-sans-serif, system-ui, sans-serif";
-    pill(ctx, padX, y, pin.rarity.toUpperCase(), rarityWash, rarity, chipH);
+    pill(
+      ctx,
+      padX,
+      y,
+      this.piece ? `SPOT ${this.piece.index + 1} OF ${this.piece.count}` : pin.rarity.toUpperCase(),
+      rarityWash,
+      rarity,
+      chipH,
+    );
 
     const locked = pin.locked;
     const statusText = locked
@@ -418,7 +447,7 @@ export class ArPinObject3D {
     y += 10;
     ctx.font = "500 29px ui-sans-serif, system-ui, sans-serif";
     ctx.fillStyle = "rgba(198, 224, 208, 0.66)";
-    ctx.fillText(truncate(ctx, pin.brandName, width), padX, y);
+    ctx.fillText(truncate(ctx, this.piece?.title ?? pin.brandName, width), padX, y);
     y += 50;
 
     // ── Row 4: distance, and how much of the drop is left ──────────────────
@@ -427,8 +456,9 @@ export class ArPinObject3D {
     // whose creator left it open. Right-aligned against the same `right` edge
     // the status chip above already uses, so the two numeric facts read as a
     // pair rather than two unrelated lines.
-    const remainingText =
-      pin.supply != null
+    const remainingText = this.piece
+      ? ""
+      : pin.supply != null
         ? `${pin.remaining} of ${pin.supply.toLocaleString()} left`
         : `${pin.remaining.toLocaleString()} left`;
 
@@ -452,7 +482,9 @@ export class ArPinObject3D {
         ? "Already in your collection."
         : status === "collectible"
           ? this.inRange
-            ? "Tap Capture to collect it."
+            ? this.piece
+              ? "Tap Capture to take this piece."
+              : "Tap Capture to collect it."
             : "Walk closer to capture."
           : "";
 
@@ -484,7 +516,7 @@ export class ArPinObject3D {
   }
 
   open() {
-    if (!this.cardSprite || this.isOpen) return;
+    if (!this.cardSprite || this.isOpen || this.piece?.joined) return;
     this.isOpen = true;
     this.cardSprite.visible = true;
     animateOpacity(this.cardSprite.material, 0, 1, 200);
@@ -513,12 +545,17 @@ export class ArPinObject3D {
    * to it; one that stays on the ground and only breathes in size tells the eye
    * the coin is hovering over a real surface.
    */
-  update(_camera: THREE.Camera) {
+  update(camera: THREE.Camera) {
     // The card is a Sprite, so three.js already faces it at the camera every
     // frame — nothing to do for it here. The coin's own rotation is a free
     // spin driven entirely by `addFloatingAnimation`'s own clock, matching
-    // bandfan — nothing camera-relative to do here either. `_camera` stays in
-    // the signature only because the render loop calls every pin the same way.
+    // bandfan. A puzzle piece faces the viewer, swaying a little.
+    if (this.piece) {
+      const { x, z } = this.mesh.position;
+      this.mesh.rotation.y =
+        Math.atan2(camera.position.x - x, camera.position.z - z) +
+        Math.sin(Date.now() * 0.0009) * 0.4;
+    }
 
     if (!this.shadow) return;
     const lift = this.mesh.position.y - this.baseY;
@@ -540,9 +577,15 @@ export class ArPinObject3D {
 
   dispose() {
     if (this.raf != null) cancelAnimationFrame(this.raf);
+    // Out of the scene too: a hunt goes on after a capture, so what was taken must go.
+    this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     const materials = Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material];
     for (const m of materials) m.dispose();
+
+    // A puzzle piece's face carries the spot's picture.
+    if (this.piece)
+      for (const m of materials) (m as THREE.MeshStandardMaterial).map?.dispose();
 
     if (this.shadow) {
       this.shadow.geometry.dispose();

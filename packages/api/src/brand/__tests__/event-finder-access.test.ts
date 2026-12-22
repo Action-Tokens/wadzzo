@@ -99,18 +99,17 @@ describe("the event finder admin", () => {
   it("saves a watch on the brand's platform with the agreed pin defaults", async () => {
     const ctx = ctxFor(CLINTON, CLINTON);
     await caller(ctx).save({ ...newWatch("brand_c"), interests: ["Music", "music", "Food"] });
-    expect(ctx.db.eventWatch.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        creatorId: "brand_c",
-        platformId: "clintoncounty",
-        createdById: "GCALLER",
-        interests: ["music", "food"],
-        collectionLimit: 999_999,
-        autoCollect: false,
-        maxPinsPerRun: 10,
-        runHour: 6,
-        active: true,
-      }),
+    expect(ctx.db.eventWatch.create).toHaveBeenCalledTimes(1);
+    expect(ctx.db.eventWatch.create.mock.calls[0]![0].data).toMatchObject({
+      creatorId: "brand_c",
+      platformId: "clintoncounty",
+      createdById: "GCALLER",
+      interests: ["music", "food"],
+      collectionLimit: 999_999,
+      autoCollect: false,
+      maxPinsPerRun: 10,
+      runHour: 6,
+      active: true,
     });
   });
 

@@ -418,7 +418,7 @@ catalogs:
       version: 10.1.0
     openai:
       specifier: ^7.32.0
-      version: 7.32.0
+      version: 7.71.0
     pg:
       specifier: ^8.23.1
       version: 8.23.1
@@ -2104,6 +2104,9 @@ importers:
       '@wadzzo/db':
         specifier: workspace:*
         version: link:../db
+      '@wadzzo/geo':
+        specifier: workspace:*
+        version: link:../geo
       '@wadzzo/map-style':
         specifier: workspace:*
         version: link:../map-style

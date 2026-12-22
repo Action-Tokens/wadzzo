@@ -63,6 +63,13 @@ const config = {
         permanent: true,
       },
       { source: "/admin", destination: "/admin/maps", permanent: false },
+      // Trails became hunts (docs/hunts).
+      { source: "/pins/trails", destination: "/pins?hunts=1", permanent: true },
+      // Hunts are made in a card on the map (docs/hunts): their old pages open it.
+      { source: "/pins/hunts", destination: "/pins?hunts=1", permanent: true },
+      { source: "/pins/hunts/new", destination: "/pins?hunt=new", permanent: true },
+      { source: "/pins/hunts/:id", destination: "/pins?hunt=:id", permanent: true },
+      { source: "/admin/trails", destination: "/admin/hunts", permanent: true },
     ];
   },
 

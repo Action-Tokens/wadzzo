@@ -24,8 +24,8 @@ describe("app version rules (A.B.C)", () => {
   });
   it("takes the first three bullets of the store notes", () => {
     expect(
-      notesFrom("New in this version:\n\n• Trails on the map.\n• Map layers.\n• Shapes.\n• More."),
-    ).toEqual(["Trails on the map.", "Map layers.", "Shapes."]);
+      notesFrom("New in this version:\n\n• Hunts on the map.\n• Map layers.\n• Shapes.\n• More."),
+    ).toEqual(["Hunts on the map.", "Map layers.", "Shapes."]);
   });
 });
 

@@ -1,0 +1,155 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("~/utils/api", () => ({ api: {} }));
+
+import type { ArPin } from "@wadzzo/ar-core/ar/types";
+
+import {
+  activeHunt,
+  insideHunt,
+  nextSpot,
+  piecesInAr,
+  pinsInCamera,
+  waitingSpots,
+  waitingStatus,
+  type FanHunt,
+} from "./hunts";
+
+const RUN = { startedAt: "2026-12-21T00:00:00Z", completedAt: null };
+
+/** A hunt of three spots going east from (lat, 0), `done` of them found. */
+function hunt(
+  id: string,
+  over: { lat?: number; done?: number; run?: FanHunt["run"]; ended?: boolean } = {},
+) {
+  const { lat = 0, done = 0, run = RUN, ended = false } = over;
+  return {
+    id,
+    ended,
+    run,
+    bounds: { minLat: lat, maxLat: lat, minLng: 0, maxLng: 0.004 },
+    spots: [1, 2, 3].map((position) => ({
+      position,
+      pinId: `${id}-${position}`,
+      lat,
+      lng: position * 0.001,
+      done: position <= done,
+      unavailable: false,
+      lockReason: position > done + 1 ? `Collect spot ${done + 1} first` : null,
+    })),
+    progress: { done, total: 3, next: done < 3 ? done + 1 : null, complete: done === 3 },
+  } as unknown as FanHunt;
+}
+
+const HERE = { lat: 0, lng: 0 };
+
+describe("the spot to find next", () => {
+  it("is the first one not found, and none when all are", () => {
+    expect(nextSpot(hunt("a", { done: 1 }))?.position).toBe(2);
+    expect(nextSpot(hunt("a", { done: 3 }))).toBeNull();
+  });
+});
+
+describe("the hunt the camera view shows", () => {
+  it("is a hunt you joined, haven't finished, and are standing in", () => {
+    expect(activeHunt([hunt("a")], HERE, null)?.id).toBe("a");
+    expect(activeHunt([hunt("a", { run: null })], HERE, null)).toBeNull();
+    expect(activeHunt([hunt("a", { done: 3 })], HERE, null)).toBeNull();
+    expect(activeHunt([hunt("a", { ended: true })], HERE, null)).toBeNull();
+    expect(activeHunt([hunt("a", { lat: 1 })], HERE, null)).toBeNull();
+    expect(activeHunt([hunt("a")], null, null)).toBeNull();
+  });
+
+  it("is the one you opened last when you are in two, else the nearer next spot", () => {
+    const two = [hunt("far", { done: 2 }), hunt("near")];
+    expect(activeHunt(two, HERE, "far")?.id).toBe("far");
+    expect(activeHunt(two, HERE, null)?.id).toBe("near");
+    expect(activeHunt(two, HERE, "gone")?.id).toBe("near");
+  });
+
+  it("still counts just outside the edge of the hunt", () => {
+    expect(insideHunt(hunt("a"), { lat: 0.0015, lng: 0 })).toBe(true);
+    expect(insideHunt(hunt("a"), { lat: 0.01, lng: 0 })).toBe(false);
+  });
+});
+
+describe("hunt spots in the camera view", () => {
+  it("shows only the next spot, as its piece of the puzzle", () => {
+    const { pieces, hidden } = piecesInAr([hunt("a", { done: 1 })]);
+    expect([...pieces.keys()]).toEqual(["a-2"]);
+    expect(pieces.get("a-2")).toMatchObject({ index: 1, count: 3, joined: true });
+    expect([...hidden].sort()).toEqual(["a-1", "a-3"]);
+  });
+
+  it("shows the first piece to a fan who hasn't joined, and nothing of an ended hunt", () => {
+    const { pieces } = piecesInAr([hunt("a", { run: null })]);
+    expect([...pieces.keys()]).toEqual(["a-1"]);
+    expect(pieces.get("a-1")?.joined).toBe(false);
+    const over = piecesInAr([hunt("b", { ended: true })]);
+    expect(over.pieces.size).toBe(0);
+    expect(over.hidden.size).toBe(3);
+  });
+});
+
+describe("the pins the camera view draws", () => {
+  const pin = (id: string, over: Partial<ArPin> = {}) =>
+    ({ id, locked: false, collected: false, hunt: null, ...over }) as ArPin;
+  const SPOT = { id: "a", title: "Hunt", position: 1, total: 3 };
+  const none = { pieces: new Map(), hidden: new Set<string>() };
+
+  it("never draws a hunt spot as a coin, even before the hunts have loaded", () => {
+    const spot = pin("s", { hunt: SPOT });
+    const drop = pin("d");
+    const shown = pinsInCamera({
+      discovery: [spot, drop],
+      all: [spot, drop],
+      focusPinId: null,
+      ...none,
+    });
+    expect(shown.map((p) => p.id)).toEqual(["d"]);
+  });
+
+  it("draws a hunt's next spot once its piece is known, whatever the filters", () => {
+    const { pieces, hidden } = piecesInAr([hunt("a", { done: 1 })]);
+    const all = [1, 2, 3].map((n) => pin(`a-${n}`, { hunt: { ...SPOT, position: n } }));
+    const shown = pinsInCamera({ discovery: [], all, focusPinId: null, pieces, hidden });
+    expect(shown.map((p) => p.id)).toEqual(["a-2"]);
+  });
+
+  it("revisits a found hunt spot as its piece, and never draws one not reached yet", () => {
+    const h = hunt("a", { done: 1 });
+    const all = [1, 2, 3].map((n) =>
+      pin(`a-${n}`, { hunt: { ...SPOT, position: n }, collected: n === 1 }),
+    );
+    const camera = (focusPinId: string) =>
+      pinsInCamera({ discovery: all, all, focusPinId, ...piecesInAr([h], focusPinId) });
+    // A found spot, opened from the collection: its piece, not a coin.
+    const found = piecesInAr([h], "a-1");
+    expect(found.pieces.get("a-1")?.index).toBe(0);
+    expect(camera("a-1").map((p) => p.id)).toEqual(["a-1", "a-2"]);
+    // A spot further on, asked for by a link: still only the next spot shows.
+    expect(camera("a-3").map((p) => p.id)).toEqual(["a-2"]);
+    // Before the hunts have loaded, a hunt spot asked for shows nothing at all.
+    expect(pinsInCamera({ discovery: all, all, focusPinId: "a-3", ...none })).toEqual([]);
+  });
+});
+
+describe("hunt spots on the map", () => {
+  const pin = (id: string, hunt: ArPin["hunt"] = null) => ({ id, hunt }) as ArPin;
+  const SPOT = { id: "a", title: "Hunt", position: 1, total: 3 };
+
+  it("holds back every hunt spot but your next one: no buzz, no 'in range', no auto-collect", () => {
+    const pins = [pin("drop"), ...[1, 2, 3].map((n) => pin(`a-${n}`, { ...SPOT, position: n }))];
+    const { pieces } = piecesInAr([hunt("a", { done: 1 })]);
+    expect([...waitingSpots(pins, pieces)].sort()).toEqual(["a-1", "a-3"]);
+    // Hunts not loaded yet: no hunt spot is offered.
+    expect([...waitingSpots(pins, new Map())].sort()).toEqual(["a-1", "a-2", "a-3"]);
+  });
+
+  it("shows a spot not reached yet as locked, and a found one as found", () => {
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const spot = { remaining: 5, endsAt: future, locked: false, collected: false } as ArPin;
+    expect(waitingStatus(spot)).toBe("locked");
+    expect(waitingStatus({ ...spot, collected: true })).toBe("collected");
+  });
+});

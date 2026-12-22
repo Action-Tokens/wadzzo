@@ -77,7 +77,7 @@ export function LayerField({
 }
 
 /**
- * Which layer a new pin, hotspot or trail goes in (docs/layers): the one picked in the map's
+ * Which layer a new pin, hotspot or hunt goes in (docs/layers): the one picked in the map's
  * layer switcher. Read-only; shown only when a layer is picked.
  */
 export function LayerNote({

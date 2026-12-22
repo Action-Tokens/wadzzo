@@ -2,7 +2,7 @@
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarDays, Trophy, type LucideIcon } from "lucide-react";
+import { CalendarDays, Puzzle, Trophy, type LucideIcon } from "lucide-react";
 import { useQueryParams, useRouter } from "~/lib/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -19,7 +19,7 @@ import { AppShell } from "~/components/shell/AppShell";
 import { ProfileButton } from "~/components/shell/ProfileButton";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
 import { muralQueryBox } from "~/lib/murals/area";
-import { lockedPinIds } from "~/lib/ar/trails";
+import { HuntMapLines, type HuntOnMap } from "~/components/hunts/HuntMapLines";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import { LocationGate } from "~/components/shell/LocationGate";
 import { FALLBACK_CENTER } from "~/lib/ar/mock";
@@ -30,6 +30,7 @@ import { useAuth, useMuralLayer, useSettings } from "~/lib/ar/store";
 import type { ArPin, TravelMode } from "@wadzzo/ar-core/ar/types";
 import { useGeolocation } from "~/lib/ar/useGeolocation";
 import { useBountyAttention } from "~/lib/ar/useBountyAttention";
+import { piecesInAr, useHuntsAround, waitingSpots } from "~/lib/ar/hunts";
 import {
   filterPins,
   PIN_FILTERS,
@@ -42,6 +43,13 @@ import {
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 import { units } from "@wadzzo/platform/units";
+import {
+  type AutoCollectTimer,
+  autoCollectTarget,
+  createAutoCollectTimer,
+} from "~/lib/ar/autoCollect";
+
+const EMPTY_HUNTS: HuntOnMap[] = [];
 
 /**
  * ── Map ────────────────────────────────────────────────────────────────────
@@ -67,6 +75,14 @@ export default function MapScreen() {
 
   // Discovery surface: respects the viewer's "Following only" preference.
   const { pins, isLoading: pinsLoading, refetch: refetchPins } = useDiscoveryPinsQuery();
+  // Treasure hunts (docs/hunts): only the fan's next spot of each hunt is offered; the others
+  // don't buzz, aren't "in range" and are never auto-collected.
+  const huntsAround = useHuntsAround(fix);
+  const { pieces: nextSpots } = useMemo(
+    () => piecesInAr(huntsAround.data ?? []),
+    [huntsAround.data],
+  );
+  const waiting = useMemo(() => waitingSpots(pins, nextSpots), [pins, nextSpots]);
   const brands = useBrands();
   const collectPin = useCollectPin();
 
@@ -202,7 +218,10 @@ export default function MapScreen() {
     const inRange = new Set(
       pins
         .filter(
-          (p) => pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS,
+          (p) =>
+            pinStatus(p) === "collectible" &&
+            !waiting.has(p.id) &&
+            distanceMeters(fix, p) <= AR_CAPTURE_RADIUS,
         )
         .map((p) => p.id),
     );
@@ -211,58 +230,44 @@ export default function MapScreen() {
       if (!announced.current.has(id)) feedback.cameIntoRange();
     }
     announced.current = inRange;
-  }, [pins, fix, feedback]);
-
-  // ── Trails (docs/trails) ───────────────────────────────────────────────
-  // Trails are hidden for now: nothing about them is drawn. Trails nearby still tell
-  // auto-collect which stops are locked (an earlier stop first), so it skips them.
-  const nearbyTrails = api.trails.nearby.useQuery(
-    { lat: fix?.lat, lng: fix?.lng, radiusKm: 25 },
-    { enabled: Boolean(fix), staleTime: 60_000, placeholderData: keepPreviousData },
-  );
-  const locked = useMemo(() => lockedPinIds(nearbyTrails.data ?? []), [nearbyTrails.data]);
+  }, [pins, fix, feedback, waiting]);
 
   // ── Auto-collect ───────────────────────────────────────────────────────
-  // Claims one eligible pin at a time so a dense cluster plays out as a
-  // sequence. `pending` guards against a second timer being armed while one
-  // is already in flight.
-  const pending = useRef(false);
+  // One drop at a time, so a dense cluster plays out as a sequence: the next
+  // is aimed at once the list shows the last one taken. The wait belongs to
+  // the drop, not to each GPS report (lib/ar/autoCollect).
+  const autoTarget = useMemo(
+    () => (settings.autoCollect && signedIn && fix ? autoCollectTarget(pins, fix) : null),
+    [settings.autoCollect, signedIn, fix, pins],
+  );
+  const latest = useRef({ fix, collectPin, feedback });
   useEffect(() => {
-    if (!settings.autoCollect || !signedIn || !fix || pending.current) return;
-
-    const next = pins.find(
-      (p) =>
-        p.autoCollect &&
-        !locked.has(p.id) &&
-        pinStatus(p) === "collectible" &&
-        distanceMeters(fix, p) <= AR_CAPTURE_RADIUS,
-    );
-    if (!next) return;
-
-    pending.current = true;
-    const id = setTimeout(() => {
-      collectPin.mutate(
-        { locationId: next.id, lat: fix.lat, lng: fix.lng, units: units() },
+    latest.current = { fix, collectPin, feedback };
+  });
+  const autoTimer = useRef<AutoCollectTimer | null>(null);
+  useEffect(() => {
+    const timer = createAutoCollectTimer((next) => {
+      const { fix: here, collectPin: collect, feedback: fx } = latest.current;
+      if (!here) return;
+      collect.mutate(
+        { locationId: next.id, lat: here.lat, lng: here.lng, units: units() },
         {
           onSuccess: () => {
             setToast(`Auto-collected ${next.title}`);
-            feedback.captured(next.rarity);
+            fx.captured(next.rarity);
           },
           // Quietly skipping a failure would leave auto-collect looking
           // broken; the message says whether it was range, stock or a gate.
           onError: (err) => setToast(err.message),
-          onSettled: () => {
-            pending.current = false;
-          },
         },
       );
-    }, 1_200);
-
-    return () => {
-      clearTimeout(id);
-      pending.current = false;
-    };
-  }, [settings.autoCollect, signedIn, fix, pins, collectPin, feedback, locked]);
+    });
+    autoTimer.current = timer;
+    return () => timer.stop();
+  }, []);
+  useEffect(() => {
+    autoTimer.current?.aim(autoTarget);
+  }, [autoTarget]);
 
   useEffect(() => {
     if (!toast) return;
@@ -310,6 +315,23 @@ export default function MapScreen() {
       refetchOnWindowFocus: false,
     },
   );
+  // ── Treasure hunts (docs/hunts) ──────────────────────────────────────────
+  // The way, spots and start of every live hunt in view, for everyone. Not on a map of a whole
+  // country, where they would be dots on dots.
+  const huntArea = bounds && bounds.north - bounds.south < 0.6 ? muralArea : null;
+  const huntsInView = api.hunts.inArea.useQuery(
+    huntArea ?? { north: 0, south: 0, east: 0, west: 0 },
+    {
+      enabled: Boolean(huntArea),
+      placeholderData: keepPreviousData,
+      staleTime: 60_000,
+      refetchOnWindowFocus: false,
+    },
+  );
+  const hunts = huntArea ? (huntsInView.data ?? EMPTY_HUNTS) : EMPTY_HUNTS;
+  const openHunt = useCallback((id: string) => void router.push(`/hunts/${id}`), [router]);
+  const selectedHunt = hunts.find((h) => h.spots.some((s) => s.pinId === selectedId)) ?? null;
+
   const murals = muralLayer === "off" ? [] : (muralsQuery.data?.murals ?? []);
   const selectedMural = murals.find((m) => m.id === selectedMuralId) ?? null;
   const selectMural = useCallback(
@@ -404,6 +426,7 @@ export default function MapScreen() {
           selectedMuralId={selectedMuralId}
           onSelectMural={selectMural}
           onBoundsChange={setBounds}
+          overlay={hunts.length > 0 && <HuntMapLines hunts={hunts} onOpen={openHunt} />}
         />
 
         {/* No fix, no game: the map behind is centred on nothing meaningful,
@@ -433,7 +456,7 @@ export default function MapScreen() {
             className="pointer-events-auto mr-auto"
           />
 
-          {/* Events, then Bounty, under the avatar: icon and name on one line. */}
+          {/* Events, Hunts, then Bounty, under the avatar: icon and name on one line. */}
           <div className="relative">
             {/* Balance and avatar in one capsule (signed in), opening the profile. */}
             <ProfileButton balance className="pointer-events-auto" />
@@ -443,6 +466,7 @@ export default function MapScreen() {
                 label="Events"
                 onClick={() => void router.push("/events")}
               />
+              <HudShortcut icon={Puzzle} label="Hunts" onClick={() => void router.push("/hunts")} />
               <HudShortcut
                 icon={Trophy}
                 label="Bounty"
@@ -469,6 +493,7 @@ export default function MapScreen() {
             selectedId={selectedId}
             onSelect={handleSelect}
             loading={pinsLoading}
+            waiting={waiting}
           />
         </div>
 
@@ -545,6 +570,16 @@ export default function MapScreen() {
         onClose={() => setSelectedId(null)}
         onCapture={handleCapture}
         onDirections={handleDirections}
+        hunt={
+          selected?.hunt ??
+          (selectedHunt && {
+            id: selectedHunt.id,
+            title: selectedHunt.title,
+            position: selectedHunt.spots.find((s) => s.pinId === selectedId)?.position ?? 1,
+            total: selectedHunt.spots.length,
+          })
+        }
+        waiting={selected ? waiting.has(selected.id) : false}
       />
 
       <AnimatePresence>
@@ -563,7 +598,7 @@ export default function MapScreen() {
   );
 }
 
-/** A shortcut pill under the avatar (Events, Bounty): icon and name on one line. */
+/** A shortcut pill under the avatar (Events, Hunts, Bounty): icon and name on one line. */
 function HudShortcut({
   icon: Icon,
   label,

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Map layers (docs/layers): a brand makes its own (Hospital, School, Sports…); with one selected
- * on its base map, the pins, hotspots and trails it makes go in it. The fan map shows regular
+ * on its base map, the pins, hotspots and hunts it makes go in it. The fan map shows regular
  * (layer-less) ones until a fan picks a layer.
  *
  * A layer's icon is one of these: lucide icon names, drawn by lucide-react on the web and
@@ -89,7 +89,7 @@ export const updateLayerSchema = layerFieldsSchema.extend({
 });
 
 /**
- * The layer a new or edited pin, hotspot or trail goes in: an id, or null for "No layer" (a
+ * The layer a new or edited pin, hotspot or hunt goes in: an id, or null for "No layer" (a
  * regular one). Left out (undefined) means "no change" on edits and "no layer" on creates.
  */
 export const layerIdInput = z.string().min(1).max(64).nullable().optional();

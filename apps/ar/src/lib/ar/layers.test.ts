@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("~/utils/api", () => ({ api: {} }));
 
-import { chipLabels, DEFAULT_LAYER_VIEW, inLayer, trailInLayer, useMapLayer } from "./layers";
+import { chipLabels, DEFAULT_LAYER_VIEW, inLayer, useMapLayer } from "./layers";
 
 const chip = (id: string, name: string, brand?: string) => ({
   id,
@@ -39,20 +39,6 @@ describe("map layer chips", () => {
     expect([regular, inA, inB].map((p) => inLayer(p, both))).toEqual([true, true, true]);
     const onlyA = { regular: false, layers: ["a"] };
     expect([regular, inA, inB].map((p) => inLayer(p, onlyA))).toEqual([false, true, false]);
-  });
-});
-
-describe("trailInLayer", () => {
-  it("shows regular trails by default, and those in layers that are on", () => {
-    expect(trailInLayer({ layerId: null }, DEFAULT_LAYER_VIEW)).toBe(true);
-    expect(trailInLayer({ layerId: "h1" }, DEFAULT_LAYER_VIEW)).toBe(false);
-    expect(trailInLayer({ layerId: "h1" }, { regular: false, layers: ["h1"] })).toBe(true);
-    expect(trailInLayer({ layerId: null }, { regular: false, layers: ["h1"] })).toBe(false);
-  });
-
-  it("counts a trail from an older server (no layerId) as regular", () => {
-    expect(trailInLayer({}, DEFAULT_LAYER_VIEW)).toBe(true);
-    expect(trailInLayer({}, { regular: false, layers: ["h1"] })).toBe(false);
   });
 });
 

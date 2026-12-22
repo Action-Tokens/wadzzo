@@ -16,7 +16,7 @@ export function designState(
   };
 }
 
-/** "3 pins and 1 hotspot". Trails are hidden for now, so they aren't counted. */
+/** "3 pins and 1 hotspot". Hunts are hidden for now, so they aren't counted. */
 export function describeCounts(l: { pins: number; hotspots: number }) {
   const parts = (
     [

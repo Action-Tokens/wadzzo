@@ -12,5 +12,4 @@ export const AGENT_TOOLS: AgentTool[] = [
   ...analyticsTools,
   ...uiTools,
   ...proposeTools,
-  // Trails are hidden for now: trailTools (./trails) are not offered to the agent.
 ];

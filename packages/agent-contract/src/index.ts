@@ -264,31 +264,6 @@ export type AnnouncementDraft = {
 /** Items named in a proposal, for showing what it touches. */
 export type NamedRef = { id: string; title: string };
 
-/**
- * A map trail (docs/trails) the agent drafts: the brand's own pins in walking order. It is
- * saved as a draft with straight lines between stops; the brand checks it in Trail mode and
- * sends it for review. The agent never submits trails or sets rewards.
- */
-export type TrailDraftProposal = {
-  title: string;
-  description?: string | null;
-  mode: "WALK" | "HIKE" | "BIKE" | "DRIVE";
-  order: "ORDERED" | "ANY";
-  /** Stops in order (pins from find_pins; not hotspot drops). */
-  stops: (NamedRef & { lat: number; lng: number })[];
-  startDate: string;
-  endDate: string;
-};
-
-export type TrailChanges = {
-  title?: string;
-  description?: string | null;
-  order?: "ORDERED" | "ANY";
-  mode?: "WALK" | "HIKE" | "BIKE" | "DRIVE";
-  /** The full new stop list, in order. */
-  stops?: (NamedRef & { lat: number; lng: number })[];
-};
-
 export type ProposedAction =
   | { type: "create_pins"; items: PlaceItem[]; defaults: PinDefaults }
   | { type: "update_pins"; pins: NamedRef[]; changes: PinChanges }
@@ -310,8 +285,8 @@ export type ProposedAction =
       changes: Partial<AnnouncementDraft>;
     }
   | { type: "delete_announcement"; announcement: NamedRef }
-  | { type: "create_trail"; trail: TrailDraftProposal }
-  | { type: "update_trail"; trail: NamedRef; changes: TrailChanges };
+  /** Only in chats from before hunts (docs/hunts): shown, never carried out. */
+  | { type: "create_trail" | "update_trail"; trail: { title: string } };
 
 export type ProposedActionType = ProposedAction["type"];
 
@@ -321,7 +296,7 @@ export type ActionEdits = {
   keep?: string[];
   /** create_pins: changed defaults. */
   defaults?: Partial<PinDefaults>;
-  /** create_event / create_announcement / create_hotspot / create_trail: changed draft fields. */
+  /** create_event / create_announcement / create_hotspot: changed draft fields. */
   draft?: Record<string, unknown>;
 };
 

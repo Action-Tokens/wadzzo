@@ -7,13 +7,20 @@
  * The offset of the first JSON syntax error in `text`, or -1 when it parses (browsers' messages
  * don't all say where).
  */
+/** Where parsing stopped: thrown inside jsonErrorOffset and caught there. */
+class JsonStop extends Error {
+  constructor(readonly at: number) {
+    super("JSON syntax error");
+  }
+}
+
 export function jsonErrorOffset(text: string): number {
   let i = 0;
   const ws = () => {
     while (i < text.length && " \t\n\r".includes(text[i]!)) i++;
   };
   const fail = (): never => {
-    throw i;
+    throw new JsonStop(i);
   };
   const value = (): void => {
     ws();
@@ -67,8 +74,8 @@ export function jsonErrorOffset(text: string): number {
     value();
     ws();
     return i < text.length ? i : -1;
-  } catch (at) {
-    return typeof at === "number" ? at : 0;
+  } catch (e) {
+    return e instanceof JsonStop ? e.at : 0;
   }
 }
 

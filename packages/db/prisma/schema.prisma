@@ -260,7 +260,7 @@ model Creator {
     /// daily event searches an admin set up for this brand (see model EventWatch)
     eventWatches  EventWatch[]
     announcements CreatorAnnouncement[]
-    trails        Trail[]
+    hunts        Hunt[]
     /// the brand's map layers (see model PinLayer)
     pinLayers     PinLayer[]
     customMaps    CustomMap[]
@@ -368,7 +368,7 @@ model User {
     Admin            Admin[]
     followings       Follow[]
     LocationConsumer LocationConsumer[]
-    trailRuns        TrailRun[]
+    huntRuns        HuntRun[]
 
     actorNotificationObjects NotificationObject[]
     BountyParticipant        BountyParticipant[]
@@ -789,10 +789,10 @@ model Hotspot {
 }
 
 /// A brand's map layer (Hospital, School, Sports…). On its base map the brand selects a layer and
-/// everything it makes there (pins, hotspots, trails) goes in it; the fan map shows regular
+/// everything it makes there (pins, hotspots, hunts) goes in it; the fan map shows regular
 /// (layer-less) things by default and one layer's while its chip is picked (docs/layers). Names
 /// are free: two brands (or one) can both have a "Hospital". Deleting a layer makes its pins,
-/// hotspots and trails regular again.
+/// hotspots and hunts regular again.
 model PinLayer {
     id         String   @id @default(cuid())
     // white-label platform this row belongs to (see model Platform)
@@ -812,7 +812,7 @@ model PinLayer {
 
     locationGroups LocationGroup[]
     hotspots       Hotspot[]
-    trails         Trail[]
+    hunts         Hunt[]
     /// This layer's own map design, if it has one (docs/layers, layer designs).
     design         CustomMap?    @relation("LayerDesign")
 
@@ -954,13 +954,13 @@ model LocationGroup {
     hotspotId         String?
     locationGroupTags LocationGroupTag[]
     events CreatorEvent[]
-    trailStops        TrailStop[]
-    /// set when this drop is a trail's finishing reward (see model Trail)
-    rewardForTrail    Trail?             @relation("TrailReward")
-    /// set when this pin was made as a stop in a trail's builder: it belongs to that trail
-    /// (taking the stop off, or deleting the trail, deletes it; hides it once collected)
-    trailOwnerId      String?
-    trailOwner        Trail?             @relation("TrailOwnedPins", fields: [trailOwnerId], references: [id], onDelete: SetNull)
+    huntStops        HuntStop[]
+    /// set when this drop is a hunt's finishing reward (see model Hunt)
+    rewardForHunt    Hunt?             @relation("HuntReward")
+    /// set when this pin was made as a stop in a hunt's builder: it belongs to that hunt
+    /// (taking the stop off, or deleting the hunt, deletes it; hides it once collected)
+    huntOwnerId      String?
+    huntOwner        Hunt?             @relation("HuntOwnedPins", fields: [huntOwnerId], references: [id], onDelete: SetNull)
     /// the map layer (Hospital, School…) this pin is in; null = a regular map pin (see model PinLayer)
     layerId           String?
     layer             PinLayer?          @relation(fields: [layerId], references: [id], onDelete: SetNull)
@@ -969,7 +969,7 @@ model LocationGroup {
     platform   Platform @relation(fields: [platformId], references: [id])
     @@index([platformId])
     @@index([creatorId, endDate])
-    @@index([trailOwnerId])
+    @@index([huntOwnerId])
     @@index([layerId])
 }
 
@@ -1009,8 +1009,8 @@ model LocationConsumer {
     /// the CLAIM transaction (AssetTransaction.id) delivering this pin's item to the collector's wallet; unique = one claim per collect
     claimTxId String? @unique
 
-    /// the trail run whose finishing reward this collect is (see model TrailRun)
-    trailRun TrailRun? @relation("TrailRunReward")
+    /// the hunt run whose finishing reward this collect is (see model HuntRun)
+    huntRun HuntRun? @relation("HuntRunReward")
 
     createdAt DateTime @default(now())
     // white-label platform this row belongs to (see model Platform)
@@ -1838,8 +1838,8 @@ model Platform {
     pinShapes          PinShape[]
     pinLayers          PinLayer[]
     customMaps         CustomMap[]
-    trails             Trail[]
-    trailRuns          TrailRun[]
+    hunts             Hunt[]
+    huntRuns          HuntRun[]
     admins             Admin[]
     seasonalThemes     SeasonalTheme[]
     coinBalances       CoinBalance[]
@@ -1895,11 +1895,11 @@ model AuditLog {
     @@index([actorId])
 }
 
-/// A brand's map trail (docs/trails): an ordered set of its pins plus the path between them.
+/// A brand's treasure hunt (docs/hunts): an ordered set of pins plus the path between them.
 /// Stops are pins (LocationGroup), so collecting works as it always has; progress is read from
 /// LocationConsumer. The finishing reward is a drop of its own (`rewardGroup`, its point hidden
 /// from maps) that a finished run collects, so claiming it to a wallet is the pin claim.
-model Trail {
+model Hunt {
     id          String  @id @default(cuid())
     creatorId   String
     creator     Creator @relation(fields: [creatorId], references: [id], onDelete: Cascade)
@@ -1911,11 +1911,11 @@ model Trail {
     order String  @default("ORDERED") // ORDERED | ANY
     color String?
 
-    /// one line per section, stop -> next stop: [lng, lat][][] (see @wadzzo/geo/trail-geometry)
+    /// one line per spot, the first from the start: [lng, lat][][] (see @wadzzo/geo/hunt-paper)
     path           Json
     distanceMetres Float @default(0)
     estMinutes     Int   @default(0)
-    /// bounds of the stops and path, for "trails in view"
+    /// bounds of the stops and path, for "hunts in view"
     minLat         Float @default(0)
     maxLat         Float @default(0)
     minLng         Float @default(0)
@@ -1926,23 +1926,29 @@ model Trail {
 
     status      String    @default("DRAFT") // DRAFT | PENDING | LIVE | ENDED
     reviewNote  String?
-    /// first approval; a published trail stays visible to fans while an edit is in review
+    /// first approval; a published hunt stays visible to fans while an edit is in review
     publishedAt DateTime?
     hidden      Boolean   @default(false)
 
-    /// what the New stop form starts from: look, type, collection (see @wadzzo/schemas/trail)
+    /// what the New stop form starts from: look, type, collection (see @wadzzo/schemas/hunt)
     stopDefaults Json?
 
+    /// the paper map as the brand made it: start, bends, drawings and what its picture shows
+    /// (see huntMapSchema in @wadzzo/schemas/hunt)
+    huntMap  Json?
+    /// the paper map's picture on S3; fans see only hunts that have one
+    mapImage String?
+
     rewardGroupId  String?        @unique
-    rewardGroup    LocationGroup? @relation("TrailReward", fields: [rewardGroupId], references: [id], onDelete: SetNull)
+    rewardGroup    LocationGroup? @relation("HuntReward", fields: [rewardGroupId], references: [id], onDelete: SetNull)
     /// required stops to finish for the reward; null = all of them
     rewardMinStops Int?
 
-    stops TrailStop[]
-    runs  TrailRun[]
-    /// pins made as stops in this trail's builder (see LocationGroup.trailOwnerId)
-    ownedPins LocationGroup[] @relation("TrailOwnedPins")
-    /// the map layer the whole trail is in (see model PinLayer); null = a regular trail
+    stops HuntStop[]
+    runs  HuntRun[]
+    /// pins made as stops in this hunt's builder (see LocationGroup.huntOwnerId)
+    ownedPins LocationGroup[] @relation("HuntOwnedPins")
+    /// the map layer the whole hunt is in (see model PinLayer); null = a regular hunt
     layerId   String?
     layer     PinLayer?       @relation(fields: [layerId], references: [id], onDelete: SetNull)
 
@@ -1959,11 +1965,11 @@ model Trail {
     @@index([layerId])
 }
 
-/// A pin on a trail, in order.
-model TrailStop {
+/// A pin on a hunt, in order.
+model HuntStop {
     id              String        @id @default(cuid())
-    trailId         String
-    trail           Trail         @relation(fields: [trailId], references: [id], onDelete: Cascade)
+    huntId          String
+    hunt            Hunt          @relation(fields: [huntId], references: [id], onDelete: Cascade)
     locationGroupId String
     locationGroup   LocationGroup @relation(fields: [locationGroupId], references: [id], onDelete: Cascade)
     /// 1-based
@@ -1971,31 +1977,31 @@ model TrailStop {
     required        Boolean       @default(true)
     clue            String?
 
-    @@unique([trailId, position])
-    @@unique([trailId, locationGroupId])
+    @@unique([huntId, position])
+    @@unique([huntId, locationGroupId])
     @@index([locationGroupId])
 }
 
-/// One fan's run of a trail: only the milestones (progress comes from their collects).
-model TrailRun {
+/// One fan's run of a hunt: only the milestones (progress comes from their collects).
+model HuntRun {
     id          String    @id @default(cuid())
     userId      String
     user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-    trailId     String
-    trail       Trail     @relation(fields: [trailId], references: [id], onDelete: Cascade)
+    huntId      String
+    hunt        Hunt      @relation(fields: [huntId], references: [id], onDelete: Cascade)
     startedAt   DateTime  @default(now())
     completedAt DateTime?
 
-    /// the collect of the trail's reward drop; unique = one reward per run
+    /// the collect of the hunt's reward drop; unique = one reward per run
     rewardConsumerId String?           @unique
-    rewardConsumer   LocationConsumer? @relation("TrailRunReward", fields: [rewardConsumerId], references: [id], onDelete: SetNull)
+    rewardConsumer   LocationConsumer? @relation("HuntRunReward", fields: [rewardConsumerId], references: [id], onDelete: SetNull)
 
     // white-label platform this row belongs to (see model Platform)
     platformId String   @default("wadzzo")
     platform   Platform @relation(fields: [platformId], references: [id])
 
-    @@unique([userId, trailId])
-    @@index([trailId, completedAt])
+    @@unique([userId, huntId])
+    @@index([huntId, completedAt])
     @@index([platformId])
 }
 
@@ -2079,7 +2085,7 @@ model AiUsage {
     /// The brand billed; null for an admin acting without one.
     creatorId         String?
     platformId        String   @default("wadzzo")
-    /// map.plan, map.edit, map.look, agent.run, ai.fill, ai.text, ai.image, trail.assist, ...
+    /// map.plan, map.edit, map.look, agent.run, ai.fill, ai.text, ai.image, hunt.assist, ...
     operation         String
     /// openai | gemini
     provider          String   @default("openai")

@@ -24,6 +24,7 @@ import { lookColumnsFor, lookData } from "../../server/pin-look";
 import { attachTags, newPinData, PAGE_ASSET_NUM } from "../../server/pin-create";
 import { hotspotSchedule, isPendingFirstDrop } from "@wadzzo/geo/hotspot-schedule";
 import { hotspots } from "../../server/hotspots";
+import { assertNotHuntSpots } from "../../server/hunts";
 import { buildPinScanUrl, renderPinQR } from "../../lib/qr-generator";
 
 import {
@@ -163,6 +164,15 @@ export const createAdminPinFormSchema = z.object({
 });
 
 type AuthCtx = Parameters<typeof assertOwnerOrAdmin>[0];
+
+/** Refuses when a pin's point belongs to a hunt's spot. */
+async function assertNotHuntPoint(db: Db, locationId: string) {
+  const point = await db.location.findUnique({
+    where: { id: locationId },
+    select: { locationGroupId: true },
+  });
+  if (point?.locationGroupId) await assertNotHuntSpots(db, [point.locationGroupId]);
+}
 
 /** The hotspot, if the caller owns it or is an admin. */
 async function manageableHotspot(ctx: AuthCtx, hotspotId: string) {
@@ -865,6 +875,7 @@ export const pinRouter = createTRPCRouter({
         });
       }
       await assertOwnerOrAdmin(ctx, findLocation.locationGroup.creatorId);
+      await assertNotHuntSpots(ctx.db, [findLocation.locationGroup.id]);
 
       await ctx.db.location.update({
         where: { id: findLocation.id },
@@ -1545,11 +1556,12 @@ export const pinRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const location = await ctx.db.location.findUnique({
         where: { id: input.id },
-        select: { locationGroup: { select: { creatorId: true } } },
+        select: { locationGroup: { select: { id: true, creatorId: true } } },
       });
       if (!location)
         throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Pin not found" });
       await assertOwnerOrAdmin(ctx, location.locationGroup?.creatorId);
+      if (location.locationGroup) await assertNotHuntSpots(ctx.db, [location.locationGroup.id]);
       await ctx.db.location.update({
         where: { id: input.id },
         data: { autoCollect: input.isAutoCollect },
@@ -1576,6 +1588,7 @@ export const pinRouter = createTRPCRouter({
         });
 
       await assertOwnerOrAdmin(ctx, location.locationGroup?.creatorId);
+      if (location.locationGroup) await assertNotHuntSpots(ctx.db, [location.locationGroup.id]);
 
       if (input.isCut) {
         await ctx.db.location.update({
@@ -1604,6 +1617,7 @@ export const pinRouter = createTRPCRouter({
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const isAdmin = await checkIsAdmin(ctx);
+      await assertNotHuntPoint(ctx.db, input.id);
       const items = await ctx.db.location.update({
         where: {
           id: input.id,
@@ -1617,6 +1631,7 @@ export const pinRouter = createTRPCRouter({
   deletePinForAdmin: adminProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      await assertNotHuntPoint(ctx.db, input.id);
       const items = await ctx.db.location.update({
         where: { id: input.id, locationGroup: relationScope(ctx) },
         data: { hidden: true },
@@ -1633,6 +1648,7 @@ export const pinRouter = createTRPCRouter({
   deleteLocationGroupForAdmin: adminProcedure
     .input(z.object({ ids: z.array(z.string()).min(1).max(1000) }))
     .mutation(async ({ ctx, input }) => {
+      await assertNotHuntSpots(ctx.db, input.ids);
       const { count } = await ctx.db.locationGroup.updateMany({
         where: { id: { in: input.ids }, ...platformScope(ctx) },
         data: { hidden: true },
@@ -2146,6 +2162,7 @@ export const pinRouter = createTRPCRouter({
       const group = await ctx.db.locationGroup.findUnique({ where: { id } });
       if (!group) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Group not found" });
       await assertOwnerOrAdmin(ctx, group.creatorId);
+      await assertNotHuntSpots(ctx.db, [id]);
 
       const imageChanged = data.image !== undefined && data.image !== group.image;
       const optimizedImage = imageChanged
@@ -2170,6 +2187,7 @@ export const pinRouter = createTRPCRouter({
       });
       if (!group) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Group not found" });
       await assertOwnerOrAdmin(ctx, group.creatorId);
+      await assertNotHuntSpots(ctx.db, [input.id]);
       await ctx.db.locationGroup.update({
         where: { id: input.id },
         data: { hidden: true },
@@ -2190,6 +2208,7 @@ export const pinRouter = createTRPCRouter({
         });
       for (const owner of new Set(groups.map((g) => g.creatorId)))
         await assertOwnerOrAdmin(ctx, owner);
+      await assertNotHuntSpots(ctx.db, input.ids);
       await ctx.db.locationGroup.updateMany({
         where: { id: { in: input.ids } },
         data: { hidden: true },
@@ -2206,6 +2225,7 @@ export const pinRouter = createTRPCRouter({
       });
       if (!group) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Group not found" });
       await assertOwnerOrAdmin(ctx, group.creatorId);
+      await assertNotHuntSpots(ctx.db, [input.locationGroupId]);
       // Only a pin that really is in this group.
       const { count } = await ctx.db.location.updateMany({
         where: { id: input.locationId, locationGroupId: input.locationGroupId },
@@ -2232,6 +2252,7 @@ export const pinRouter = createTRPCRouter({
       });
       if (!group) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Group not found" });
       await assertOwnerOrAdmin(ctx, group.creatorId);
+      await assertNotHuntSpots(ctx.db, [input.locationGroupId]);
       await ctx.db.location.updateMany({
         where: {
           id: { in: input.locationIds },

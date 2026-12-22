@@ -11,7 +11,7 @@ import { createTRPCRouter, protectedProcedure } from "../../trpc";
 
 /**
  * Map layers (docs/layers): a brand's own layers (Hospital, School…). On the base map the brand
- * selects one, and the pins, hotspots and trails it makes there go in it.
+ * selects one, and the pins, hotspots and hunts it makes there go in it.
  */
 
 type Ctx = Parameters<typeof assertOwnerOrAdmin>[0] & { db: Db };
@@ -34,7 +34,7 @@ const LAYER_SELECT = {
   icon: true,
   color: true,
   design: { select: DESIGN_SELECT },
-  _count: { select: { locationGroups: true, hotspots: true, trails: true } },
+  _count: { select: { locationGroups: true, hotspots: true, hunts: true } },
 } as const;
 
 const OUT_SELECT = {
@@ -45,7 +45,7 @@ const OUT_SELECT = {
 } as const;
 
 export const layerRouter = createTRPCRouter({
-  /** The brand's layers, by name, with how many pins, hotspots and trails are in each. */
+  /** The brand's layers, by name, with how many pins, hotspots and hunts are in each. */
   list: protectedProcedure
     .input(z.object({ creatorId: z.string().optional() }).optional())
     .query(async ({ ctx, input }) => {
@@ -61,7 +61,7 @@ export const layerRouter = createTRPCRouter({
         design: presentDesign(design),
         pins: _count.locationGroups,
         hotspots: _count.hotspots,
-        trails: _count.trails,
+        hunts: _count.hunts,
       }));
     }),
 
@@ -97,12 +97,12 @@ export const layerRouter = createTRPCRouter({
     return updated;
   }),
 
-  /** Deletes a layer: its pins, hotspots and trails become regular ones again. */
+  /** Deletes a layer: its pins, hotspots and hunts become regular ones again. */
   delete: protectedProcedure
     .input(z.object({ id: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       const layer = await ownedLayer(ctx, input.id);
-      // The foreign keys set layerId to null on the pins, hotspots and trails, and delete the
+      // The foreign keys set layerId to null on the pins, hotspots and hunts, and delete the
       // layer's map design.
       const deletedDesign = (await ctx.db.customMap.count({ where: { layerId: layer.id } })) > 0;
       await ctx.db.pinLayer.delete({ where: { id: layer.id } });

@@ -6,6 +6,7 @@ import { NearbyCardSkeleton } from "~/components/ui/Skeleton";
 import { AR_CAPTURE_RADIUS } from "@wadzzo/ar-core/ar/geo";
 import { formatDistance } from "@wadzzo/platform/units";
 import { pinStatus, RARITY_META } from "@wadzzo/ar-core/ar/rarity";
+import { waitingStatus } from "~/lib/ar/hunts";
 import type { ArPin } from "@wadzzo/ar-core/ar/types";
 import { useDragScroll } from "~/lib/ar/useDragScroll";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -32,12 +33,15 @@ export function NearbyStrip({
   selectedId,
   onSelect,
   loading = false,
+  waiting,
 }: {
   items: NearbyPin[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** Drops are still being fetched — distinct from there being none. */
   loading?: boolean;
+  /** Hunt spots that aren't the fan's next one yet: shown locked (docs/hunts). */
+  waiting?: Set<string>;
 }) {
   // Drag-to-scroll for a mouse (see useDragScroll) doubles as the rail's DOM
   // handle for the auto-scroll-into-view effect below — one ref, two jobs.
@@ -93,7 +97,7 @@ export function NearbyStrip({
       {items.map(({ pin, distance }) => {
         const rarity = pin.rarity;
         const meta = RARITY_META[rarity];
-        const status = pinStatus(pin);
+        const status = waiting?.has(pin.id) ? waitingStatus(pin) : pinStatus(pin);
         const inRange = distance <= AR_CAPTURE_RADIUS;
         const active = pin.id === selectedId;
 

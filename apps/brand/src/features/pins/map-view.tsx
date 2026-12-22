@@ -1,9 +1,10 @@
 "use client";
 
-import { Hexagon, Plus, X } from "lucide-react";
+import { ChevronDown, Hexagon, Plus, Puzzle, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Marker, type MapRef } from "react-map-gl/mapbox";
+import { useShallow } from "zustand/react/shallow";
 
 import { BaseMap, WORLD_VIEW } from "~/components/map-kit/base-map";
 import { DrawTool } from "~/components/map-kit/draw-tool";
@@ -16,9 +17,6 @@ import {
 import { Layer, Source } from "react-map-gl/mapbox";
 import { HotspotLayer } from "~/components/map-kit/hotspot-layer";
 import { PinLayer } from "~/components/map-kit/pin-layer";
-import { PlaceSearch } from "~/components/map-kit/place-search";
-import { TrailBuildLayers } from "~/components/map-kit/trail-build-layers";
-import { TRAIL_HIT_LAYER, TrailLayer } from "~/components/map-kit/trail-layer";
 import { SearchedPlaceMarker } from "~/components/map-kit/searched-place-marker";
 import { NearbyLocationsPanel } from "~/components/map/nearby-locations-panel";
 import CopyCutPinModal from "~/components/modals/copy-cut-pin-modal";
@@ -26,17 +24,9 @@ import HotspotDetailModal from "~/components/modals/hotspot-details-modal";
 import PinDetailAndActionsModal from "~/components/modals/pin-detail-modal";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { Button } from "@wadzzo/ui/poster/button";
-import { Label } from "@wadzzo/ui/components/label";
-import { Switch } from "@wadzzo/ui/components/switch";
 import { AgentChat } from "~/features/agent/agent-chat";
 import { AgentMapLayer } from "~/features/agent/agent-map";
-import { addStop, draftPath, useTrailBuilder } from "~/features/trails/builder-store";
-import { matchesTrailStyle, NewStopDialog, UseStyleDialog } from "~/features/trails/stop-dialogs";
-import {
-  onSelectedLayer,
-  REGULAR,
-  useSelectedLayer,
-} from "~/features/pins/layers/selected-layer";
+import { onSelectedLayer, REGULAR, useSelectedLayer } from "~/features/pins/layers/selected-layer";
 import { drawNoteAt } from "~/components/map-kit/draw-notes";
 import { useLayerDesigns } from "~/features/maps/use-layer-designs";
 import {
@@ -46,21 +36,6 @@ import {
   useMapsPanelOpen,
 } from "~/features/maps/maps-layers-panel";
 import { FormCardProvider, type ActingBrand } from "~/ui/form-card";
-import { TrailBuilder } from "~/features/trails/trail-builder";
-import { TrailCard } from "~/features/trails/trail-card";
-import {
-  blankDraft,
-  boundsOf,
-  DRAFT_LINE_ID,
-  draftLine,
-  draftStops,
-  lineOf,
-  stopsOf,
-  toDraft,
-  unsavedStopPins,
-  whyNotStop,
-  type TrailView,
-} from "~/features/trails/trail-lines";
 import { useCopyCutModalStore } from "~/store/copy-cut-modal-store";
 import { useHotspotDraft } from "~/store/hotspot-draft";
 import {
@@ -75,7 +50,20 @@ import { api } from "~/utils/api";
 
 import EditHotspotPage from "./edit-hotspot-page";
 import EditPinPage from "./edit-pin-page";
+import { HuntMaker } from "~/features/hunts/hunt-maker";
+import { HuntsCard } from "~/features/hunts/hunts-card";
+import {
+  fitHunt,
+  HuntMakerLayers,
+  HuntMakerToolbar,
+  HuntPickedBar,
+  type Padding,
+} from "~/features/hunts/maker-map";
+import { useHuntMaker } from "~/features/hunts/maker-store";
+import { isLocked, tapHuntMap, useMakerTool } from "~/features/hunts/maker-tool";
+
 import { useMapFormCard, type MapFormCard } from "./map-form-card";
+import { MapSearch } from "./map-search";
 import NewHotspotPage from "./new-hotspot-page";
 import NewPinPage from "./new-pin-page";
 import { templateArea } from "./templates/mapping";
@@ -83,33 +71,21 @@ import { TemplatePicker, type TemplateRow } from "./templates/template-picker";
 
 /**
  * Pins › Map (Mapbox). Your pins and hotspot areas; click the map to start a
- * pin there, draw an area to start a hotspot (both open as a floating card, like the trail
- * builder; the full pages are still there). Copied/cut pins paste where you click. Pins in
+ * pin there, draw an area to start a hotspot (both open as a floating card; the full pages are
+ * still there). Copied/cut pins paste where you click. Pins in
  * view are listed on the right (desktop).
  *
  * Map layers (docs/layers): with a layer picked on the toolbar the map shows only that layer's
- * pins, hotspots and trails, and new ones are made in it. No layer is the regular map.
+ * pins and hotspots, and new ones are made in it. No layer is the regular map.
  */
-/**
- * Frames a trail's box, keeping the stops clear of the trail card: beside it on a wide screen,
- * above it on a phone.
- */
-function fitBox(m: MapRef | null, box: ReturnType<typeof boundsOf> | null | undefined) {
-  if (!m || !box) return;
-  m.fitBounds(box, {
-    padding: window.matchMedia("(min-width: 1024px)").matches
-      ? { top: 100, bottom: 80, left: 440, right: 400 }
-      : { top: 120, bottom: 360, left: 40, right: 40 },
-    maxZoom: 17,
-    duration: 700,
-  });
-}
-
 /**
  * The buttons floating over the map: solid. The outline button is see-through in dark mode
  * (`dark:bg-input/30`), which lets the map show through them.
  */
 const TOOLBAR_BUTTON = "bg-card hover:bg-accent dark:bg-card dark:hover:bg-accent shadow-sm";
+
+/** Room around a hunt framed beside its card (desktop): the card on the left, the bars above and below. */
+const HUNT_ROOM: Padding = { top: 130, bottom: 110, left: 440, right: 70 };
 
 export default function MapView({
   toolbarEnd,
@@ -120,7 +96,7 @@ export default function MapView({
   /** Before the search (Admin › All maps puts its brand picker here). */
   toolbarStart?: ReactNode;
   /**
-   * The brand an admin is acting for (Admin › All maps): its pins, hotspots, trails and layers,
+   * The brand an admin is acting for (Admin › All maps): its pins, hotspots and layers,
    * and everything made here is made for it. Undefined: the signed-in brand's own map.
    * Remount (key) per brand.
    */
@@ -158,19 +134,6 @@ export default function MapView({
   const [placing, setPlacing] = useState<TemplateRow | null>(null);
   const placingArea = placing?.formType === "HOTSPOT" ? templateArea(placing.data) : null;
 
-  // Map trails (docs/trails): the brand's trails drawn on the map; one clicked opens its card.
-  // Trail mode (the builder) is open while `draft` is set: clicking pins adds them as stops,
-  // clicking empty map makes a new stop there.
-  // Trails are hidden for now: their lines are not drawn and Trail mode can't be opened.
-  const showTrails = false;
-  const [trailId, setTrailId] = useState<string | null>(null);
-  const draft = useTrailBuilder((s) => s.draft);
-  const trailMode = draft !== null;
-  // Drawing one section of the trail by hand: map clicks add bends to it.
-  const pathDrawing = useTrailBuilder((s) => s.drawing);
-
-  const [newStopAt, setNewStopAt] = useState<{ lat: number; lng: number } | null>(null);
-
   // Map layers (docs/layers): the layer picked on the toolbar, or null for the regular map.
   const selectedLayer = useSelectedLayer((s) => s.id);
   // Other layers switched on with their eye, shown alongside (what's made still goes in the
@@ -191,7 +154,15 @@ export default function MapView({
   // The pin or hotspot form open as a floating card, and the spot last clicked for it.
   const formCard = useMapFormCard((s) => s.card);
   const cardAt = useMapFormCard((s) => s.at);
-  const [styleAsk, setStyleAsk] = useState<PinOnMap | null>(null);
+  // A hunt open in its card (docs/hunts): its spots are placed on this map, and the map's own
+  // clicks (a new pin, a hotspot's details) wait until it closes.
+  const huntOpen = formCard?.kind === "hunt";
+  const huntReady = useHuntMaker((s) => huntOpen && s.page !== null);
+  const huntLocked = useHuntMaker((s) => isLocked(s.meta.status));
+  const huntTool = useMakerTool((s) => s.tool);
+  const framedHunt = useRef<string | null>(null);
+  // The map has loaded (before that, moving it does nothing).
+  const [mapLoaded, setMapLoaded] = useState(false);
 
   // Coming back from /pins/new (or anywhere) restores the camera and the
   // searched place instead of re-fitting all the pins. Read once: the view is
@@ -263,72 +234,27 @@ export default function MapView({
     () => hotspots.data?.filter((h) => showLayer(h.layerId)),
     [hotspots.data, showLayer],
   );
-  const trails = api.maps.trail.list.useQuery(brand ? { creatorId: brand.id } : undefined, {
-    enabled: showTrails,
-  });
-  const shownTrails = (trails.data ?? []).filter(
-    (t) => t.status !== "ENDED" && t.path.length > 0 && t.id !== draft?.id && showLayer(t.layerId),
+  // The open hunt's own spots are drawn by the hunt (and can move there): not twice.
+  const huntSpotIds = useHuntMaker(
+    useShallow((s) =>
+      s.page !== null && formCard?.kind === "hunt"
+        ? s.draft.spots.flatMap((x) => (x.id ? [x.id] : []))
+        : [],
+    ),
   );
-  const selectedTrail = trails.data?.find((t) => t.id === trailId) ?? null;
-  // Trail mode: new stops not saved yet are drawn as pins too (their pins are made on save),
-  // in the brand's own shapes when they use one.
-  const hasNewStops = Boolean(draft?.stops.some((s) => s.newPin));
-  const brandShapes = api.maps.shape.list.useQuery(
-    draft?.creatorId ? { creatorId: draft.creatorId } : undefined,
-    { enabled: hasNewStops, staleTime: 60_000 },
-  );
-  // The picked layer's pins (or the regular ones), plus the stops of the trail being built
-  // wherever they are, plus its new stops not saved yet.
-  const draftPins = useMemo(() => {
-    const stopIds = new Set(draft?.stops.map((s) => s.pinId));
-    const shown = myPins.filter(
-      (p) => showLayer(p.locationGroup?.layerId) || stopIds.has(p.locationGroup?.id ?? ""),
+  // The picked layer's pins (or the regular ones).
+  const shownPins = useMemo(() => {
+    const skip = new Set(huntSpotIds);
+    return myPins.filter(
+      (p) =>
+        showLayer(p.locationGroup?.layerId) && !(p.locationGroup && skip.has(p.locationGroup.id)),
     );
-    return draft && hasNewStops
-      ? [
-          ...shown,
-          ...unsavedStopPins(
-            draft,
-            myPins[0]?.locationGroup?.creator.profileUrl ?? null,
-            new Map((brandShapes.data ?? []).map((sh) => [sh.id, sh])),
-          ),
-        ]
-      : shown;
-  }, [draft, hasNewStops, myPins, brandShapes.data, showLayer]);
-  const applyStyle = api.maps.trail.applyStyle.useMutation({
-    onError: (e) => toast.error(e.message),
-  });
-
-  // /pins?trail=new opens Trail mode on a new trail; /pins?trail=<id> on that trail.
-  // In an effect (after the leave-the-map cleanup below has run on a dev remount), not in render.
-  const linkedTrail = search?.get("trail") ?? null;
-  const linkedBox = useRef<ReturnType<typeof boundsOf>>(null);
-  useEffect(() => {
-    if (!linkedTrail) return;
-    if (!showTrails) {
-      router.replace(home, { scroll: false });
-      return;
-    }
-    if (linkedTrail !== "new" && !trails.data) return;
-    const t = trails.data?.find((x) => x.id === linkedTrail);
-    if (linkedTrail === "new")
-      useTrailBuilder.getState().open(blankDraft(brand?.id, useSelectedLayer.getState().id));
-    else if (t) {
-      useTrailBuilder.getState().open(toDraft(t));
-      // Frame it: now if the map is ready, else when it loads (see onLoad).
-      const d = useTrailBuilder.getState().draft;
-      const box = d && boundsOf(d.stops, draftPath(d));
-      if (map.current) fitBox(map.current, box);
-      else linkedBox.current = box;
-    }
-    router.replace(home, { scroll: false });
-  }, [linkedTrail, trails.data, router, home, brand?.id, showTrails]);
-  // Leaving the map leaves Trail mode and closes the form card. While the map is here, Edit in
+  }, [myPins, showLayer, huntSpotIds]);
+  // Leaving the map closes the form card. While the map is here, Edit in
   // the pin and hotspot details opens the card instead of the edit page.
   useEffect(() => {
     useMapFormCard.getState().setHosted(true);
     return () => {
-      useTrailBuilder.getState().close();
       useMapFormCard.getState().close();
       useMapFormCard.getState().setHosted(false);
     };
@@ -389,8 +315,7 @@ export default function MapView({
   useEffect(refreshInView, [myPins, refreshInView]);
 
   // Start near the brand's pins, else near the browser's location. Not when the map has
-  // already been moved (by the brand, or by Trail mode fitting a trail or a GPX track) before
-  // the pins arrived: on a slow connection that would yank the map away.
+  // already been moved before the pins arrived: on a slow connection that would yank the map away.
   const centred = useRef(false);
   const moved = useRef(false);
   useEffect(() => {
@@ -398,7 +323,7 @@ export default function MapView({
     centred.current = true;
     if (search?.get("hotspot")) return; // the deep link frames its own area
     if (savedView) return; // the brand was already looking somewhere
-    if (moved.current || useTrailBuilder.getState().draft) return;
+    if (moved.current) return;
     // Every pin plus every hotspot corner.
     const points = [
       ...pins.data.map((p) => [p.longitude, p.latitude] as const),
@@ -430,79 +355,54 @@ export default function MapView({
     }
   }, [pins.data, hotspots.data, search, savedView]);
 
+  // /pins?hunts=1 opens the Hunts card and /pins?hunt=<id|new> a hunt (old /pins/hunts links
+  // land here). Read once, as the map opens: the address changes with the card after that.
+  const [linkedHuntCard] = useState<MapFormCard | null>(() => {
+    if (brand || typeof window === "undefined") return null;
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get("hunt");
+    if (id) return { kind: "hunt", id: id === "new" ? null : id };
+    return q.get("hunts") === "1" ? { kind: "hunts" } : null;
+  });
+  useEffect(() => {
+    if (linkedHuntCard) useMapFormCard.getState().open(linkedHuntCard);
+  }, [linkedHuntCard]);
+  // The address follows the hunt card, so a reload opens it again. Put back to /pins only when
+  // a hunt card that set it closes (never while the map is still opening its link).
+  const huntInUrl = useRef(false);
+  useEffect(() => {
+    if (brand) return;
+    const url =
+      formCard?.kind === "hunts"
+        ? "/pins?hunts=1"
+        : formCard?.kind === "hunt"
+          ? `/pins?hunt=${formCard.id ?? "new"}`
+          : null;
+    if (!url) {
+      if (huntInUrl.current) window.history.replaceState(null, "", "/pins");
+      huntInUrl.current = false;
+      return;
+    }
+    huntInUrl.current = true;
+    // A new hunt that has been saved already has its own address (set by the maker).
+    const shown = new URLSearchParams(window.location.search).get("hunt");
+    if (formCard?.kind === "hunt" && !formCard.id && shown && shown !== "new") return;
+    if (`${window.location.pathname}${window.location.search}` !== url)
+      window.history.replaceState(null, "", url);
+  }, [formCard, brand]);
+
+  // An opened hunt is framed once, beside its card.
+  const huntPage = useHuntMaker((s) => (huntOpen ? s.page : null));
+  useEffect(() => {
+    if (!huntPage || !mapLoaded || framedHunt.current === huntPage) return;
+    framedHunt.current = huntPage;
+    const wide = window.matchMedia("(min-width: 1024px)").matches;
+    fitHunt(map.current, wide ? HUNT_ROOM : { top: 120, bottom: 60, left: 40, right: 40 });
+  }, [huntPage, mapLoaded]);
+
   const flyTo = (c: { lat: number; lng: number }, zoom = 15) => {
     moved.current = true;
     map.current?.flyTo({ center: [c.lng, c.lat], zoom, duration: 700 });
-  };
-
-  const fitTo = (box: ReturnType<typeof boundsOf>) => {
-    if (!box) return;
-    moved.current = true;
-    fitBox(map.current, box);
-  };
-  const fitTrail = (t: TrailView) =>
-    fitTo(
-      boundsOf(
-        t.stops.map((s) => ({ lat: s.pin.latitude, lng: s.pin.longitude })),
-        t.path,
-      ),
-    );
-  // Read from the store: it may have changed in this same event (a GPX import fits the map).
-  const fitDraft = () => {
-    const d = useTrailBuilder.getState().draft;
-    if (!d) return;
-    fitTo(boundsOf(d.stops, [...draftPath(d), ...(d.track ? [d.track] : [])]));
-  };
-
-  const editTrail = (t: TrailView) => openTrailMode(toDraft(t));
-  const closeTrailMode = () => {
-    useTrailBuilder.getState().close();
-    setNewStopAt(null);
-    setStyleAsk(null);
-  };
-
-  /** Opens Trail mode (closing any form card: the builder takes the left side). */
-  const openTrailMode = (d: ReturnType<typeof blankDraft>) => {
-    setTrailId(null);
-    useMapFormCard.getState().close();
-    useTrailBuilder.getState().open(d);
-  };
-
-  /** Trail mode: a click on one of the brand's pins makes it the next stop. */
-  const pinAsStop = (pin: PinOnMap) => {
-    if (!draft) return;
-    // Drawing: a pin on the way is just another bend.
-    if (useTrailBuilder.getState().drawing) {
-      useTrailBuilder.getState().addBend([pin.longitude, pin.latitude]);
-      return;
-    }
-    const groupId = pin.locationGroup?.id;
-    const at = draft.stops.findIndex((s) => s.pinId === groupId);
-    if (at >= 0) {
-      toast(`Already stop ${at + 1}. Remove it from the list to take it off.`);
-      return;
-    }
-    const why = whyNotStop(pin);
-    if (why) {
-      toast.error(why);
-      return;
-    }
-    if (matchesTrailStyle(pin, draft.stopDefaults)) addPinStop(pin);
-    else setStyleAsk(pin);
-  };
-  const addPinStop = (pin: PinOnMap) => {
-    const g = pin.locationGroup!;
-    useTrailBuilder.getState().change((d) =>
-      addStop(d, {
-        pinId: g.id,
-        title: g.title,
-        lat: pin.latitude,
-        lng: pin.longitude,
-        image: g.image,
-        required: true,
-        clue: null,
-      }),
-    );
   };
 
   const dropTemplate = (t: TemplateRow, at: { lat: number; lng: number } | null) => {
@@ -556,14 +456,9 @@ export default function MapView({
 
   const onMapClick = (lat: number, lng: number) => {
     if (drawing) return;
-    if (pathDrawing) {
-      useTrailBuilder.getState().addBend([lng, lat]);
-      return;
-    }
-    if (trailMode) {
-      setNewStopAt({ lat, lng });
-      return;
-    }
+    // The hunt card: the click is for the hunt (or, on the list, for nothing).
+    if (formCard?.kind === "hunt") return tapHuntMap({ lat, lng });
+    if (formCard?.kind === "hunts") return;
     if (placing) {
       dropTemplate(placing, { lat, lng });
       return;
@@ -596,7 +491,6 @@ export default function MapView({
         ref={map}
         controlsPosition="bottom-left"
         locate
-        forceTerrain={draft?.mode === "HIKE"}
         // The toolbar's Map menu replaces the Layers button: no map types or Terrain switch here.
         typePicker={false}
         styleReady={!designs.loading}
@@ -607,25 +501,21 @@ export default function MapView({
           // A click on a hotspot area opens that hotspot (HotspotLayer handles
           // it) — it must not also start a new pin underneath.
           const m = map.current;
+          if (huntOpen) {
+            // A spot, line dot or drawing sits on the map: a click on one is not on the ground.
+            const target = e.originalEvent.target as Element | null;
+            if (!target?.closest?.(".mapboxgl-marker")) onMapClick(e.lngLat.lat, e.lngLat.lng);
+            return;
+          }
           if (
             !drawing &&
             !placing &&
-            !trailMode &&
             m?.getLayer("hotspot-fill") &&
             m.queryRenderedFeatures(e.point, { layers: ["hotspot-fill"] }).length
           )
             return;
-          // Likewise a click on a trail's line opens the trail (TrailLayer handles it).
-          if (
-            !drawing &&
-            !placing &&
-            !pathDrawing &&
-            m?.getLayer(TRAIL_HIT_LAYER) &&
-            m.queryRenderedFeatures(e.point, { layers: [TRAIL_HIT_LAYER] }).length
-          )
-            return;
           // A drawing with a note on a custom map shows the note (DrawNotes handles it).
-          if (!drawing && !placing && !trailMode && m && drawNoteAt(m.getMap(), e.point)) return;
+          if (!drawing && !placing && m && drawNoteAt(m.getMap(), e.point)) return;
           onMapClick(e.lngLat.lat, e.lngLat.lng);
         }}
         onMoveStart={(e) => {
@@ -647,11 +537,10 @@ export default function MapView({
         }}
         onLoad={() => {
           refreshInView();
-          fitBox(map.current, linkedBox.current);
-          linkedBox.current = null;
+          setMapLoaded(true);
         }}
         cursor={
-          drawing || pathDrawing
+          drawing || (huntReady && !huntLocked && huntTool !== "move")
             ? "crosshair"
             : placing || isPinCopied || isPinCut
               ? "copy"
@@ -661,7 +550,7 @@ export default function MapView({
         {shownHotspots && (
           <HotspotLayer
             hotspots={shownHotspots}
-            onSelect={drawing || placing || trailMode ? undefined : setHotspotId}
+            onSelect={drawing || placing || huntOpen ? undefined : setHotspotId}
           />
         )}
         {placingArea && (
@@ -684,30 +573,16 @@ export default function MapView({
             />
           </Source>
         )}
-        {!drawing && (showTrails || trailMode) && (
-          <TrailLayer
-            trails={[
-              ...(showTrails ? shownTrails.map(lineOf) : []),
-              ...(draft ? [draftLine(draft, pathDrawing)] : []),
-            ]}
-            selectedId={trailMode ? DRAFT_LINE_ID : trailId}
-            onSelect={placing || trailMode ? undefined : setTrailId}
-          />
-        )}
-        {draft && !drawing && (
-          <TrailBuildLayers
-            track={draft.track}
-            bends={pathDrawing?.points ?? null}
-            color={draft.color}
-          />
-        )}
         {!drawing && (
           <PinLayer
-            pins={draftPins}
-            onSelect={trailMode ? pinAsStop : selectPin}
-            stops={draft ? draftStops(draft) : selectedTrail ? stopsOf(selectedTrail) : undefined}
+            pins={shownPins}
+            // Making a hunt: a pin is a place to put a spot, not a pin to open.
+            onSelect={
+              huntOpen ? (p) => tapHuntMap({ lat: p.latitude, lng: p.longitude }) : selectPin
+            }
           />
         )}
+        {huntReady && <HuntMakerLayers locked={huntLocked} />}
         {/* Where the pin in the card goes (the spot last clicked). */}
         {!drawing && formCard && cardAt && (
           <Marker latitude={cardAt.lat} longitude={cardAt.lng} anchor="bottom">
@@ -721,9 +596,17 @@ export default function MapView({
           <SearchedPlaceMarker
             place={place}
             onClear={() => setPlace(null)}
-            onDrop={(p) =>
-              useMapFormCard.getState().open({ kind: "newPin" }, { lat: p.lat, lng: p.lng })
+            // Making a hunt: the place can take the start or the next spot, never a new pin
+            // (that would close the hunt).
+            onDrop={
+              !huntOpen
+                ? (p) =>
+                    useMapFormCard.getState().open({ kind: "newPin" }, { lat: p.lat, lng: p.lng })
+                : huntReady && !huntLocked && huntTool === "spot"
+                  ? (p) => tapHuntMap({ lat: p.lat, lng: p.lng })
+                  : undefined
             }
+            dropLabel={huntOpen ? "Spot here" : undefined}
           />
         )}
         {!drawing && <AgentMapLayer />}
@@ -740,76 +623,88 @@ export default function MapView({
       </BaseMap>
 
       {/* Toolbar */}
-      {!drawing && !placing && !trailMode && (
+      {!drawing && !placing && (
         <div
           className={cn(
             // One row on a desktop (the search box gives up width first), so the "In view"
             // panel below always clears it.
             "pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-nowrap",
-            // A form card takes the left side (as the trail builder): the toolbar moves over.
+            // A form card takes the left side: the toolbar moves over.
             formCard && "lg:left-[calc(380px+2rem)]",
           )}
         >
           {toolbarStart}
-          <PlaceSearch
-            className={cn(
-              "pointer-events-auto w-full lg:w-auto lg:min-w-40 lg:flex-1",
-              formCard ? "sm:w-64 lg:max-w-64" : "sm:w-80 lg:max-w-80",
-            )}
+          {/* Search folds into its button; "Expired" lives at the end of the open box. */}
+          <MapSearch
+            className="pointer-events-auto"
             initialQuery={place?.name}
             onSelect={(p) => {
               setPlace(p);
               flyTo(p, 14);
             }}
             onClear={() => setPlace(null)}
+            showExpired={showExpired}
+            onShowExpired={setShowExpired}
           />
-          <div className="bg-card pointer-events-auto flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 whitespace-nowrap shadow-sm">
-            <Switch id="show-expired" checked={showExpired} onCheckedChange={setShowExpired} />
-            <Label htmlFor="show-expired" className="text-xs font-medium">
-              Show expired
-            </Label>
-          </div>
           <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
             {toolbarEnd}
-            {/* With a form card open the create buttons step aside (as in Trail mode), so the
-                toolbar fits on one row beside the card; the layer switcher stays. */}
-            {/* Templates are the signed-in brand's own: not offered when acting for a brand. */}
-            {!formCard && !brand && (
-              <TemplatePicker
-                label="Pin templates"
-                align="end"
-                className={TOOLBAR_BUTTON}
-                onPick={pickTemplate}
-              />
-            )}
             <MapsLayersButton
               creatorId={brand?.id}
               open={mapsPanel.open}
               onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
               className={TOOLBAR_BUTTON}
             />
+            {/* With a form card open the create buttons step aside: only search and Layers
+                stay beside the card. */}
             {!formCard && (
               <>
                 <Button
                   variant="outline"
                   className={TOOLBAR_BUTTON}
-                  aria-label="Draw hotspot"
-                  title="Draw hotspot"
+                  title="Draw a hotspot area on the map"
                   onClick={() => {
                     setDrawTemplateId(null);
                     setDrawing(true);
                   }}
                 >
-                  {/* Icon only on a narrow desktop, so the toolbar stays on one row. */}
-                  <Hexagon />{" "}
-                  <span className="hidden sm:inline lg:hidden xl:inline">Draw hotspot</span>
+                  <Hexagon /> Hotspot
                 </Button>
-                <Button
-                  className="hidden shadow-sm sm:inline-flex"
-                  onClick={() => useMapFormCard.getState().open({ kind: "newPin" })}
-                >
-                  <Plus /> New pin
-                </Button>
+                {/* Hunts are the signed-in brand's own: not offered when acting for a brand. */}
+                {!brand && (
+                  <Button
+                    variant="outline"
+                    className={TOOLBAR_BUTTON}
+                    title="Make a treasure hunt, or open one"
+                    onClick={() => useMapFormCard.getState().open({ kind: "hunts" })}
+                  >
+                    <Puzzle /> Hunt
+                  </Button>
+                )}
+                {/* New pin, and its ▾ for starting from a template (the signed-in brand's own:
+                    not offered when acting for a brand). */}
+                <div className="flex shadow-sm">
+                  <Button
+                    className={cn(!brand && "rounded-r-none")}
+                    onClick={() => useMapFormCard.getState().open({ kind: "newPin" })}
+                  >
+                    <Plus /> New pin
+                  </Button>
+                  {!brand && (
+                    <TemplatePicker
+                      align="end"
+                      onPick={pickTemplate}
+                      trigger={
+                        <Button
+                          className="border-primary-foreground/30 rounded-l-none border-l px-2.5"
+                          aria-label="Pin templates"
+                          title="Start from a template"
+                        >
+                          <ChevronDown />
+                        </Button>
+                      }
+                    />
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -840,8 +735,8 @@ export default function MapView({
         </div>
       )}
 
-      {/* Maps & layers: docked on the left; a form card, Trail mode or drawing takes its place */}
-      {(!mapsPanel.wide || (!drawing && !trailMode && !formCard && !placing && !selectedTrail)) && (
+      {/* Maps & layers: docked on the left; a form card or drawing takes its place */}
+      {(!mapsPanel.wide || (!drawing && !formCard && !placing)) && (
         <div
           className={cn(
             mapsPanel.wide &&
@@ -858,40 +753,8 @@ export default function MapView({
         </div>
       )}
 
-      {/* The selected trail */}
-      {selectedTrail && !trailMode && !drawing && !placing && !formCard && (
-        <div className="absolute inset-x-3 bottom-4 z-10 flex justify-center lg:inset-x-auto lg:top-20 lg:bottom-auto lg:left-4">
-          <TrailCard
-            trail={selectedTrail}
-            onFit={() => fitTrail(selectedTrail)}
-            onEdit={() => editTrail(selectedTrail)}
-            onClose={() => setTrailId(null)}
-          />
-        </div>
-      )}
-
-      {/* Trail mode */}
-      {trailMode && !drawing && (
-        <>
-          {pathDrawing ? (
-            <DrawPathBar stop={pathDrawing.index + 1} bends={pathDrawing.points.length} />
-          ) : (
-            <div className="bg-primary font-hud text-primary-foreground pointer-events-none absolute bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg lg:block">
-              Click your pins to add them as stops · click empty map for a new stop
-            </div>
-          )}
-
-          <div className="absolute inset-x-3 bottom-3 z-20 flex max-h-[58%] lg:inset-x-auto lg:top-4 lg:bottom-4 lg:left-4 lg:max-h-none">
-            <TrailBuilder
-              onFit={fitDraft}
-              onClose={closeTrailMode}
-              onSaved={() => void utils.maps.trail.list.invalidate()}
-            />
-          </div>
-        </>
-      )}
-      {/* A pin or hotspot form as a floating card (left, like the trail builder) */}
-      {formCard && !trailMode && !drawing && (
+      {/* A pin or hotspot form as a floating card (left) */}
+      {formCard && !drawing && (
         <>
           {(formCard.kind === "newPin" || formCard.kind === "editPin") && (
             <div className="bg-primary font-hud text-primary-foreground pointer-events-none absolute bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg lg:block">
@@ -905,52 +768,19 @@ export default function MapView({
           </div>
         </>
       )}
-      {draft && newStopAt && (
-        <NewStopDialog
-          // A fresh form for every new stop.
-          key={`${newStopAt.lat},${newStopAt.lng}`}
-          at={newStopAt}
-          draft={draft}
-          position={draft.stops.length + 1}
-          onClose={() => setNewStopAt(null)}
-          onCreated={(stop) => {
-            setNewStopAt(null);
-            useTrailBuilder.getState().change((d) => addStop(d, stop));
-          }}
+      {/* The hunt's tools (top) and what to do next (bottom), beside its card */}
+      {huntReady && !huntLocked && (
+        <div className="pointer-events-none absolute inset-x-3 top-16 z-10 hidden sm:flex lg:top-[4.5rem] lg:right-4 lg:left-[calc(380px+2rem)]">
+          <HuntMakerToolbar className="pointer-events-auto" />
+        </div>
+      )}
+      {huntReady && (
+        <HuntPickedBar
+          locked={huntLocked}
+          onFit={() => fitHunt(map.current, HUNT_ROOM)}
+          className="absolute right-40 bottom-8 left-[calc(380px+2rem)] z-10 hidden lg:flex"
         />
       )}
-      {draft && (
-        <UseStyleDialog
-          pin={styleAsk}
-          position={draft.stops.length + 1}
-          busy={applyStyle.isPending}
-          onCancel={() => setStyleAsk(null)}
-          onKeep={() => {
-            if (styleAsk) addPinStop(styleAsk);
-            setStyleAsk(null);
-          }}
-          onUse={() => {
-            const pin = styleAsk;
-            if (!pin?.locationGroup) return;
-            applyStyle.mutate(
-              {
-                creatorId: draft.creatorId,
-                look: draft.stopDefaults.look ?? {},
-                pinIds: [pin.locationGroup.id],
-              },
-              {
-                onSuccess: () => {
-                  addPinStop(pin);
-                  setStyleAsk(null);
-                  void utils.maps.pin.getMyPins.invalidate();
-                  void utils.maps.pin.getCreatorPins.invalidate();
-                },
-              },
-            );
-          }}
-        />
-      )}
-
       {/* Paste mode banner */}
       {(isPinCopied || isPinCut) && !drawing && !placing && (
         <div className="bg-primary font-hud text-primary-foreground absolute top-28 left-1/2 z-10 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg sm:top-20">
@@ -958,7 +788,7 @@ export default function MapView({
         </div>
       )}
 
-      {!drawing && !trailMode && !formCard && (
+      {!drawing && !formCard && (
         <NearbyLocationsPanel
           className="absolute top-20 right-4 z-10"
           onSelectPlace={(c) => flyTo(c)}
@@ -979,49 +809,6 @@ export default function MapView({
 }
 
 /**
- * Drawing one section of a trail: click the map along the path, then Done. Bottom centre of
- * the map (above the builder panel on a phone, where it sits at the bottom). Enter keeps it,
- * Esc cancels, Backspace takes the last bend off.
- */
-function DrawPathBar({ stop, bends }: { stop: number; bends: number }) {
-  const { undoBend, finishDrawing, cancelDrawing } = useTrailBuilder.getState();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, [contenteditable]")) return;
-      if (e.key === "Escape") cancelDrawing();
-      else if (e.key === "Enter") finishDrawing();
-      else if (e.key === "Backspace") {
-        e.preventDefault();
-        undoBend();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undoBend, finishDrawing, cancelDrawing]);
-  return (
-    <div
-      role="status"
-      className="bg-primary text-primary-foreground absolute bottom-[calc(58%+1.5rem)] left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold shadow-lg lg:bottom-6"
-    >
-      <span className="font-hud px-1">
-        Drawing stop {stop} → {stop + 1}: click along the path
-        {bends ? ` · ${bends} bend${bends === 1 ? "" : "s"}` : ""}
-      </span>
-      <Button size="sm" variant="secondary" disabled={!bends} onClick={undoBend}>
-        Undo bend
-      </Button>
-      <Button size="sm" variant="secondary" onClick={cancelDrawing}>
-        Cancel
-      </Button>
-      <Button size="sm" variant="outline" onClick={finishDrawing}>
-        Done
-      </Button>
-    </div>
-  );
-}
-
-/**
  * The form card's content: the same pages as /pins/new, /pins/[id]/edit, /pins/hotspots/new and
  * /pins/hotspots/[id]/edit, in card mode (~/ui/form-card). Keyed per form, so each opens fresh.
  */
@@ -1037,12 +824,25 @@ function MapFormCardHost({
   brand?: ActingBrand;
 }) {
   const close = useMapFormCard((s) => s.close);
+  const open = useMapFormCard((s) => s.open);
   // A form reads its layer once, when it opens: switching layers later doesn't move it.
   const value = useMemo(
     () => ({ onClose: close, onDone: close, at, layerId, brand }),
     [close, at, layerId, brand],
   );
   const key = card.kind + ("id" in card ? card.id : "");
+  if (card.kind === "hunts")
+    return <HuntsCard onClose={close} onOpen={(id) => open({ kind: "hunt", id })} />;
+  if (card.kind === "hunt")
+    return (
+      <HuntMaker
+        key={card.id ?? "new"}
+        id={card.id ?? undefined}
+        onClose={close}
+        onList={() => open({ kind: "hunts" })}
+        onOpen={(id) => open({ kind: "hunt", id })}
+      />
+    );
   return (
     <FormCardProvider value={value}>
       {card.kind === "newPin" ? (

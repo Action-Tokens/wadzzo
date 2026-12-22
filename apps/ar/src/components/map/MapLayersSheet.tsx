@@ -143,7 +143,7 @@ export function MapLayersSheet({
 
 /**
  * The map type (with a preview of each at `view`), 2D / 3D and Terrain. In the map style sheet
- * (trail and directions maps); every map in the app shares the choice.
+ * (hunt and directions maps); every map in the app shares the choice.
  */
 export function MapStyleOptions({ view }: { view: PreviewView }) {
   const base = useMapBase();

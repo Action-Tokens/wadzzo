@@ -5,7 +5,7 @@ import type { PinLayerRef } from "@wadzzo/schemas/layer";
 
 /**
  * Map layers (docs/layers). A brand makes its own layers; with one selected on its base map,
- * the pins, hotspots and trails it makes go in it. Each is in at most one layer. The fan map
+ * the pins, hotspots and hunts it makes go in it. Each is in at most one layer. The fan map
  * shows regular (layer-less) ones until a fan picks a layer's chip.
  */
 
@@ -57,7 +57,7 @@ export function presentDesign(
 export const LAYER_REF_SELECT = { id: true, name: true, icon: true, color: true } as const;
 
 /**
- * Checks the layer a brand wants a pin, hotspot or trail in. Returns what to store: `undefined`
+ * Checks the layer a brand wants a pin, hotspot or hunt in. Returns what to store: `undefined`
  * = leave the column alone (the input left it out), `null` = no layer, else the layer id.
  * Throws for a layer that isn't the brand's own (or no longer exists), unless it's `keep`, the
  * layer the row already has.

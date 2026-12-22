@@ -20,7 +20,14 @@ type Method = "PLATFORM_ASSET" | "XLM";
  * costs (and whether it will go through) before anything is signed, then
  * delivers the item on-chain — from the brand's stock, or minted right then.
  */
-export function ClaimToWallet({ pinId }: { pinId: string }) {
+export function ClaimToWallet({
+  pinId,
+  label = "Claim reward",
+}: {
+  pinId: string;
+  /** The button's words, where "claim" was already said (a hunt's reward). */
+  label?: string;
+}) {
   const session = useSession();
   const state = api.claim.forPin.useQuery(
     { pinId },
@@ -67,7 +74,7 @@ export function ClaimToWallet({ pinId }: { pinId: string }) {
         busy={claim.state === "pending"}
         onClick={() => setOpen(true)}
       >
-        {claim.state === "pending" ? "Claim in progress…" : "Claim reward"}
+        {claim.state === "pending" ? "Claim in progress…" : label}
       </ArButton>
       <ClaimSheet
         open={open}

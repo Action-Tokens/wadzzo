@@ -819,12 +819,12 @@ export default function ArtistOnboarding() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       {/* Profile review card */}
                       <div className="border-border bg-muted/20 space-y-3 rounded-xl border p-5">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-foreground flex items-center gap-2 text-sm font-semibold">
-                            <User className="text-primary size-4" />
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-foreground flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
+                            <User className="text-primary size-4 shrink-0" />
                             Brand Identity
                           </h3>
-                          <div className="flex items-center gap-1">
+                          <div className="-mr-2 flex shrink-0 items-center">
                             <Button
                               variant="ghost"
                               size="sm"
@@ -844,7 +844,7 @@ export default function ArtistOnboarding() {
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
-                          <div className="border-border bg-card relative size-12 overflow-hidden rounded-full border">
+                          <div className="border-border bg-card relative size-12 shrink-0 overflow-hidden rounded-full border">
                             {formData.profileUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -856,8 +856,8 @@ export default function ArtistOnboarding() {
                               <User className="text-muted-foreground size-full p-2" />
                             )}
                           </div>
-                          <div>
-                            <p className="text-foreground text-sm font-semibold">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-foreground truncate text-sm font-semibold">
                               {formData.displayName}
                             </p>
                             <p className="text-muted-foreground line-clamp-1 text-xs">
@@ -871,9 +871,9 @@ export default function ArtistOnboarding() {
 
                       {/* Page asset review card */}
                       <div className="border-border bg-muted/20 space-y-3 rounded-xl border p-5">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-foreground flex items-center gap-2 text-sm font-semibold">
-                            <Coins className="text-primary size-4" />
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-foreground flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
+                            <Coins className="text-primary size-4 shrink-0" />
                             Page Asset
                           </h3>
                           <Button
@@ -910,8 +910,8 @@ export default function ArtistOnboarding() {
                                 </div>
                               );
                             })()}
-                          <div>
-                            <p className="text-foreground text-sm font-semibold">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-foreground truncate text-sm font-semibold">
                               {formData.assetType === "new"
                                 ? formData.assetName
                                 : formData.assetCode}

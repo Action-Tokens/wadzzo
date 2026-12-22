@@ -32,6 +32,8 @@ function makeDb() {
   let self: unknown = null;
   const db = {
     locationGroup: {
+      // no pin is a hunt's spot, unless a test says so
+      findFirst: vi.fn(async (): Promise<unknown> => null),
       updateMany: vi.fn(async () => ({ count: 1 })),
       findMany: vi.fn(async () => [
         {
@@ -333,6 +335,17 @@ describe("pin edits and deletes", () => {
       limit: 20,
       remaining: 14,
     });
+  });
+
+  it("leave a hunt's spots alone", async () => {
+    const pins = [{ id: "p1", title: "x" }];
+    db.locationGroup.findFirst.mockResolvedValue({ title: "x", huntOwner: { title: "The Hunt" } });
+    await expect(run({ type: "hide_pins", pins })).rejects.toThrow(/spot of the hunt “The Hunt”/);
+    await expect(run({ type: "update_pins", pins, changes: { title: "New" } })).rejects.toThrow(
+      /spot of the hunt/,
+    );
+    expect(db.locationGroup.updateMany).not.toHaveBeenCalled();
+    expect(db.locationGroup.update).not.toHaveBeenCalled();
   });
 
   it("reject dates that would end a pin before it starts", async () => {

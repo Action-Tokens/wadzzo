@@ -32,7 +32,7 @@ export function PreferencesTab() {
           <Ruler className="size-4" /> Distance units
         </h3>
         <p className="text-muted-foreground mt-1 text-sm">
-          How distances, pin radii, trails and map measurements read. Shared with the{" "}
+          How distances, pin radii, hunts and map measurements read. Shared with the{" "}
           {platformBranding.name} AR app and marketplace in this browser.
         </p>
       </div>

@@ -1,4 +1,4 @@
-import formidable from "formidable";
+import type formidable from "formidable";
 import fs from "fs";
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -6,6 +6,7 @@ import { env } from "../../env";
 import { getServerAuthSession } from "@wadzzo/auth";
 
 import { pinataClient, type PinataResponse } from "../server/pinata";
+import { parseUpload, uploadedFile } from "./multipart";
 
 export const config = {
   api: {
@@ -26,14 +27,6 @@ async function saveFile(file: formidable.File): Promise<PinataResponse> {
   return response;
 }
 
-function parse(req: NextApiRequest) {
-  return new Promise<formidable.Files>((resolve, reject) => {
-    new formidable.IncomingForm().parse(req, (err, _fields, files) =>
-      err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve(files),
-    );
-  });
-}
-
 /** POST: upload one file to IPFS (Pinata) and return its hash. GET: the latest pin. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerAuthSession({ req, res });
@@ -43,8 +36,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === "POST") {
     try {
-      const files = await parse(req);
-      const file = files.file as unknown as formidable.File;
+      const file = uploadedFile(await parseUpload(req));
+      if (!file) return res.status(400).send("No file");
       const { IpfsHash } = await saveFile(file);
       return res.send(IpfsHash);
     } catch (e) {

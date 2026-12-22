@@ -75,12 +75,25 @@ function deriveArUser(sessionUser: {
 export { deriveArUser };
 
 export type GateIntent =
-  "collect" | "follow" | "profile" | "settings" | "redeem" | "ar" | "bounty" | "events" | "murals";
+  | "collect"
+  | "follow"
+  | "profile"
+  | "settings"
+  | "redeem"
+  | "ar"
+  | "bounty"
+  | "events"
+  | "murals"
+  | "hunt";
 
 export const GATE_COPY: Record<GateIntent, { title: string; body: string }> = {
   collect: {
     title: "Sign in to collect",
     body: "You're standing close enough — you just need a wallet to keep what you capture.",
+  },
+  hunt: {
+    title: "Sign in to start the hunt",
+    body: "Your account keeps the puzzle pieces you find, and the reward when you finish.",
   },
   follow: {
     title: "Sign in to follow",

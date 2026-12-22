@@ -1,0 +1,178 @@
+import { keepPreviousData } from "@tanstack/react-query";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
+import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
+import type { ArPin, PinStatus } from "@wadzzo/ar-core/ar/types";
+import { formatDistance } from "@wadzzo/platform/units";
+
+import { api, type RouterOutputs } from "~/utils/api";
+
+/** A treasure hunt as the fan app gets it (`hunts.get` / `nearby`): map, spots, my progress. */
+export type FanHunt = RouterOutputs["hunts"]["get"];
+export type FanHuntSpot = FanHunt["spots"][number];
+
+type Point = { lat: number; lng: number };
+
+/**
+ * The hunt opened last (docs/hunts): the camera view shows this one when the fan is standing in
+ * more than one. Kept between visits, so a walk can pause and resume.
+ */
+export const useFollowHunt = create<{
+  huntId: string | null;
+  /** Hunts whose "Hunt complete!" screen was shown, so it shows once each. */
+  celebrated: string[];
+  follow: (id: string) => void;
+  markCelebrated: (id: string) => void;
+}>()(
+  persist(
+    (set) => ({
+      huntId: null,
+      celebrated: [],
+      follow: (huntId) => set({ huntId }),
+      markCelebrated: (id) =>
+        set((s) => ({ celebrated: [...s.celebrated.filter((x) => x !== id), id].slice(-50) })),
+    }),
+    { name: "wadzzo-ar-follow-hunt" },
+  ),
+);
+
+export const distanceLabel = (m: number) => formatDistance(m);
+
+export const MODE_VERB: Record<string, string> = {
+  WALK: "walk",
+  HIKE: "hike",
+  BIKE: "ride",
+  DRIVE: "drive",
+};
+
+/** The spot to find next (they are found in order), or null when every one is found. */
+export const nextSpot = (h: Pick<FanHunt, "spots">): FanHuntSpot | null =>
+  h.spots.find((s) => !s.done) ?? null;
+
+/** How far outside a hunt's own edge still counts as being in it. */
+const EDGE_METRES = 250;
+const METRES_PER_DEGREE = 111_320;
+
+export function insideHunt({ bounds: b }: Pick<FanHunt, "bounds">, at: Point) {
+  const lat = EDGE_METRES / METRES_PER_DEGREE;
+  const lng = lat / Math.max(Math.cos((at.lat * Math.PI) / 180), 0.01);
+  return (
+    at.lat >= b.minLat - lat &&
+    at.lat <= b.maxLat + lat &&
+    at.lng >= b.minLng - lng &&
+    at.lng <= b.maxLng + lng
+  );
+}
+
+/**
+ * The hunt whose clue and puzzle the camera view shows: one the fan joined, hasn't finished and
+ * is standing in. In two at once: the one opened last, else the one with the nearer next spot.
+ */
+export function activeHunt(hunts: FanHunt[], at: Point | null, opened: string | null) {
+  if (!at) return null;
+  const mine = hunts.filter(
+    (h) => h.run && !h.ended && !h.progress.complete && nextSpot(h) && insideHunt(h, at),
+  );
+  return (
+    mine.find((h) => h.id === opened) ??
+    mine.sort((a, b) => distanceMeters(at, nextSpot(a)!) - distanceMeters(at, nextSpot(b)!))[0] ??
+    null
+  );
+}
+
+/** A hunt's next spot in the camera view: which piece of which puzzle it is. */
+export type HuntPiece = {
+  coverImage: string | null;
+  /** 0-based, of `count`. */
+  index: number;
+  count: number;
+  title: string;
+  /** Being played: the clue is on screen, so the piece needs no card of its own. */
+  joined: boolean;
+};
+
+/**
+ * How hunt spots appear in the camera view: the next one of each hunt as its puzzle piece
+ * (`pieces`, by pin id), and every other one not at all (`hidden`). A spot already found that the
+ * camera was opened for (`focusPinId`, from the collection) is its piece too, to look at again.
+ */
+export function piecesInAr(hunts: FanHunt[], focusPinId: string | null = null) {
+  const pieces = new Map<string, HuntPiece>();
+  const hidden = new Set<string>();
+  for (const h of hunts) {
+    const next = h.ended ? null : nextSpot(h);
+    for (const s of h.spots) {
+      if (!s.pinId) continue;
+      if ((s === next && !s.unavailable) || (s.pinId === focusPinId && s.done))
+        pieces.set(s.pinId, {
+          coverImage: h.coverImage,
+          index: s.position - 1,
+          count: h.spots.length,
+          title: h.title,
+          joined: Boolean(h.run),
+        });
+      else hidden.add(s.pinId);
+    }
+  }
+  return { pieces, hidden };
+}
+
+/**
+ * The pins the camera view draws: the discovery pins, less hunt spots, plus each hunt's next spot
+ * as its piece (from every pin, whatever the viewer's filters). A hunt spot is never a coin: until
+ * the hunts around have loaded, or if they fail, it isn't drawn at all. `focusPinId` (`?pin=`)
+ * revisits one regular pin, collected or not; a hunt spot only as its piece (`piecesInAr`).
+ */
+export function pinsInCamera({
+  discovery,
+  all,
+  focusPinId,
+  pieces,
+  hidden,
+}: {
+  discovery: ArPin[];
+  all: ArPin[];
+  focusPinId: string | null;
+  pieces: Map<string, HuntPiece>;
+  hidden: Set<string>;
+}) {
+  const isSpot = (p: ArPin) => Boolean(p.hunt) || pieces.has(p.id) || hidden.has(p.id);
+  const open = (p: ArPin) =>
+    p.id === focusPinId ? !isSpot(p) || pieces.has(p.id) : !p.locked && !p.collected;
+  return [
+    ...discovery.filter((p) => !isSpot(p) && open(p)),
+    ...all.filter((p) => pieces.has(p.id) && open(p)),
+  ];
+}
+
+/** How a hunt spot that isn't the fan's next one reads: locked, unless found or over already. */
+export function waitingStatus(pin: ArPin): PinStatus {
+  const status = pinStatus(pin);
+  return status === "collectible" ? "locked" : status;
+}
+
+/**
+ * The hunt spots the map holds back (docs/hunts): every one but the fan's next spot of its hunt
+ * (`pieces`, from `piecesInAr`). They don't buzz, aren't "in range" and are never auto-collected;
+ * before the hunts around have loaded, none is offered.
+ */
+export function waitingSpots(pins: ArPin[], pieces: Map<string, HuntPiece>) {
+  return new Set(pins.filter((p) => p.hunt && !pieces.has(p.id)).map((p) => p.id));
+}
+
+/**
+ * Live hunts around the fan, with their progress. Asked for by the rounded place (about 1 km), so
+ * walking doesn't ask again at every step.
+ */
+export function useHuntsAround(at: Point | null) {
+  return api.hunts.nearby.useQuery(
+    {
+      lat: at ? Number(at.lat.toFixed(2)) : 0,
+      lng: at ? Number(at.lng.toFixed(2)) : 0,
+      radiusKm: 25,
+    },
+    { enabled: Boolean(at), staleTime: 60_000, placeholderData: keepPreviousData },
+  );
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { Crosshair, Loader2, MapPin, Search, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { env } from "~/env";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -31,7 +31,16 @@ export function PlaceSearch({
   proximity,
   initialQuery = "",
   onClear,
+  autoFocus,
+  trailing,
+  boxClassName,
 }: {
+  /** Classes for the box itself (its border and focus look). */
+  boxClassName?: string;
+  /** Put the cursor in the box when it appears (a search opened from its button). */
+  autoFocus?: boolean;
+  /** Inside the box, at its end (the map's "Expired" switch). */
+  trailing?: ReactNode;
   onSelect: (place: Place) => void;
   /** Text to start with, e.g. the place picked before leaving the page. */
   initialQuery?: string;
@@ -110,7 +119,12 @@ export function PlaceSearch({
 
   return (
     <div ref={box} className={cn("relative", className)}>
-      <div className="bg-card focus-within:ring-ring flex h-10 items-center gap-2 rounded-lg border px-3 shadow-sm focus-within:ring-2">
+      <div
+        className={cn(
+          "bg-card focus-within:ring-ring flex h-10 items-center gap-2 rounded-lg border px-3 shadow-sm focus-within:ring-2",
+          boxClassName,
+        )}
+      >
         <Search className="text-muted-foreground size-4 shrink-0" />
         <input
           value={q}
@@ -119,6 +133,7 @@ export function PlaceSearch({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          autoFocus={autoFocus}
           onKeyDown={(e) => {
             if (!options.length) return;
             if (e.key === "ArrowDown") {
@@ -150,6 +165,7 @@ export function PlaceSearch({
             <X className="size-4" />
           </button>
         )}
+        {trailing}
       </div>
       {open && options.length > 0 && (
         <ul

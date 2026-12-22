@@ -8,7 +8,7 @@ import { lookColumnsFor, lookData } from "./pin-look";
 /** The "token" a pin form sends for "the brand page's asset" (no asset row). */
 export const PAGE_ASSET_NUM = -10;
 
-/** What a new regular pin is made from: the pin form (`createPin`) or a trail's New stop. */
+/** What a new regular pin is made from: the pin form (`createPin`) or a hunt's spot. */
 export type NewPinFields = {
   creatorId: string;
   platformId: string;
@@ -107,24 +107,4 @@ export async function attachTags(db: TagDb, locationGroupId: string, tagIds: str
     data: existing.map((t) => ({ locationGroupId, tagId: t.id })),
     skipDuplicates: true,
   });
-}
-
-/** `attachTags` for several new drops at once: one lookup and one insert. */
-export async function attachTagsToMany(
-  db: TagDb,
-  drops: { locationGroupId: string; tagIds: string[] | undefined }[],
-) {
-  const wanted = [...new Set(drops.flatMap((d) => d.tagIds ?? []))];
-  if (!wanted.length) return;
-  const existing = new Set(
-    (await db.locationTag.findMany({ where: { id: { in: wanted } }, select: { id: true } })).map(
-      (t) => t.id,
-    ),
-  );
-  const data = drops.flatMap((d) =>
-    (d.tagIds ?? [])
-      .filter((t) => existing.has(t))
-      .map((tagId) => ({ locationGroupId: d.locationGroupId, tagId })),
-  );
-  if (data.length) await db.locationGroupTag.createMany({ data, skipDuplicates: true });
 }

@@ -16,8 +16,8 @@ import { BrandPicker } from "./brand-picker";
 
 /**
  * Admin › All maps: pick a brand, then work on its map exactly as the brand does on its own
- * (the brand Map, acting for it): its pins, hotspots, trails and map layers; new pins and
- * hotspots open as floating cards and are made for the brand; trails are built for it; its
+ * (the brand Map, acting for it): its pins, hotspots, hunts and map layers; new pins and
+ * hotspots open as floating cards and are made for the brand; hunts are built for it; its
  * layers can be made, edited and picked. Templates stay the signed-in brand's own.
  * The chosen brand is kept in the URL (?brand=…) so links and Back keep it.
  */

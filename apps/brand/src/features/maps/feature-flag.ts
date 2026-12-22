@@ -1,2 +1,2 @@
-/** Whether the editor route is the full-screen one (`/pins/editor/<id>`), which hides the shell. */
-export const isMapEditorRoute = (pathname: string) => /^\/pins\/editor\/[^/]+/.test(pathname);
+/** Pages that fill the screen and hide the portal's sidebar: the map editor (`/pins/editor/<id>`). */
+export const isFullScreenRoute = (pathname: string) => /^\/pins\/editor\/[^/]+/.test(pathname);

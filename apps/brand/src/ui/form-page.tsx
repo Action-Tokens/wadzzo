@@ -51,10 +51,10 @@ export function FormPage({
 }: {
   title: string;
   description?: string;
-  /** Shown beside the title in card mode (as the trail builder's header). */
+  /** Shown beside the title in card mode (as the hunt builder's header). */
   icon?: LucideIcon;
   /**
-   * In a map card, the form is split into these tabs (as the trail builder). Sections pick
+   * In a map card, the form is split into these tabs (as the hunt builder). Sections pick
    * theirs with `tab`; anything without one shows on every tab. The first tab opens first.
    */
   cardTabs?: { id: string; label: string }[];
@@ -107,7 +107,7 @@ export function FormPage({
 }
 
 /**
- * A form as a floating panel on the base map, laid out like the trail builder: header, tabs,
+ * A form as a floating panel on the base map, laid out like the hunt builder: header, tabs,
  * the tab's fields scrolling, the actions below. The page's side column (map, summary) is left
  * out: the base map is right there. Every tab stays mounted (only hidden), so nothing typed is
  * lost; when Save finds a problem on another tab, that tab opens.
@@ -234,7 +234,7 @@ export function FormSection({
   const card = useFormCard();
   const shown = useCardTabShown(tab);
   if (card)
-    // Flat in the card (as the trail builder's sections): a small label, no box of its own.
+    // Flat in the card (as the hunt builder's sections): a small label, no box of its own.
     return (
       <section data-card-tab={tab} className={cn(className, !shown && "hidden")}>
         {/* A heading that only repeats the tab's name ("Schedule", "Pin look") is left out. */}

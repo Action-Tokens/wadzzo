@@ -33,9 +33,9 @@ describe("Portal Access Rules", () => {
   });
 
   describe("getPortalLandingRoute", () => {
-    it("routes pure admin to /admin/creators", () => {
+    it("routes pure admin to the admin map", () => {
       expect(getPortalLandingRoute({ isAdmin: true, isApprovedCreator: false })).toBe(
-        "/admin/creators",
+        "/admin/maps",
       );
     });
 

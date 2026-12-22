@@ -83,14 +83,6 @@ export function inLayer(
   return view.layers.includes(pin.layer.id) && (!onMap || onMap.has(pin.layer.id));
 }
 
-/**
- * Same for a trail line. A server without layers sends no `layerId`, so every trail counts as
- * regular.
- */
-export function trailInLayer(trail: { layerId?: string | null }, view: LayerView): boolean {
-  return trail.layerId ? view.layers.includes(trail.layerId) : view.regular;
-}
-
 /** How many layers are on (for the Layers button's badge), not counting regular drops. */
 export function layersOn(view: LayerView): number {
   return view.layers.length;

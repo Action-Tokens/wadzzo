@@ -115,6 +115,9 @@ const config = {
     return [
       // A short link to the account deletion steps, for the app stores and support.
       { source: "/delete-account", destination: "/profile?delete=1", permanent: false },
+      // Trails became hunts (docs/hunts).
+      { source: "/trails", destination: "/hunts", permanent: true },
+      { source: "/trails/:id", destination: "/hunts/:id", permanent: true },
     ];
   },
 

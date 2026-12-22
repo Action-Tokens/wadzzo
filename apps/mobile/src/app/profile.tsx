@@ -506,7 +506,7 @@ function UnitsSetting() {
       <IconTile icon={Ruler} on />
       <View className="min-w-0 flex-1">
         <Text className="font-hud text-[12.5px] font-bold uppercase tracking-[1.2px] text-ar-text">Distance units</Text>
-        <Text className="mt-1 text-[11.5px] leading-5 text-ar-faint">How far pins, trails and directions read.</Text>
+        <Text className="mt-1 text-[11.5px] leading-5 text-ar-faint">How far pins and directions read.</Text>
         <View className="mt-3 flex-row gap-1 rounded-[12px] border border-ar-line-bright bg-ar-surface-3 p-1" accessibilityRole="radiogroup">
           {UNIT_OPTIONS.map(({ value, label, sample }) => {
             const active = units === value;

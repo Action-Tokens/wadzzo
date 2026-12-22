@@ -178,7 +178,7 @@ export function useAgentChat(creatorId?: string) {
           creatorId,
           actionId,
           edits,
-          // New pins, hotspots and trails go in the layer the brand is in (docs/layers).
+          // New pins, hotspots and hunts go in the layer the brand is in (docs/layers).
           layerId: useSelectedLayer.getState().id,
         });
         setActionState(actionId, {
@@ -189,7 +189,7 @@ export function useAgentChat(creatorId?: string) {
         // Pins, hotspots and events may have changed.
         void utils.maps.pin.invalidate();
         void utils.maps.layer.invalidate();
-        void utils.maps.trail.invalidate();
+        void utils.maps.hunt.invalidate();
         void utils.events.invalidate();
         return true;
       } catch (err) {

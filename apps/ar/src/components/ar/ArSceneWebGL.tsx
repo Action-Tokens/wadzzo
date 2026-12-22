@@ -18,6 +18,8 @@ import { angleDelta } from "~/lib/ar/heading";
 import { cameraFrustum } from "~/lib/ar/projection";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
 import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
+import type { HuntPiece } from "~/lib/ar/hunts";
+import { findPinId } from "~/lib/ar/webgl/findPinId";
 import { ArPinObject3D, PIN_FLOAT_HEIGHT_M } from "~/lib/ar/webgl/ArPinObject3D";
 import {
   ClickHandler,
@@ -101,8 +103,11 @@ export function ArSceneWebGL({
   focusPinId,
   ignoreRange,
   preferPinId,
+  pieces,
 }: {
   pins: ArPin[];
+  /** Pins that are a treasure hunt's next spot: drawn as their puzzle piece (docs/hunts). */
+  pieces?: Map<string, HuntPiece>;
   fix: GeoFix | null;
   onCapture: (pin: ArPin) => void;
   /**
@@ -452,15 +457,20 @@ export function ArSceneWebGL({
     const existing = pinObjectsRef.current;
 
     for (const [id, obj] of existing) {
-      if (!nextIds.has(id)) {
+      // Also when a coin turns out to be a hunt's piece (hunts load after pins), or back.
+      if (!nextIds.has(id) || Boolean(obj.piece) !== Boolean(pieces?.has(id))) {
         obj.dispose();
         existing.delete(id);
+        if (openCardIdRef.current === id) {
+          openCardIdRef.current = null;
+          setTargetPin(null);
+        }
       }
     }
 
     for (const pin of scoped) {
       if (existing.has(pin.id)) continue;
-      const obj = new ArPinObject3D(pin);
+      const obj = new ArPinObject3D(pin, pieces?.get(pin.id));
 
       // Where the mesh actually goes: the pin's real coordinates, unless
       // this is view-only mode *and* the real drop is further than
@@ -509,7 +519,7 @@ export function ArSceneWebGL({
     // already exists — `existing.has(pin.id)` skips it, so a view-only pin's
     // virtual placement is computed once and then held still rather than
     // drifting with the viewer's own GPS noise.
-  }, [pins, focusPinId, videoElement, originFor, fix, ignoreRange]);
+  }, [pins, pieces, focusPinId, videoElement, originFor, fix, ignoreRange]);
 
   // ── Feed GPS fixes from the parent's own geolocation hook ───────────────
   // `LocationBased` can watch position itself, but the parent already runs
@@ -685,10 +695,4 @@ export function ArSceneWebGL({
       </span>
     </div>
   );
-}
-
-function findPinId(object: THREE.Object3D | undefined): string | null {
-  if (!object) return null;
-  const id = object.userData?.pinId as string | undefined;
-  return id ?? null;
 }

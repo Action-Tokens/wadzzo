@@ -292,7 +292,7 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
                     value={n}
                     maxLength={160}
                     onChange={(e) => setNotes(notes.map((x, j) => (j === i ? e.target.value : x)))}
-                    placeholder={i === 0 ? "Trails: follow a brand’s route on the map" : ""}
+                    placeholder={i === 0 ? "Hunts: follow a brand’s route on the map" : ""}
                   />
                 ))}
               </div>

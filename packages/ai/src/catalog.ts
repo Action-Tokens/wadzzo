@@ -24,7 +24,7 @@ export const PROVIDER_INFO: Record<
 
 /**
  * A brand picks one provider and model per slot:
- * - text: writing, forms, trails, tags, the map agent
+ * - text: writing, forms, hunts, tags, the map agent
  * - image: AI images and pin silhouettes
  * - map: the map editor's "Ask AI" (edits, plans and the look at the map)
  */
@@ -32,7 +32,7 @@ export const SLOTS = ["text", "image", "map"] as const;
 export type Slot = (typeof SLOTS)[number];
 
 export const SLOT_INFO: Record<Slot, { label: string; hint: string }> = {
-  text: { label: "Text", hint: "Writing, form filling, trails, tags and the map agent" },
+  text: { label: "Text", hint: "Writing, form filling, hunts, tags and the map agent" },
   image: { label: "Images", hint: "AI images and pin silhouettes" },
   map: { label: "Map editor", hint: "Ask AI in the map editor" },
 };
@@ -83,7 +83,9 @@ export const OPERATION_LABELS: Record<string, string> = {
   "ai.text": "Write a field",
   "ai.image": "AI image",
   "ai.enhance": "Enhance description",
-  "trail.assist": "Trail assist",
+  "hunt.assist": "Hunt assist",
+  // older usage rows, from before hunts replaced trails
+  "trail.assist": "Hunt assist",
   "silhouette.draw": "Pin silhouette",
   "silhouette.enhance": "Enhance silhouette",
   "tags.generate": "Suggest tags",

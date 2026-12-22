@@ -46,7 +46,7 @@ export function makeSource(input: SourceInput): { spec: SourceSpecification } | 
     ...(input.maxzoom !== undefined ? { maxzoom: input.maxzoom } : {}),
   };
   if (input.kind === "geojson") {
-    if (!/^https:\/\//.test(url))
+    if (!url.startsWith("https://"))
       return { reason: "Upload a GeoJSON file, or give an https:// link" };
     return {
       spec: {
@@ -63,9 +63,11 @@ export function makeSource(input: SourceInput): { spec: SourceSpecification } | 
   let where: { url: string } | { tiles: string[] };
   if (url.startsWith("mapbox://")) where = { url };
   else if (TILESET_ID.test(url)) where = { url: `mapbox://${url}` };
-  else if (/^https:\/\//.test(url))
+  else if (url.startsWith("https://"))
     where =
-      /\{z\}/.test(url) && /\{x\}/.test(url) && /\{y\}/.test(url) ? { tiles: [url] } : { url };
+      url.includes("{z}") && url.includes("{x}") && url.includes("{y}")
+        ? { tiles: [url] }
+        : { url };
   else return { reason: "Use a Mapbox tileset id (owner.tileset), mapbox:// or https:// address" };
   return { spec: { type: input.kind, ...where, ...tileSize, ...range } as SourceSpecification };
 }

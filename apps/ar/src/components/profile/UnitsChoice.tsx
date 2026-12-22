@@ -45,7 +45,7 @@ export function UnitsChoice() {
           Distance units
         </span>
         <span className="text-ar-faint mt-1 block text-[11.5px] leading-relaxed">
-          How far pins, trails and directions read. Shared with the {platformBranding.name} brand
+          How far pins, hunts and directions read. Shared with the {platformBranding.name} brand
           portal.
         </span>
 
