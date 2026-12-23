@@ -44,6 +44,8 @@ const OPTIONAL = [
   "SMTP_PASS",
   "MAIL_FROM",
   "BRAND_APP_ORIGINS",
+  /** Shared with the task server: its key to `/api/agent/act` (docs/assistant). At least 32 characters. */
+  "AGENT_ACTION_SECRET",
   /** Server-only Mapbox token (hunt routing); falls back to NEXT_PUBLIC_MAPBOX_API. */
   "MAPBOX_TOKEN",
   "NEXT_PUBLIC_MAPBOX_API",

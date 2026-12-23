@@ -21,6 +21,10 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   /** Reads brands' own AI keys; must match the brand apps' value (see packages/ai). */
   AI_KEYS_ENCRYPTION_KEY: z.string().optional(),
+  /** The brand assistant's key to the brand app's /api/agent/act; the SAME value as the brand apps. */
+  AGENT_ACTION_SECRET: z.string().optional(),
+  /** Where /api/agent/act lives (e.g. http://localhost:3000); default: the platform's brandUrl. */
+  AGENT_ACTION_URL: z.string().optional(),
 });
 
 export type TaskServerEnv = z.infer<typeof envSchema>;

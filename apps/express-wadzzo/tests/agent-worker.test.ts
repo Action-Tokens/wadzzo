@@ -451,6 +451,7 @@ describe("the agent loop", () => {
     }));
     vi.doMock("../src/agent/context", () => ({
       loadBrandContext: vi.fn(async () => brand()),
+      loadLayer: vi.fn(async () => null),
     }));
     const saveAnswer = vi.fn(async (run: RunT, _text: string) => {
       seenSteps.push(...run.steps);
@@ -462,6 +463,7 @@ describe("the agent loop", () => {
         earlierBlocks: [],
       })),
       saveAnswer,
+      withoutCardNotes: (t: string) => t,
     }));
     searchPlaces.mockResolvedValue([
       {

@@ -5,6 +5,7 @@ import {
   huntProgress,
   liveChangeProblem,
   orderLockReason,
+  plainHuntMap,
   readHuntMap,
   saveHuntSchema,
   submitProblems,
@@ -227,5 +228,40 @@ describe("orderLockReason", () => {
   });
   it("lets the next spot be collected", () => {
     expect(orderLockReason(stops([true, false, false]), 2, "ORDERED")).toBeNull();
+  });
+});
+
+describe("a hunt made in the assistant's chat", () => {
+  const start = { lat: 23.8, lng: 90.4 };
+  const spots = [
+    { lat: 23.81, lng: 90.41 },
+    { lat: 23.82, lng: 90.42 },
+  ];
+
+  it("has straight lines and no drawings", () => {
+    expect(plainHuntMap(start, 2)).toEqual({
+      v: 1,
+      start,
+      bends: [
+        [0, 0],
+        [0, 0],
+      ],
+      drawings: [],
+      pictureOf: null,
+    });
+  });
+
+  it("matches the picture made of it, so it can go to review", () => {
+    const picture = huntPicture({ title: "Park walk", spots, map: plainHuntMap(start, 2) })!;
+    const map = plainHuntMap(start, 2, pictureKey(picture));
+    const problems = submitProblems({
+      title: "Park walk",
+      spots: spots.map((s) => ({ ...s, clue: "Near the gate" })),
+      map,
+      coverImage: "https://x/cover.jpg",
+      mapImage: "https://x/map.jpg",
+      endDate: new Date(Date.now() + 86_400_000),
+    });
+    expect(problems).toEqual([]);
   });
 });

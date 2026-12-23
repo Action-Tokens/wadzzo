@@ -52,7 +52,23 @@ function asBlocks(json: Prisma.JsonValue): AgentBlock[] {
 }
 
 /** "[card: …]" notes so the model remembers what it showed and what happened to proposals. */
-function withCardNotes(
+/**
+ * A whole line in the shape of a card note (`withCardNotes`): "[asked: …]", "[proposed …]", or
+ * one the model made up in that style ("[open the hunt maker]"). People never see these.
+ */
+const CARD_NOTE = /^\s*\[[a-z][^\]\n]*\]\s*$/;
+
+/** The answer without lines the model copied from its card notes (they are for it, not people). */
+export function withoutCardNotes(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !CARD_NOTE.test(line))
+    .join("\n")
+    .trim();
+}
+
+/** Each card in a past answer as one line the model reads (with the person's answers). */
+export function withCardNotes(
   text: string,
   blocks: AgentBlock[],
   actions: Map<string, { status: string; result: Prisma.JsonValue }>,
@@ -74,6 +90,16 @@ function withCardNotes(
         return `[report ref=${b.id}: ${b.title}]`;
       case "collectors":
         return `[collectors ref=${b.id}: ${b.total} collectors shown]`;
+      case "pick_on_map":
+        return `[asked to tap the map: "${b.question}"${
+          b.answered
+            ? ` → picked ${b.answered.length} (lat,lng): ${b.answered
+                .map((p) => `${+p.lat.toFixed(5)},${+p.lng.toFixed(5)}`)
+                .join("; ")}`
+            : ""
+        }]`;
+      case "open_page":
+        return `[offered page: ${b.label} → ${b.href}]`;
       default:
         return `[${b.kind} ref=${b.id}: "${b.title}", ${b.items.length} items]`;
     }

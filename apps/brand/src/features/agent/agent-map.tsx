@@ -8,6 +8,8 @@ import { create } from "zustand";
 import { toMapboxArea, type AreaFeature } from "@wadzzo/geo/map-geometry";
 import { cn } from "@wadzzo/ui/lib/cn";
 
+import { pickTrail, useMapPick } from "./map-pick";
+
 export type AgentMarker = {
   id: string;
   lat: number;
@@ -53,6 +55,18 @@ const KIND = {
 export function AgentMapLayer() {
   const { current: map } = useMap();
   const { markers, sourceId, focus, homeArea } = useAgentMap();
+  const picks = useMapPick((s) => s.points);
+  const pickActive = useMapPick((s) => s.active);
+  const trail = useMemo(() => {
+    const line = pickTrail({ active: pickActive, points: picks });
+    return (
+      line && {
+        type: "Feature" as const,
+        properties: {},
+        geometry: { type: "LineString" as const, coordinates: line },
+      }
+    );
+  }, [pickActive, picks]);
 
   const area = useMemo(() => {
     const f = toMapboxArea(homeArea);
@@ -115,6 +129,38 @@ export function AgentMapLayer() {
           />
         </Source>
       )}
+      {trail && (
+        // A hunt's taps joined in order, like the hunt maker's trail.
+        <Source id="agent-pick-trail" type="geojson" data={trail}>
+          <Layer
+            id="agent-pick-trail-edge"
+            type="line"
+            layout={{ "line-cap": "round", "line-join": "round" }}
+            paint={{ "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.85 }}
+          />
+          <Layer
+            id="agent-pick-trail"
+            type="line"
+            paint={{ "line-color": "#7a3d12", "line-width": 3.4, "line-dasharray": [2.4, 2] }}
+          />
+        </Source>
+      )}
+      {picks.map((p, i) => (
+        <Marker
+          key={`pick-${i}`}
+          latitude={p.lat}
+          longitude={p.lng}
+          anchor="bottom"
+          style={{ zIndex: 3 }}
+        >
+          <span className="flex flex-col items-center">
+            <span className="bg-primary text-primary-foreground border-background flex size-8 items-center justify-center rounded-full border-2 text-sm font-bold shadow-lg">
+              {i + 1}
+            </span>
+            <span className="bg-primary -mt-0.5 size-2 rotate-45 rounded-[1px]" aria-hidden />
+          </span>
+        </Marker>
+      ))}
       {markers.map((m) => {
         const k = KIND[m.kind];
         const focused = focus?.id === m.id;

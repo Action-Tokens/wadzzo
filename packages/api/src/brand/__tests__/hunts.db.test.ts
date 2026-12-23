@@ -94,8 +94,9 @@ describe.skipIf(!local)("hunts on a real database", async () => {
   };
 
   beforeAll(async () => {
-    await db.platform.create({
-      data: { id: "wadzzo", name: "W", isRoot: true, webUrl: "x", brandUrl: "y" },
+    await db.platform.createMany({
+      data: [{ id: "wadzzo", name: "W", isRoot: true, webUrl: "x", brandUrl: "y" }],
+      skipDuplicates: true,
     });
     await db.user.createMany({ data: ["brand", "other", "fan1", "fan2"].map((id) => ({ id })) });
     for (const id of ["brand", "other"])

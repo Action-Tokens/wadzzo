@@ -32,6 +32,8 @@ export type PinFilter = {
   status?: PinStatus | "current" | "any";
   area?: SearchArea | null;
   createdInLastDays?: number;
+  /** One layer's pins; null = Regular (no layer); left out = every layer. */
+  layerId?: string | null;
   limit: number;
 };
 
@@ -82,6 +84,7 @@ export async function findPins(
     ...statusWhere(filter.ids ? "any" : filter.status, now),
     ...(filter.ids && { id: { in: filter.ids } }),
     ...(filter.type && { type: filter.type }),
+    ...(filter.layerId !== undefined && { layerId: filter.layerId }),
     ...(filter.text && {
       OR: [
         { title: { contains: filter.text, mode: "insensitive" } },
@@ -228,13 +231,21 @@ export async function ownPins(creatorId: string, ids: string[]) {
 
 export async function findHotspots(
   creatorId: string,
-  opts: { ids?: string[]; text?: string; status?: "active" | "paused" | "any"; limit: number },
+  opts: {
+    ids?: string[];
+    text?: string;
+    status?: "active" | "paused" | "any";
+    /** One layer's hotspots; null = Regular; left out = every layer. */
+    layerId?: string | null;
+    limit: number;
+  },
 ): Promise<HotspotItem[]> {
   const rows = await db.hotspot.findMany({
     where: {
       creatorId,
       hidden: false,
       ...(opts.ids && { id: { in: opts.ids } }),
+      ...(opts.layerId !== undefined && { layerId: opts.layerId }),
       ...(opts.status === "active" && { isActive: true }),
       ...(opts.status === "paused" && { isActive: false }),
       // A hotspot is named after its drops.

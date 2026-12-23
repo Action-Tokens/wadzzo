@@ -25,11 +25,11 @@ visitor".
 
 ### Kinds of work (slots)
 
-| Slot  | Used for                                                                 |
-| ----- | ------------------------------------------------------------------------ |
+| Slot  | Used for                                                               |
+| ----- | ---------------------------------------------------------------------- |
 | text  | Form filling, writing, enhance description, hunts, tags, widget, agent |
-| image | AI images, pin silhouettes                                               |
-| map   | Ask AI in the map editor (plan, edit, look)                              |
+| image | AI images, pin silhouettes                                             |
+| map   | Ask AI in the map editor (plan, edit, look)                            |
 
 Web search (tags) uses whichever provider the brand chose for text.
 
@@ -41,6 +41,9 @@ on a Gemini model and compare the edits that pass the style checks with OpenAI's
 good enough, add the model to `CURATED.gemini.map` in `packages/ai/src/catalog.ts`.
 
 ## Jobs (map editor and map agent)
+
+The map agent is now the brand assistant: see docs/assistant for what it can do and the brand
+portal functions it may use.
 
 The portal decides the route before it queues a job (`withAiJob` → `routeForJob`): the brand's
 own key, or one free use taken now. The job payload carries the route (`ai`: source, provider,
@@ -65,16 +68,16 @@ their platform.
 
 ## Settings
 
-| Variable                                 | Where              | Notes                                               |
-| ---------------------------------------- | ------------------ | --------------------------------------------------- |
-| `OPENAI_API_KEY`                         | brand app, worker  | Platform key                                        |
-| `GEMINI_API_KEY`                         | brand app, worker  | Optional platform key                               |
-| `AI_KEYS_ENCRYPTION_KEY`                 | brand app, worker  | **Same value in both.** `openssl rand -hex 32`      |
-| `AI_FREE_DAILY_TEXT`, `AI_FREE_DAILY_IMAGE` | brand app, worker | Free uses per day (50, 10)                         |
-| `AI_FREE_PROVIDER`                       | brand app, worker  | `openai` or `gemini`                                |
-| `OPENAI_TEXT_MODEL`, `OPENAI_IMAGE_MODEL`, `AGENT_MODEL` | both | Platform default models                       |
-| `GEMINI_TEXT_MODEL`, `GEMINI_IMAGE_MODEL` | brand app, worker | Gemini defaults                                     |
-| `AI_PRICES_JSON`                         | brand app, worker  | Extra or corrected prices                           |
+| Variable                                                 | Where             | Notes                                          |
+| -------------------------------------------------------- | ----------------- | ---------------------------------------------- |
+| `OPENAI_API_KEY`                                         | brand app, worker | Platform key                                   |
+| `GEMINI_API_KEY`                                         | brand app, worker | Optional platform key                          |
+| `AI_KEYS_ENCRYPTION_KEY`                                 | brand app, worker | **Same value in both.** `openssl rand -hex 32` |
+| `AI_FREE_DAILY_TEXT`, `AI_FREE_DAILY_IMAGE`              | brand app, worker | Free uses per day (50, 10)                     |
+| `AI_FREE_PROVIDER`                                       | brand app, worker | `openai` or `gemini`                           |
+| `OPENAI_TEXT_MODEL`, `OPENAI_IMAGE_MODEL`, `AGENT_MODEL` | both              | Platform default models                        |
+| `GEMINI_TEXT_MODEL`, `GEMINI_IMAGE_MODEL`                | brand app, worker | Gemini defaults                                |
+| `AI_PRICES_JSON`                                         | brand app, worker | Extra or corrected prices                      |
 
 Without `AI_KEYS_ENCRYPTION_KEY`, brands can't save keys and everyone uses the free allowance.
 Changing it makes saved keys unreadable (brands must save them again).

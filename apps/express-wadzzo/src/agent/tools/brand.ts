@@ -92,6 +92,12 @@ export const brandTools = [
     schema: z.object({
       text: z.string().optional().describe("Words in the title or description"),
       type: z.enum(PIN_TYPES).optional(),
+      allLayers: z
+        .boolean()
+        .default(false)
+        .describe(
+          'true only when the person asks about "all layers"; otherwise the layer they are working in',
+        ),
       status: z
         .enum(STATUSES)
         .default("current")
@@ -127,10 +133,12 @@ export const brandTools = [
           area = await resolveArea(run, a.where);
         }
       }
+      const { allLayers, ...rest } = a;
       const { items, total } = await findPins(run.brand.creatorId, {
-        ...a,
+        ...rest,
         status: a.status as PinStatus | "current" | "any",
         area,
+        layerId: run.layerFilter(allLayers),
       });
       const ref = run.addResult({
         kind: "pins",
@@ -162,11 +170,21 @@ export const brandTools = [
     schema: z.object({
       text: z.string().optional().describe("Words in the hotspot's drop titles"),
       status: z.enum(["active", "paused", "any"]).default("any"),
+      allLayers: z
+        .boolean()
+        .default(false)
+        .describe(
+          'true only when the person asks about "all layers"; otherwise the layer they are working in',
+        ),
       limit: z.number().int().min(1).max(100).default(30),
     }),
     label: () => "Checking your hotspots…",
     run: async (a, run) => {
-      const items = await findHotspots(run.brand.creatorId, a);
+      const { allLayers, ...rest } = a;
+      const items = await findHotspots(run.brand.creatorId, {
+        ...rest,
+        layerId: run.layerFilter(allLayers),
+      });
       const ref = run.addResult({ kind: "hotspots", title: "Your hotspots", items });
       return {
         model: {

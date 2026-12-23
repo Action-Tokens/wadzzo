@@ -15,19 +15,22 @@ import { chatModel, jobAi, type AiConfig, type JobAiRoute } from "@wadzzo/ai";
 import { AppError, ErrorCodes, isAppError } from "@wadzzo/errors";
 import { db } from "../lib/db";
 import { logger } from "../lib/logger";
-import type { AgentBlock, AgentRunPayload, AgentRunResult } from "@wadzzo/agent-contract";
-import { loadBrandContext } from "./context";
+import {
+  pageArea,
+  type AgentBlock,
+  type AgentRunPayload,
+  type AgentRunResult,
+} from "@wadzzo/agent-contract";
+import { loadBrandContext, loadLayer } from "./context";
 import { AGENT_MODEL } from "./model";
 import { systemPrompt } from "./prompt";
 import { Run, type ResultSet } from "./run";
-import { loadHistory, saveAnswer } from "./store";
-import { AGENT_TOOLS } from "./tools";
-import { toLangChain } from "./tools/define";
+import { loadHistory, saveAnswer, withoutCardNotes } from "./store";
+import { agentTools } from "./tools";
+import { type AgentTool, toLangChain } from "./tools/define";
 
 /** Model ↔ tool round trips per message. Plenty for search → show → propose chains. */
 const MAX_ROUNDS = 10;
-
-const byName = new Map(AGENT_TOOLS.map((t) => [t.name, t]));
 
 function textOf(content: unknown): string {
   if (typeof content === "string") return content.trim();
@@ -111,14 +114,33 @@ function validZone(tz: unknown): string | undefined {
 
 export async function runAgent(jobId: string, payload: AgentRunPayload): Promise<AgentRunResult> {
   const brand = await loadBrandContext(payload.creatorId, payload.platformId);
-  const run = new Run(jobId, brand, payload.conversationId);
+  // The layer the brand is working in; one that's gone or not the brand's means Regular.
+  const layer = await loadLayer(
+    payload.creatorId,
+    typeof payload.layerId === "string" ? payload.layerId : null,
+  );
+  const page = typeof payload.page === "string" ? payload.page.slice(0, 200) : undefined;
+  const run = new Run(jobId, brand, payload.conversationId, {
+    engine: payload.engine === true,
+    page,
+    layerId: layer?.id ?? null,
+  });
+  // The brand's portal functions only when the brand itself is chatting (docs/assistant).
+  const offered = agentTools(run.options.engine);
+  const byName = new Map(offered.map((t) => [t.name, t]));
   const reading = run.step("Understanding your request…");
 
   const { turns, earlierBlocks } = await loadHistory(payload.conversationId, payload.creatorId);
   restoreResults(run, earlierBlocks);
 
   const messages: BaseMessage[] = [
-    new SystemMessage(systemPrompt(brand, payload.timeZone)),
+    new SystemMessage(
+      systemPrompt(brand, payload.timeZone, {
+        area: page ? pageArea(page) : "map",
+        layer,
+        engine: run.options.engine,
+      }),
+    ),
     ...turns.map((t) => (t.role === "user" ? new HumanMessage(t.text) : new AIMessage(t.text))),
   ];
   // The key and model the brand app routed this run to (the brand's own key, else the
@@ -136,7 +158,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
     { slot: "text", operation: "agent.run", jobId, platformId: payload.platformId },
     route,
   );
-  const tools = AGENT_TOOLS.map(toLangChain);
+  const tools = offered.map(toLangChain);
   const withTools = (cfg: AiConfig & Parameters<typeof chatModel>[0]) => {
     const model = chatModel(cfg, { maxTokens: 4000 });
     if (!model.bindTools)
@@ -161,7 +183,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
         messages.push(
           new ToolMessage({
             tool_call_id: call.id ?? "",
-            content: await callTool(run, call.name, call.args),
+            content: await callTool(run, byName, call.name, call.args),
           }),
         );
       }
@@ -199,7 +221,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
       : run.blocks.length || run.actions.length
         ? "Here's what I found."
         : "Done.";
-  const messageId = await saveAnswer(run, answer);
+  const messageId = await saveAnswer(run, withoutCardNotes(answer));
   await run.flush();
   return { messageId };
 }
@@ -208,7 +230,12 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
  * Runs one tool call with a visible progress step. Errors go back to the model
  * as text it can act on; the person only sees that the step didn't finish.
  */
-async function callTool(run: Run, name: string, rawArgs: unknown): Promise<string> {
+async function callTool(
+  run: Run,
+  byName: Map<string, AgentTool>,
+  name: string,
+  rawArgs: unknown,
+): Promise<string> {
   const tool = byName.get(name);
   if (!tool) return JSON.stringify({ error: `No tool named ${name}.` });
 

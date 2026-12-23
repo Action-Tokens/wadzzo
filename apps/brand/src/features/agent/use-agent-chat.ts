@@ -10,6 +10,8 @@ import { api } from "~/utils/api";
 import { useSelectedLayer } from "~/features/pins/layers/selected-layer";
 
 import { useStored } from "./use-stored";
+import { waitingQuestion } from "./waiting-question";
+import { useWorkingLayer } from "./working-in";
 import { aiErrorToast, isAiLimit } from "~/ui/ai/ai-errors";
 
 /** How often to check on a running answer, so progress steps feel live. */
@@ -17,7 +19,8 @@ const POLL_MS = 600;
 
 export type ActionState = {
   status: ActionStatus;
-  result: { message?: string; pinJobId?: string } | null;
+  /** `id`: what the change made (a new hunt's id, …). */
+  result: { message?: string; pinJobId?: string; id?: string } | null;
 };
 
 /**
@@ -34,6 +37,9 @@ export function useAgentChat(creatorId?: string) {
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** The layer the last message was sent in (undefined: nothing sent yet on this page). */
+  const [sentLayer, setSentLayer] = useState<string | null | undefined>(undefined);
+  const workingLayer = useWorkingLayer(creatorId);
   /** The job behind the newest answer, for its cost (cleared when a new message is sent). */
   const [answerJob, setAnswerJob] = useState<string | null>(null);
 
@@ -116,7 +122,11 @@ export function useAgentChat(creatorId?: string) {
           text: body,
           answer,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          // Where the person is: the assistant answers for this page and works in this layer.
+          page: window.location.pathname,
+          layerId: useSelectedLayer.getState().id,
         });
+        setSentLayer(useSelectedLayer.getState().id);
         const id = res.conversationId;
         utils.agent.conversation.setData({ creatorId, id }, (old) => {
           const messages = (old?.messages ?? []).map((m) =>
@@ -183,7 +193,7 @@ export function useAgentChat(creatorId?: string) {
         });
         setActionState(actionId, {
           status: "done",
-          result: { message: r.message, pinJobId: r.pinJobId },
+          result: { message: r.message, pinJobId: r.pinJobId, id: r.id },
         });
         toast.success(r.message);
         // Pins, hotspots and events may have changed.
@@ -225,7 +235,12 @@ export function useAgentChat(creatorId?: string) {
     [activeId, conversation.data],
   );
 
+  const working = Boolean(jobId) || sendMutation.isPending;
+  const dockedQuestion = waitingQuestion({ messages, working, pendingText });
+
   return {
+    /** The question waiting for a tap, shown in place of the typing box (null: none). */
+    dockedQuestion,
     /** The brand this chat acts for (an admin's pick); undefined = the signed-in brand. */
     creatorId,
     conversationId: activeId,
@@ -233,12 +248,17 @@ export function useAgentChat(creatorId?: string) {
     actions: (activeId ? (conversation.data?.actions ?? {}) : {}) as Record<string, ActionState>,
     loading: Boolean(activeId) && conversation.isPending,
     /** True from send until the answer arrives. */
-    working: Boolean(jobId) || sendMutation.isPending,
+    working,
     pendingText,
     steps,
     failed,
     /** The newest answer's job, for its cost coin. */
     answerJob,
+    /** The layer's name when the brand switched layers since its last message, else null. */
+    layerMoved:
+      sentLayer !== undefined && sentLayer !== (workingLayer?.id ?? null)
+        ? (workingLayer?.name ?? "Regular drops")
+        : null,
     send,
     confirm,
     cancel,

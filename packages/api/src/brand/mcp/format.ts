@@ -52,6 +52,8 @@ function describeAction(action: ProposedAction): string {
             : action.announcement;
       return `${action.type.replace("_", " ")}: ${JSON.stringify(draft)}`;
     }
+    case "create_hunt":
+      return `Create hunt “${action.hunt.title}” with ${action.hunt.spots.length} spots`;
     case "update_event":
       return `Update event “${action.event.title}”: ${JSON.stringify(action.changes)}`;
     case "delete_event":
@@ -60,6 +62,8 @@ function describeAction(action: ProposedAction): string {
       return `Update announcement “${action.announcement.title}”: ${JSON.stringify(action.changes)}`;
     case "delete_announcement":
       return `Delete announcement “${action.announcement.title}”`;
+    case "run_action":
+      return `${action.action.title}: ${JSON.stringify(action.input)}`;
     case "create_trail":
     case "update_trail":
       return `“${action.trail.title}” (trails are now hunts)`;
@@ -77,6 +81,12 @@ export function formatBlock(block: AgentBlock, messageId: string, actions: Actio
           : `To answer, call ask_agent with your answer as text and answer = { messageId: "${messageId}", blockId: "${block.id}", labels: [the option labels picked] }.` +
             (block.allowOther ? " A free-text answer is fine too." : ""),
       ].join("\n");
+    case "pick_on_map":
+      return block.answered
+        ? `**Tap the map:** ${block.question} Picked: ${block.answered.map((p) => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).join("; ")}`
+        : `**Tap the map:** ${block.question} (up to ${block.max}). To answer, call ask_agent with the points as text, "Picked: lat,lng; lat,lng", and answer = { messageId: "${messageId}", blockId: "${block.id}", labels: [the same "lat,lng" strings] }.`;
+    case "open_page":
+      return `**${block.label}:** ${block.href}${block.note ? ` (${block.note})` : ""}`;
     case "places":
       return [
         `**${block.title}**${block.area ? ` (${block.area})` : ""}: ${block.items.length} places`,

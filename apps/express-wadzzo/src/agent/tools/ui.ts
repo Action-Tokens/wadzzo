@@ -1,5 +1,6 @@
-// src/agent/tools/ui.ts — cards the person sees: results and questions.
+// src/agent/tools/ui.ts — cards the person sees: results, questions, map taps and page links.
 
+import { isInternalHref } from "@wadzzo/agent-contract";
 import { z } from "zod";
 import { defineTool } from "./define";
 
@@ -63,6 +64,73 @@ export const uiTools = [
           note: "Stop here. Write one short sentence, if anything; the card carries the question.",
         },
       };
+    },
+  }),
+
+  defineTool({
+    name: "ask_map_tap",
+    description:
+      "Ask the person to tap places on their map (e.g. where a pin, a hotspot's centre or a hunt's spots go). Ends your turn: " +
+      "the points they tapped come back as their next message. `max` = how many taps you need (1–25).",
+    schema: z.object({
+      question: z
+        .string()
+        .max(200)
+        .describe("Plain and short, e.g. 'Tap where the hotspot's middle is'"),
+      max: z
+        .number()
+        .int()
+        .default(1)
+        .transform((n) => Math.min(25, Math.max(1, n))),
+      trail: z
+        .boolean()
+        .optional()
+        .describe("True for a hunt's start and spots: the taps are joined in order on the map"),
+    }),
+    quiet: true,
+    label: () => "",
+    run: async (a, run) => {
+      run.ask({
+        kind: "pick_on_map",
+        id: `tap_${run.blocks.length + 1}_${Date.now().toString(36)}`,
+        question: a.question,
+        max: a.max,
+        ...(a.trail && { trail: true }),
+      });
+      return {
+        model: {
+          asked: true,
+          note: "Stop here. Write one short sentence, if anything; the card carries the question.",
+        },
+      };
+    },
+  }),
+
+  defineTool({
+    name: "open_page",
+    description:
+      "Give the person a button to a portal page (a path like /stores or /pins?hunt=new), for things done there: " +
+      "anything that needs their wallet, or that you can't do in chat.",
+    schema: z.object({
+      label: z.string().max(60).describe("The button, e.g. 'Open the store'"),
+      href: z.string().max(300),
+      note: z.string().max(200).optional().describe("One line on what to do there"),
+    }),
+    quiet: true,
+    label: () => "",
+    run: async (a, run) => {
+      if (!isInternalHref(a.href))
+        throw new Error("Only portal pages (a path like /stores) can be opened.");
+      if (run.asked)
+        throw new Error("Wait for the answer to your question first; offer the page after it.");
+      run.blocks.push({
+        kind: "open_page",
+        id: `page_${run.blocks.length + 1}_${Date.now().toString(36)}`,
+        label: a.label,
+        href: a.href,
+        ...(a.note ? { note: a.note } : {}),
+      });
+      return { model: { shown: true, note: "The person sees a button to that page." } };
     },
   }),
 ];

@@ -13,6 +13,9 @@ import type { Prisma } from "@wadzzo/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { layerIdInput } from "@wadzzo/schemas/layer";
+import { mayUseEngine } from "../assistant/run";
+import { answerBlock } from "../assistant/answer";
+import { suggestionsFor } from "../assistant/suggestions";
 
 import type {
   AgentBlock,
@@ -98,7 +101,7 @@ async function actionStates(ctx: Ctx, conversationId: string) {
       a.id,
       {
         status: a.status as ActionStatus,
-        result: a.result as { message?: string; pinJobId?: string } | null,
+        result: a.result as { message?: string; pinJobId?: string; id?: string } | null,
       },
     ]),
   );
@@ -106,31 +109,28 @@ async function actionStates(ctx: Ctx, conversationId: string) {
 
 export const agentRouter = createTRPCRouter({
   /** Header info: which brand, its home area, and starter prompts. */
-  overview: protectedProcedure.input(BrandInput).query(async ({ ctx, input }) => {
-    const brand = await resolveActingBrand(ctx, input.creatorId);
-    const [creator, home] = await Promise.all([
-      ctx.db.creator.findUnique({
-        where: { id: brand.creatorId },
-        select: { name: true, profileUrl: true },
-      }),
-      getHomeArea(ctx.db, brand.creatorId),
-    ]);
-    const area = home?.name ?? "my area";
-    return {
-      brand: {
-        id: brand.creatorId,
-        name: creator?.name ?? "Brand",
-        image: creator?.profileUrl ?? null,
-      },
-      homeArea: home ? { name: home.name, source: home.source, feature: home.feature } : null,
-      suggestions: [
-        `Find all public parks in ${area} and pin them`,
-        `Which of my pins were collected most this month?`,
-        `Find upcoming events in ${area} this weekend`,
-        `Show my pins that expire in the next 7 days`,
-      ],
-    };
-  }),
+  overview: protectedProcedure
+    .input(BrandInput.extend({ page: z.string().max(200).optional() }))
+    .query(async ({ ctx, input }) => {
+      const brand = await resolveActingBrand(ctx, input.creatorId);
+      const [creator, home] = await Promise.all([
+        ctx.db.creator.findUnique({
+          where: { id: brand.creatorId },
+          select: { name: true, profileUrl: true },
+        }),
+        getHomeArea(ctx.db, brand.creatorId),
+      ]);
+      const area = home?.name ?? "my area";
+      return {
+        brand: {
+          id: brand.creatorId,
+          name: creator?.name ?? "Brand",
+          image: creator?.profileUrl ?? null,
+        },
+        homeArea: home ? { name: home.name, source: home.source, feature: home.feature } : null,
+        suggestions: suggestionsFor(input.page, area),
+      };
+    }),
 
   conversations: protectedProcedure.input(BrandInput).query(async ({ ctx, input }) => {
     const { creatorId } = await resolveActingBrand(ctx, input.creatorId);
@@ -183,6 +183,10 @@ export const agentRouter = createTRPCRouter({
         conversationId: z.string().optional(),
         text: z.string().trim().min(1).max(2000),
         timeZone: z.string().max(60).optional(),
+        /** The portal page the person is on (pathname), so the assistant knows where they are. */
+        page: z.string().max(200).optional(),
+        /** The map layer new things go in (docs/layers); null or left out = Regular. */
+        layerId: layerIdInput,
         answer: z
           .object({
             messageId: z.string(),
@@ -230,6 +234,11 @@ export const agentRouter = createTRPCRouter({
           creatorId: brand.creatorId,
           platformId: brand.platformId,
           timeZone: input.timeZone,
+          page: input.page,
+          layerId: input.layerId ?? null,
+          // The brand's portal functions only when the brand itself chats, never an admin.
+          engine: await mayUseEngine(ctx.db, who),
+          walletType: ctx.session.user.walletType,
           ai,
         };
         // One attempt: the person can simply ask again, and a retry could answer twice.
@@ -324,6 +333,7 @@ export const agentRouter = createTRPCRouter({
           action.payload as unknown as ProposedAction,
           input.edits,
           input.layerId ?? null,
+          ctx,
         );
         await ctx.db.agentAction.update({
           where: { id: action.id },
@@ -424,7 +434,7 @@ async function markAnswered(
   });
   if (!message || !Array.isArray(message.blocks)) return;
   const blocks = (message.blocks as unknown as AgentBlock[]).map((b) =>
-    b.kind === "choices" && b.id === answer.blockId ? { ...b, answered: answer.labels } : b,
+    b.id === answer.blockId ? answerBlock(b, answer.labels) : b,
   );
   await ctx.db.agentMessage.update({
     where: { id: answer.messageId },

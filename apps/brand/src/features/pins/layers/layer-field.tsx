@@ -1,5 +1,6 @@
 "use client";
 
+import { Layers } from "lucide-react";
 import { Controller, useFormContext } from "react-hook-form";
 
 import { LayerBadge } from "@wadzzo/ui/patterns/layer-icon";
@@ -85,16 +86,27 @@ export function LayerNote({
   creatorId,
   what = "pin",
   lead,
+  regular,
 }: {
   layerId: string | null | undefined;
   creatorId?: string;
   what?: string;
   /** The words before the layer's name; default "This {what} goes in layer". */
   lead?: string;
+  /** Shown when there's no layer (Regular drops); without it, nothing is shown then. */
+  regular?: string;
 }) {
   const layers = useBrandLayers(creatorId);
   const layer = layerId ? layers.data?.find((l) => l.id === layerId) : undefined;
-  if (!layer) return null;
+  if (!layer) {
+    if (!regular || (layerId && layers.isPending)) return null;
+    return (
+      <div className="border-foreground/10 bg-muted/40 text-muted-foreground flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-xs">
+        <Layers className="text-primary size-4 shrink-0" />
+        {regular}
+      </div>
+    );
+  }
   return (
     <div className="border-foreground/10 bg-muted/40 flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-xs">
       <LayerBadge icon={layer.icon} color={layer.color} size={18} />

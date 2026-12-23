@@ -41,6 +41,13 @@ A map layer groups a brand's drops by kind (Hospitals, Schools, Sports…) so fa
 - **Edit forms keep a "Map layer" field** (shown once the brand has a layer), to move something to another layer: edit pin, edit hotspot, and the hunt builder's Details tab for a saved hunt. A hotspot's drop has no field; it follows its hotspot.
 - The Pins list shows each pin's layer.
 
+### The assistant
+
+The brand assistant (docs/assistant) works in the picked layer too: its chip says "Working in
+<layer>" (or Regular drops), what it makes goes in that layer, its pin and hotspot lists stay in
+it unless the brand says "all layers", and the layer's name guides what it searches for. A layer
+id that is gone or not the brand's counts as Regular.
+
 ## Layer designs
 
 Brands design maps in the map editor (`docs/map-editor/README.md`), and every design belongs to something: a **layer** (`CustomMap.layerId`, at most one design per layer, deleted with the layer), or its owner's **base look** (`isLive`, no layer: a brand's, or its platform's, made from Admin › Platforms › Design base look). The editor's title says which ("Design for layer Food stalls", "Base look"); Publish says who sees it ("Anyone who turns on Food stalls sees it the next time they load the map.").
@@ -59,7 +66,7 @@ Brands design maps in the map editor (`docs/map-editor/README.md`), and every de
 | `CustomMap`     | `layerId` (unique), `isLive`                 | The layer's map design (`ON DELETE CASCADE` with the layer); no layer + `isLive` = the owner's base look |
 | `LocationGroup` | `layerId`                                    | Nullable. `ON DELETE SET NULL`                                                                           |
 | `Hotspot`       | `layerId`                                    | Nullable. `ON DELETE SET NULL`. Copied to each drop                                                      |
-| `Hunt`         | `layerId`                                    | Nullable. `ON DELETE SET NULL`                                                                           |
+| `Hunt`          | `layerId`                                    | Nullable. `ON DELETE SET NULL`                                                                           |
 
 Migrations: `packages/db/prisma/sql/2026-11-11-pin-layers.sql` (additive; apply before deploying the code), `2026-12-07-layer-designs.sql` (`CustomMap.layerId`; apply before deploying layer designs) and `2026-12-07-drop-layer-map-links.sql` (drops `PinLayerMap`, `PinLayer.onDefault` and `MapEmbed.mapId`; apply only **after** the code without them is deployed everywhere: older code still reads them). The old `2026-12-05-layer-on-default.sql` added what the last one drops.
 

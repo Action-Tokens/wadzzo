@@ -41,6 +41,16 @@ export type ResultSet =
 
 export type PendingAction = { id: string; action: ProposedAction; summary: string };
 
+/** What the brand app said about this run, beyond the brand (AgentRunPayload). */
+export type RunOptions = {
+  /** May use the brand's portal functions (find_actions / run_action): the brand itself chatting. */
+  engine: boolean;
+  /** The portal page the person is on (pathname). */
+  page?: string;
+  /** The map layer new things go in; null = Regular. */
+  layerId?: string | null;
+};
+
 const shortId = () => randomUUID().replace(/-/g, "").slice(0, 10);
 
 export class Run {
@@ -55,7 +65,13 @@ export class Run {
     readonly jobId: string,
     readonly brand: BrandContext,
     readonly conversationId: string,
+    readonly options: RunOptions = { engine: false },
   ) {}
+
+  /** The layer lists keep to (docs/layers): its id, null = Regular, undefined = every layer. */
+  layerFilter(allLayers: boolean): string | null | undefined {
+    return allLayers ? undefined : (this.options.layerId ?? null);
+  }
 
   // ── Progress ───────────────────────────────────────────────────────────
 
@@ -171,7 +187,10 @@ export class Run {
 
   // ── Questions and proposals ───────────────────────────────────────────
 
-  ask(block: Extract<AgentBlock, { kind: "choices" }>) {
+  ask(block: Extract<AgentBlock, { kind: "choices" | "pick_on_map" }>) {
+    // A page button beside a question confuses: the next step comes after the answer.
+    for (let i = this.blocks.length - 1; i >= 0; i--)
+      if (this.blocks[i]!.kind === "open_page") this.blocks.splice(i, 1);
     this.blocks.push(block);
     this.asked = true;
   }

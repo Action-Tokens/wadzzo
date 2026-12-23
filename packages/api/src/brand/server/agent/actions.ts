@@ -11,11 +11,12 @@ import { z } from "zod";
 import { circleAround } from "@wadzzo/geo/map-geometry";
 import { jobQueue } from "../../lib/jobs";
 import { hotspots } from "../hotspots";
-import { assertNotHuntSpots } from "../hunts";
+import { assertNotHuntSpots, hunts } from "../hunts";
 import { lookColumnsFor, lookData } from "../pin-look";
 import {
   UNLIMITED_COLLECTIONS,
   type ActionEdits,
+  type HuntDraft,
   type PinDefaults,
   type ProposedAction,
 } from "@wadzzo/agent-contract";
@@ -24,8 +25,12 @@ import type { Db } from "@wadzzo/db";
 import { createOptimizedImage } from "@wadzzo/storage";
 import { BADWORDS } from "@wadzzo/schemas/banned-word";
 import { pinLookInputSchema } from "@wadzzo/schemas/pin-look";
+import { MIN_HUNT_SPOTS, plainHuntMap, saveHuntSchema, submitProblems } from "@wadzzo/schemas/hunt";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { checkLayer } from "../../../shared/layers";
+import type { TrpcContext } from "../../../context";
+import { entry } from "../../assistant/catalogue";
+import { mayUseEngine, runCatalogue } from "../../assistant/run";
 
 export type ActingBrand = { creatorId: string; platformId: string };
 export type ActionResult = { message: string; pinJobId?: string; id?: string };
@@ -33,7 +38,7 @@ export type ActionResult = { message: string; pinJobId?: string; id?: string };
 const DAY = 86_400_000;
 const bad = (text: string) =>
   BADWORDS.some((w) => text.toLowerCase().includes(w.toLowerCase())) ? text : null;
-const badRequest = (message: string) => new AppError(ErrorCodes.VALIDATION_FAILED);
+const badRequest = (message: string) => new AppError(ErrorCodes.VALIDATION_FAILED, { message });
 const day = z.string().refine((s) => !Number.isNaN(new Date(s).getTime()), "Not a date");
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -74,6 +79,8 @@ export async function executeAction(
   edits: ActionEdits = {},
   /** The map layer the brand is in (docs/layers): new pins and hotspots go in it. */
   layerId: string | null = null,
+  /** The confirming person's request, for `run_action` (portal functions run as them). */
+  trpc?: TrpcContext,
 ): Promise<ActionResult> {
   switch (action.type) {
     case "create_pins":
@@ -125,6 +132,8 @@ export async function executeAction(
     }
     case "create_hotspot":
       return createHotspot(db, brand, { ...action.hotspot, ...(edits.draft as object) }, layerId);
+    case "create_hunt":
+      return createHunt(db, brand, action.hunt, edits.draft ?? {});
     case "create_event":
       return createEvent(db, brand, {
         ...action.event,
@@ -161,6 +170,8 @@ export async function executeAction(
         message: `Deleted announcement “${action.announcement.title}”.`,
       };
     }
+    case "run_action":
+      return runAction(db, brand, action.action.id, action.input, trpc);
     case "create_trail":
     case "update_trail":
       // A proposal from an older chat: trails were replaced by hunts (docs/hunts).
@@ -394,6 +405,54 @@ async function createHotspot(
   return { message: `Hotspot “${h.title}” created.`, id: hotspotId };
 }
 
+// ─── Hunts (docs/hunts): saved and sent for review, like the hunt maker ───────
+
+const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+/**
+ * A hunt made in the chat. The card may change the name and clues (`draft.title`,
+ * `draft.spots[i].clue`) and adds the cover and the paper map the browser drew; the places stay
+ * as proposed. Sent for review when nothing is missing, else kept as a draft saying what is.
+ */
+async function createHunt(
+  db: Db,
+  brand: ActingBrand,
+  hunt: HuntDraft,
+  draft: Record<string, unknown>,
+): Promise<ActionResult> {
+  const edited = Array.isArray(draft.spots) ? (draft.spots as Record<string, unknown>[]) : [];
+  const spots = hunt.spots.map((s, i) => ({
+    lat: s.lat,
+    lng: s.lng,
+    title: text(edited[i]?.title) ?? s.title,
+    clue: text(edited[i]?.clue) ?? s.clue,
+  }));
+  if (spots.length < MIN_HUNT_SPOTS)
+    throw badRequest(`A hunt needs at least ${MIN_HUNT_SPOTS} spots`);
+  const input = parse(saveHuntSchema, {
+    title: text(draft.title) ?? hunt.title,
+    description: text(draft.description) ?? hunt.description ?? null,
+    coverImage: text(draft.coverImage) ?? null,
+    order: hunt.order,
+    startDate: hunt.startDate,
+    endDate: hunt.endDate,
+    spots,
+    map: plainHuntMap(hunt.start, spots.length, text(draft.pictureOf) ?? null),
+    mapImage: text(draft.mapImage) ?? null,
+    reward: null,
+  });
+  const service = hunts(db);
+  const saved = await service.save(brand, input);
+  const missing = submitProblems(saved);
+  if (missing.length)
+    return {
+      message: `Hunt “${saved.title}” saved as a draft. Still to do: ${missing.join("; ")}. Finish it in the hunt maker.`,
+      id: saved.id,
+    };
+  await service.submit(saved.id);
+  return { message: `Hunt “${saved.title}” sent for review.`, id: saved.id };
+}
+
 // ─── Events & announcements (same rules as the Events pages) ─────────────────
 
 const toEventInput = (e: Record<string, unknown>) =>
@@ -507,4 +566,27 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
     );
   }
   return r.data as z.infer<T>;
+}
+
+/**
+ * A brand portal change the assistant proposed (docs/assistant), confirmed in the chat: checked
+ * again (still a listed change, and the brand itself confirming, never an admin), then run as
+ * the brand with the portal's own checks.
+ */
+async function runAction(
+  db: Db,
+  brand: ActingBrand,
+  id: string,
+  input: unknown,
+  trpc: TrpcContext | undefined,
+): Promise<ActionResult> {
+  const e = entry(id);
+  if (e?.kind !== "change") throw badRequest("This action isn't available any more.");
+  const userId = trpc?.session?.user.id;
+  if (!trpc || !userId || !(await mayUseEngine(db, { userId, creatorId: brand.creatorId })))
+    throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {
+      message: "Only the brand itself can confirm this.",
+    });
+  await runCatalogue(trpc, e.id, input, { allowChange: true });
+  return { message: `Done: ${e.title}` };
 }

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -29,23 +30,57 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 
 import { useAgentMap } from "./agent-map";
-import { MessageList } from "./message-list";
+import { PickBar } from "./cards/pick-on-map-card";
+import { useHuntHandoff } from "./hunt-handoff";
+import { useMapPick } from "./map-pick";
+import { MessageList, QuestionDock } from "./message-list";
 import { useAgentChat } from "./use-agent-chat";
 import { useStored } from "./use-stored";
+import { WorkingIn } from "./working-in";
+
+/** The three big starts (docs/assistant): each sends its sentence and the assistant leads. */
+const STARTS = [
+  {
+    emoji: "📍",
+    label: "Drop pins",
+    hint: "Put collectibles on the map",
+    say: "I want to drop pins.",
+  },
+  {
+    emoji: "⭕",
+    label: "Make a hotspot",
+    hint: "An area that drops pins again and again",
+    say: "I want to make a hotspot.",
+  },
+  {
+    emoji: "🧩",
+    label: "Make a hunt",
+    hint: "Spots fans find to finish a puzzle",
+    say: "I want to make a hunt.",
+  },
+];
 
 /**
- * The map assistant: a floating chat over the Pins map. Acts for `creatorId`
- * (an admin picking a brand) or, when omitted, the signed-in brand. Pair with
- * <AgentMapLayer /> inside the map so its results appear there.
+ * The brand assistant (docs/assistant): a floating chat over the Pins map ("map": pair with
+ * <AgentMapLayer /> inside the map so its results appear there) or over any other portal page
+ * ("page", mounted by the portal shell). Acts for `creatorId` (an admin picking a brand on the
+ * map) or, when omitted, the signed-in brand.
  */
-export function AgentChat({ creatorId }: { creatorId?: string }) {
+export function AgentChat({
+  creatorId,
+  placement = "map",
+}: {
+  creatorId?: string;
+  placement?: "map" | "page";
+}) {
+  const pathname = usePathname() ?? "";
   const [openSaved, setOpenSaved] = useStored("wadzzo.agent.open");
   const open = openSaved === "1";
   const setOpen = (o: boolean) => setOpenSaved(o ? "1" : "0");
 
   const chat = useAgentChat(creatorId);
   const overview = api.agent.overview.useQuery(
-    { creatorId },
+    { creatorId, page: pathname },
     { refetchOnWindowFocus: false, retry: false },
   );
   const { setHomeArea, clear } = useAgentMap();
@@ -55,18 +90,45 @@ export function AgentChat({ creatorId }: { creatorId?: string }) {
   // A different brand (admin map) starts with a clean map layer.
   useEffect(() => clear, [creatorId, clear]);
 
+  const picking = useMapPick((s) => s.active !== null);
+  // "Type instead" brings the typing box back for the question waiting now.
+  const [typingFor, setTypingFor] = useState<string | null>(null);
+  const typing = typingFor !== null && chat.dockedQuestion?.block.id === typingFor;
+  const setTyping = (on: boolean) =>
+    setTypingFor(on ? (chat.dockedQuestion?.block.id ?? null) : null);
+  // Places tapped in the chat go into a new hunt when its maker opens.
+  useHuntHandoff();
+
   // Not a brand and not acting for one: no assistant.
   if (overview.error?.data?.code === "FORBIDDEN") return null;
+
+  // Tapping places for the assistant: the map stays clear, with a small bar to finish.
+  if (picking && placement === "map")
+    return (
+      <PickBar
+        onAnswer={(answer) =>
+          void chat.send(
+            `📍 Picked ${answer.labels.length === 1 ? "1 place" : `${answer.labels.length} places`} on the map`,
+            answer,
+          )
+        }
+      />
+    );
 
   if (!open) {
     return (
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="bg-primary font-hud text-primary-foreground absolute right-4 bottom-8 z-20 inline-flex items-center gap-2 rounded-full py-2.5 pr-4 pl-3 text-sm font-semibold shadow-lg transition-transform hover:scale-[1.03] active:scale-[0.98]"
+        className={cn(
+          "bg-primary font-hud text-primary-foreground inline-flex items-center gap-2 rounded-full py-2.5 pr-4 pl-3 text-sm font-semibold shadow-lg transition-transform hover:scale-[1.03] active:scale-[0.98]",
+          placement === "map"
+            ? "absolute right-4 bottom-8 z-20"
+            : "fixed right-4 bottom-24 z-30 lg:right-6 lg:bottom-6",
+        )}
       >
         <Sparkles className="size-4" />
-        Ask the map
+        {placement === "map" ? "Ask the map" : "Ask"}
         {chat.working && (
           <span
             className="bg-primary-foreground size-2 animate-pulse rounded-full"
@@ -85,9 +147,12 @@ export function AgentChat({ creatorId }: { creatorId?: string }) {
     <section
       className={cn(
         "bg-background fixed inset-0 z-40 flex flex-col",
-        "lg:bg-card/95 lg:absolute lg:inset-auto lg:right-4 lg:bottom-4 lg:z-20 lg:h-[min(720px,calc(100%-6rem))] lg:w-[380px] lg:overflow-hidden lg:rounded-2xl lg:border lg:shadow-2xl",
+        "lg:inset-auto lg:w-[380px] lg:overflow-hidden lg:rounded-2xl lg:border lg:shadow-2xl",
+        placement === "map"
+          ? "lg:bg-card/95 lg:absolute lg:right-4 lg:bottom-4 lg:z-20 lg:h-[min(720px,calc(100%-6rem))]"
+          : "lg:bg-card lg:fixed lg:right-6 lg:bottom-6 lg:z-40 lg:h-[min(720px,calc(100dvh-3rem))]",
       )}
-      aria-label="Map assistant"
+      aria-label="Assistant"
     >
       {/* Header */}
       <header className="flex items-center gap-2 border-b px-3 py-2.5">
@@ -96,7 +161,7 @@ export function AgentChat({ creatorId }: { creatorId?: string }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-hud truncate text-sm font-semibold">
-            Map assistant
+            Assistant
             {overview.data && isAdminView ? ` · ${overview.data.brand.name}` : ""}
           </p>
           {home ? (
@@ -114,6 +179,7 @@ export function AgentChat({ creatorId }: { creatorId?: string }) {
               <MapPinOff className="size-3 shrink-0" /> No home area yet — set one
             </Link>
           ) : null}
+          <WorkingIn creatorId={creatorId} />
         </div>
         <Conversations
           creatorId={creatorId}
@@ -147,7 +213,7 @@ export function AgentChat({ creatorId }: { creatorId?: string }) {
       <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
         {empty ? (
           <Welcome
-            suggestions={overview.data?.suggestions ?? []}
+            suggestions={(overview.data?.suggestions ?? []).slice(0, 3)}
             onPick={(s) => void chat.send(s)}
             brandName={overview.data?.brand.name}
           />
@@ -156,7 +222,25 @@ export function AgentChat({ creatorId }: { creatorId?: string }) {
         )}
       </div>
 
-      <Composer onSend={(t) => void chat.send(t)} busy={chat.working} />
+      {chat.dockedQuestion && !typing ? (
+        <div className="space-y-1 border-t p-2.5">
+          <QuestionDock chat={chat} />
+          {/* A choices card with its own "Something else…" box needs no second one. */}
+          {!(
+            chat.dockedQuestion.block.kind === "choices" && chat.dockedQuestion.block.allowOther
+          ) && (
+            <button
+              type="button"
+              onClick={() => setTyping(true)}
+              className="text-muted-foreground hover:text-foreground w-full py-1 text-center text-xs underline-offset-2 hover:underline"
+            >
+              Type instead
+            </button>
+          )}
+        </div>
+      ) : (
+        <Composer onSend={(t) => void chat.send(t)} busy={chat.working} />
+      )}
     </section>
   );
 }
@@ -171,16 +255,37 @@ function Welcome({
   brandName?: string;
 }) {
   return (
-    <div className="flex h-full flex-col justify-end gap-4 px-4 py-6">
+    <div className="flex min-h-full flex-col justify-end gap-4 px-4 py-6">
       <div>
         <p className="font-hud text-lg font-semibold">
-          What should we do on the map{brandName ? `, ${brandName}` : ""}?
+          What would you like to do{brandName ? `, ${brandName}` : ""}?
         </p>
         <p className="text-muted-foreground mt-1 text-sm">
-          Find places and drop pins in bulk, tidy up your pins and hotspots, plan events and
-          announcements, or see how fans collect. Nothing changes until you confirm.
+          Pick one and I&rsquo;ll guide you step by step, or just ask. Nothing changes until you
+          confirm.
         </p>
       </div>
+      <div className="flex flex-col gap-2">
+        {STARTS.map((b) => (
+          <button
+            key={b.say}
+            type="button"
+            onClick={() => onPick(b.say)}
+            className="bg-card hover:border-primary/60 hover:bg-primary/5 border-foreground/10 flex min-h-14 items-center gap-3 rounded-2xl border-2 px-3 py-2.5 text-left transition-colors"
+          >
+            <span className="text-2xl leading-none" aria-hidden>
+              {b.emoji}
+            </span>
+            <span className="min-w-0">
+              <span className="font-hud block text-base font-semibold">{b.label}</span>
+              <span className="text-muted-foreground block text-xs">{b.hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-faint -mb-2 px-1 text-[11px] font-medium tracking-wide uppercase">
+        Or ask
+      </p>
       <div className="flex flex-col gap-1.5">
         {suggestions.map((s) => (
           <button
@@ -236,9 +341,9 @@ function Composer({ onSend, busy }: { onSend: (text: string) => void; busy: bool
           }}
           rows={1}
           maxLength={2000}
-          placeholder={busy ? "Working on it…" : "Ask anything about your map…"}
+          placeholder={busy ? "Working on it…" : "Ask anything about your brand…"}
           className="placeholder:text-faint max-h-36 min-h-6 flex-1 resize-none bg-transparent text-sm outline-none"
-          aria-label="Message the map assistant"
+          aria-label="Message the assistant"
         />
         <Button
           type="submit"

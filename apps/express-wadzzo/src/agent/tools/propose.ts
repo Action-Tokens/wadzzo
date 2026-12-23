@@ -6,6 +6,7 @@
 // app does that when the person confirms, after checking everything again.
 
 import { z } from "zod";
+import { MAX_CLUE, MAX_HUNT_SPOTS, MAX_HUNT_TITLE, MIN_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 import { db } from "../../lib/db";
 import {
   UNLIMITED_COLLECTIONS,
@@ -29,6 +30,8 @@ const httpUrl = z
   .string()
   .url()
   .refine((u) => /^https?:\/\//i.test(u), "Only http(s) links");
+
+const point = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 
 function addDays(d: Date, days: number) {
   return new Date(d.getTime() + days * DAY);
@@ -299,6 +302,59 @@ export const proposeTools = [
       };
       const summary = `Create hotspot “${a.title}” (${hotspot.radiusMetres} m), dropping every ${plural(hotspot.dropEveryDays, "day")}`;
       run.propose({ type: "create_hotspot", hotspot }, summary);
+      return done(run, summary);
+    },
+  }),
+
+  // ── Hunts (docs/hunts) ───────────────────────────────────────────────────
+  defineTool({
+    name: "propose_hunt",
+    description:
+      "Prepare a NEW treasure hunt for the person to check and create, as a card in the chat. " +
+      "Use the places they tapped (ask_map_tap): the first is the start, the rest are the spots in order. " +
+      "Give it a short fun name and each spot a name and a short clue that helps fans find it; they can edit them. " +
+      "The card asks them for a cover picture, then sends the hunt for review.",
+    schema: z.object({
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_HUNT_TITLE)
+        .describe(`At most ${MAX_HUNT_TITLE} characters: it is written on the paper map`),
+      description: z.string().trim().max(500).optional(),
+      start: point.describe("Where fans begin: the first tapped place"),
+      spots: z
+        .array(
+          point.extend({
+            title: z.string().trim().min(1).max(60),
+            clue: z
+              .string()
+              .trim()
+              .min(1)
+              .max(MAX_CLUE)
+              .describe("A hint for fans, one or two sentences"),
+          }),
+        )
+        .min(MIN_HUNT_SPOTS)
+        .max(MAX_HUNT_SPOTS)
+        .describe("In order; the last one is the end"),
+      anyOrder: z.boolean().optional().describe("True: fans may find spots in any order"),
+      days: z.number().int().min(1).max(365).optional().describe("How long it runs (default 30)"),
+    }),
+    label: () => "Preparing your hunt…",
+    run: async (a, run) => {
+      const start = new Date();
+      const hunt = {
+        title: a.title,
+        description: a.description,
+        start: { lat: a.start.lat, lng: a.start.lng },
+        spots: a.spots.map((s) => ({ lat: s.lat, lng: s.lng, title: s.title, clue: s.clue })),
+        order: a.anyOrder ? ("ANY" as const) : ("ORDERED" as const),
+        startDate: start.toISOString(),
+        endDate: addDays(start, a.days ?? 30).toISOString(),
+      };
+      const summary = `Create hunt “${hunt.title}” with ${plural(hunt.spots.length, "spot")}`;
+      run.propose({ type: "create_hunt", hunt }, summary);
       return done(run, summary);
     },
   }),

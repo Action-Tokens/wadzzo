@@ -15,7 +15,7 @@ The brand portal serves the map agent (the chat on the Pins map) as an MCP serve
 - **Transport:** Streamable HTTP, stateless, JSON responses. Every POST carries its token and gets a fresh server, so it runs on Vercel functions (`maxDuration` 60 s).
 - **Sign-in:** `Authorization: Bearer wz_mcp_…`. A token is shown once; only its SHA-256 is stored. It works on the platform it was created on, until revoked or the user is deleted.
 - **Access:** each tool calls the agent tRPC router as the token's person, so the same rules apply as in the app: a brand acts for itself, an admin may pass `brandId` for a brand in their scope, conversations are per person, and each message counts toward the daily AI limit.
-- **Changes:** the agent only proposes. `confirm_proposal` carries a proposal out (with the same edits as the card), `cancel_proposal` turns it down.
+- **Changes:** the agent only proposes. `confirm_proposal` carries a proposal out (with the same edits as the card), `cancel_proposal` turns it down. A `run_action` proposal (one of the brand's portal functions, docs/assistant) runs only when the person confirming is the brand itself, never an admin.
 - **Privacy:** collector names and emails are never returned, only counts, as for the agent's own model.
 
 ## Tools

@@ -157,3 +157,35 @@ function habitsOf(
     ),
   };
 }
+
+/** The map layer the brand is working in (docs/layers), with what's in it. */
+export type LayerContext = {
+  id: string;
+  name: string;
+  icon: string;
+  /** Current pins (not ended), hotspots and hunts in it. */
+  pins: number;
+  hotspots: number;
+  hunts: number;
+};
+
+/** The brand's layer `layerId`; null = Regular (no layer, or one that's gone or not the brand's). */
+export async function loadLayer(
+  creatorId: string,
+  layerId: string | null | undefined,
+): Promise<LayerContext | null> {
+  if (!layerId) return null;
+  const layer = await db.pinLayer.findFirst({
+    where: { id: layerId, creatorId },
+    select: { id: true, name: true, icon: true },
+  });
+  if (!layer) return null;
+  const [pins, hotspots, hunts] = await Promise.all([
+    db.locationGroup.count({
+      where: { creatorId, layerId, hidden: false, endDate: { gte: new Date() } },
+    }),
+    db.hotspot.count({ where: { creatorId, layerId, hidden: false } }),
+    db.hunt.count({ where: { creatorId, layerId, hidden: false } }),
+  ]);
+  return { ...layer, pins, hotspots, hunts };
+}

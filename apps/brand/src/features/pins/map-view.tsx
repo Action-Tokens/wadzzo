@@ -26,6 +26,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import { Button } from "@wadzzo/ui/poster/button";
 import { AgentChat } from "~/features/agent/agent-chat";
 import { AgentMapLayer } from "~/features/agent/agent-map";
+import { useMapPick } from "~/features/agent/map-pick";
 import { onSelectedLayer, REGULAR, useSelectedLayer } from "~/features/pins/layers/selected-layer";
 import { drawNoteAt } from "~/components/map-kit/draw-notes";
 import { useLayerDesigns } from "~/features/maps/use-layer-designs";
@@ -456,6 +457,8 @@ export default function MapView({
 
   const onMapClick = (lat: number, lng: number) => {
     if (drawing) return;
+    // The assistant asked the brand to tap the map: the tap is for it (docs/assistant).
+    if (useMapPick.getState().active) return useMapPick.getState().add({ lat, lng });
     // The hunt card: the click is for the hunt (or, on the list, for nothing).
     if (formCard?.kind === "hunt") return tapHuntMap({ lat, lng });
     if (formCard?.kind === "hunts") return;

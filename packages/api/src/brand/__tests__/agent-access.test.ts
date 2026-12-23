@@ -204,6 +204,16 @@ describe("a brand", () => {
     );
   });
 
+  it("tells the agent the page, the layer, and that the brand itself may use its portal functions", async () => {
+    await caller(brand()).send!({ ...ask, page: "/stores", layerId: "layer_1" });
+    expect(taskClient.enqueue).toHaveBeenCalledWith(
+      "agent_run",
+      "CLINTON_BRAND",
+      expect.objectContaining({ page: "/stores", layerId: "layer_1", engine: true }),
+      1,
+    );
+  });
+
   it("uses one of its daily AI generations per question, and stops when they're used up", async () => {
     await caller(brand()).send!(ask);
     expect(withAiJob).toHaveBeenCalledWith(
@@ -293,6 +303,8 @@ describe("a brand", () => {
       undefined,
       // No map layer picked: the drops are regular (docs/layers).
       null,
+      // The confirming person's request, for assistant changes (docs/assistant).
+      expect.objectContaining({ session: expect.anything() as unknown }),
     );
 
     await expect(
@@ -331,7 +343,8 @@ describe("an admin", () => {
     expect(taskClient.enqueue).toHaveBeenCalledWith(
       "agent_run",
       "CLINTON_BRAND",
-      expect.objectContaining({ conversationId: "conv_admin" }),
+      // Admins pass every brand's ownership checks, so never the brand's portal functions.
+      expect.objectContaining({ conversationId: "conv_admin", engine: false }),
       1,
     );
     // …but not in the brand's own chats.

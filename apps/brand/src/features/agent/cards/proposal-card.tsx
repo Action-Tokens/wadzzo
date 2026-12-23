@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Check, CircleSlash, ClipboardCheck, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import { Progress } from "@wadzzo/ui/components/progress";
@@ -13,14 +14,20 @@ import type {
   PinLookChoice,
   ProposedAction,
 } from "@wadzzo/agent-contract";
+import { pictureKey } from "@wadzzo/geo/hunt-paper";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
+
+import { paperJpeg } from "~/features/hunts/paper-canvas";
+import { useS3Upload } from "~/ui/upload/use-s3-upload";
 
 import { LayerNote } from "~/features/pins/layers/layer-field";
 import { useSelectedLayer } from "~/features/pins/layers/selected-layer";
 
 import type { ActionState } from "../use-agent-chat";
 import { Card, ShortList, day, dayTime } from "./card-kit";
+import { huntCardMissing, huntCardPicture, huntCardStart, type HuntCardDraft } from "./hunt-card";
+import { HuntFields, OpenHunt } from "./hunt-proposal";
 import { LookChip, PinLookRow } from "./pin-look-row";
 import {
   ANNOUNCEMENT_FIELDS,
@@ -75,7 +82,9 @@ export function ProposalCard({
           ? action.announcement
           : action.type === "create_hotspot"
             ? action.hotspot
-            : null) as Record<string, unknown> | null,
+            : action.type === "create_hunt"
+              ? huntCardStart(action.hunt)
+              : null) as Record<string, unknown> | null,
     [action],
   );
   const [draft, setDraft] = useState(initialDraft);
@@ -92,33 +101,64 @@ export function ProposalCard({
 
   const destructive =
     DESTRUCTIVE.includes(action.type) ||
-    (action.type === "hotspot_state" && action.op === "delete");
-  const confirmLabel =
-    action.type === "create_pins"
-      ? `Create ${keep.size} pin${keep.size === 1 ? "" : "s"}`
-      : action.type === "hide_pins"
-        ? `Delete ${action.pins.length} pin${action.pins.length === 1 ? "" : "s"}`
-        : action.type === "hotspot_state"
-          ? {
-              pause: "Pause hotspot",
-              resume: "Resume hotspot",
-              delete: "Delete hotspot",
-            }[action.op]
-          : action.type.startsWith("delete_")
-            ? "Delete"
-            : action.type.startsWith("create_")
-              ? action.type === "create_announcement"
-                ? "Post"
-                : "Create"
-              : "Save changes";
+    (action.type === "hotspot_state" && action.op === "delete") ||
+    (action.type === "run_action" && action.action.danger);
+  // A hunt: what still stops Create, and drawing its paper map before it is sent.
+  const huntMissing =
+    action.type === "create_hunt" && draft ? huntCardMissing(draft as HuntCardDraft) : [];
+  const upload = useS3Upload("imageUploader");
+  const [drawing, setDrawing] = useState(false);
 
-  const confirm = () => {
+  const confirmLabel =
+    action.type === "run_action"
+      ? "Confirm"
+      : action.type === "create_hunt"
+        ? "Create hunt"
+        : action.type === "create_pins"
+          ? `Create ${keep.size} pin${keep.size === 1 ? "" : "s"}`
+          : action.type === "hide_pins"
+            ? `Delete ${action.pins.length} pin${action.pins.length === 1 ? "" : "s"}`
+            : action.type === "hotspot_state"
+              ? {
+                  pause: "Pause hotspot",
+                  resume: "Resume hotspot",
+                  delete: "Delete hotspot",
+                }[action.op]
+              : action.type.startsWith("delete_")
+                ? "Delete"
+                : action.type.startsWith("create_")
+                  ? action.type === "create_announcement"
+                    ? "Post"
+                    : "Create"
+                  : "Save changes";
+
+  const confirm = async () => {
     const edits: ActionEdits = {};
     if (action.type === "create_pins") {
       edits.keep = [...keep];
       edits.defaults = defaults ?? undefined;
     }
     if (draft) edits.draft = draft;
+    if (action.type === "create_hunt" && draft) {
+      // The paper map fans get, drawn here like the hunt maker does, then sent with the hunt.
+      const card = draft as HuntCardDraft;
+      setDrawing(true);
+      try {
+        const picture = huntCardPicture(action.hunt, card);
+        const { url } = await upload.upload(await paperJpeg(picture));
+        edits.draft = {
+          ...card,
+          title: card.title.trim(),
+          mapImage: url,
+          pictureOf: pictureKey(picture),
+        };
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Couldn't draw the map");
+        return;
+      } finally {
+        setDrawing(false);
+      }
+    }
     void onConfirm(edits);
   };
 
@@ -137,12 +177,27 @@ export function ProposalCard({
         setDefaults={setDefaults}
         draft={draft}
         setDraft={setDraft}
-        locked={locked}
+        locked={locked || drawing}
       />
+
+      {open && huntMissing.length > 0 && (
+        <p className="text-muted-foreground px-3 pt-2 text-xs">
+          To create it: {huntMissing.join(" · ")}
+        </p>
+      )}
 
       {open && layerLead && (
         <div className="px-3 pt-2">
-          <LayerNote layerId={layerId} creatorId={creatorId} lead={layerLead} />
+          <LayerNote
+            layerId={layerId}
+            creatorId={creatorId}
+            lead={layerLead}
+            regular={
+              action.type === "create_pins"
+                ? "These pins go in Regular drops"
+                : "This hotspot goes in Regular drops"
+            }
+          />
         </div>
       )}
 
@@ -152,10 +207,17 @@ export function ProposalCard({
             <Button
               size="sm"
               variant={destructive ? "destructive" : "default"}
-              onClick={confirm}
-              disabled={busy || cancelling || (action.type === "create_pins" && keep.size === 0)}
+              onClick={() => void confirm()}
+              disabled={
+                busy ||
+                cancelling ||
+                drawing ||
+                huntMissing.length > 0 ||
+                (action.type === "create_pins" && keep.size === 0)
+              }
             >
-              {busy ? <Loader2 className="animate-spin" /> : <Check />} {confirmLabel}
+              {busy || drawing ? <Loader2 className="animate-spin" /> : <Check />}{" "}
+              {drawing ? "Drawing the map…" : confirmLabel}
             </Button>
             <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy || cancelling}>
               {cancelling && <Loader2 className="animate-spin" />}{" "}
@@ -177,6 +239,9 @@ export function ProposalCard({
               <Check className="size-3.5" /> {state?.result?.message ?? "Done"}
             </span>
             {state?.result?.pinJobId && <PinJobProgress jobId={state.result.pinJobId} />}
+            {action.type === "create_hunt" && state?.result?.id && (
+              <OpenHunt id={state.result.id} />
+            )}
           </div>
         )}
         {status === "cancelled" && (
@@ -272,6 +337,15 @@ function Body({
           />
         </>
       );
+    case "create_hunt":
+      return (
+        <HuntFields
+          hunt={action.hunt}
+          value={draft as HuntCardDraft}
+          onChange={(d) => setDraft(d)}
+          disabled={locked}
+        />
+      );
     case "update_pins":
       return (
         <>
@@ -304,6 +378,8 @@ function Body({
     case "delete_event":
     case "delete_announcement":
       return <p className="text-muted-foreground px-3 pt-2 text-xs">This can&rsquo;t be undone.</p>;
+    case "run_action":
+      return <InputRows input={action.input} />;
     case "create_trail":
     case "update_trail":
       return (
@@ -312,6 +388,44 @@ function Body({
         </p>
       );
   }
+}
+
+/** "priceUSD" → "Price USD". */
+const words = (key: string) =>
+  key
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/_/g, " ")
+    .replace(/^./, (c) => c.toUpperCase());
+
+/** A value in plain words, never raw JSON. */
+function plain(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number" || typeof value === "string") return String(value);
+  if (Array.isArray(value)) return value.length === 1 ? "1 item" : `${value.length} items`;
+  return null;
+}
+
+/** What an assistant change will set, as label/value rows (ids left out). */
+function InputRows({ input }: { input: unknown }) {
+  if (!input || typeof input !== "object") return null;
+  const rows = Object.entries(input as Record<string, unknown>)
+    .filter(([k]) => k !== "id" && !k.endsWith("Id"))
+    .flatMap(([k, v]) => {
+      const text = plain(v);
+      return text === null ? [] : [{ label: words(k), text }];
+    });
+  if (rows.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-3 pt-2 text-sm">
+      {rows.map((r) => (
+        <div key={r.label} className="contents">
+          <dt className="text-muted-foreground">{r.label}</dt>
+          <dd className="min-w-0 truncate font-medium">{r.text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 function Names({ items }: { items: NamedRef[] }) {

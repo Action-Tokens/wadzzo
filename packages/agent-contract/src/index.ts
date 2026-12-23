@@ -156,7 +156,20 @@ export type AgentBlock =
       actionId: string;
       action: ProposedAction;
       summary: string;
-    };
+    }
+  /** "Tap where you want it": the person taps up to `max` points on the map. */
+  | {
+      kind: "pick_on_map";
+      id: string;
+      question: string;
+      max: number;
+      /** A hunt's start and spots: the taps are joined in order by a dashed trail on the map. */
+      trail?: boolean;
+      /** The points picked, once answered. */
+      answered?: { lat: number; lng: number }[];
+    }
+  /** A big button to a portal page (`isInternalHref`), e.g. "Open the hunt maker". */
+  | { kind: "open_page"; id: string; label: string; href: string; note?: string };
 
 export type AgentBlockKind = AgentBlock["kind"];
 
@@ -261,6 +274,30 @@ export type AnnouncementDraft = {
   expiresAt?: string | null;
 };
 
+/** One spot of a hunt made in the chat: where it is, its name and the clue fans read. */
+export type HuntSpotDraft = { lat: number; lng: number; title: string; clue: string };
+
+/**
+ * A treasure hunt made in the chat (docs/hunts, docs/assistant). On the card the brand edits
+ * the name and clues and adds a cover; the browser draws the paper map; then it is saved and
+ * sent for review.
+ */
+export type HuntDraft = {
+  /** At most 22 characters: it is written on the paper map. */
+  title: string;
+  description?: string;
+  /** Where fans begin. */
+  start: { lat: number; lng: number };
+  /** In order; the last one is the end. */
+  spots: HuntSpotDraft[];
+  order: "ORDERED" | "ANY";
+  startDate: string;
+  endDate: string;
+};
+
+/** A catalogue function named in a `run_action` proposal (docs/assistant). */
+export type CatalogueRef = { id: string; title: string; danger: boolean };
+
 /** Items named in a proposal, for showing what it touches. */
 export type NamedRef = { id: string; title: string };
 
@@ -275,6 +312,7 @@ export type ProposedAction =
     }
   | { type: "update_hotspot"; hotspot: NamedRef; changes: HotspotChanges }
   | { type: "create_hotspot"; hotspot: HotspotDraft }
+  | { type: "create_hunt"; hunt: HuntDraft }
   | { type: "create_event"; event: EventDraft }
   | { type: "update_event"; event: NamedRef; changes: Partial<EventDraft> }
   | { type: "delete_event"; event: NamedRef }
@@ -285,6 +323,8 @@ export type ProposedAction =
       changes: Partial<AnnouncementDraft>;
     }
   | { type: "delete_announcement"; announcement: NamedRef }
+  /** One of the brand's own portal functions (docs/assistant), confirmed on a card. */
+  | { type: "run_action"; action: CatalogueRef; input: unknown }
   /** Only in chats from before hunts (docs/hunts): shown, never carried out. */
   | { type: "create_trail" | "update_trail"; trail: { title: string } };
 
@@ -296,7 +336,10 @@ export type ActionEdits = {
   keep?: string[];
   /** create_pins: changed defaults. */
   defaults?: Partial<PinDefaults>;
-  /** create_event / create_announcement / create_hotspot: changed draft fields. */
+  /**
+   * create_event / create_announcement / create_hotspot: changed draft fields. create_hunt: also
+   * `coverImage`, and the paper map the browser drew (`mapImage`, `pictureOf`).
+   */
   draft?: Record<string, unknown>;
 };
 
@@ -327,6 +370,14 @@ export type AgentRunPayload = {
   platformId: string;
   /** The person's IANA time zone, so "today" and "this weekend" mean their dates. */
   timeZone?: string;
+  /** The portal page the person is on (pathname), for `pageArea`. */
+  page?: string;
+  /** The layer new things go in (docs/layers); null = Regular. Left out in older jobs. */
+  layerId?: string | null;
+  /** May use the brand's portal functions (find_actions / run_action): the brand itself, not an admin. */
+  engine?: boolean;
+  /** The person's wallet type, for the session portal functions run with. No secrets. */
+  walletType?: string;
   ai?: JobAiRoutePayload;
 };
 
@@ -462,3 +513,31 @@ export type MapStyleResult = {
    */
   soFar?: { done: number; total: number };
 };
+
+// ─── Where the person is ─────────────────────────────────────────────────────
+
+/** The part of the brand portal a page belongs to: picks examples and what to look up first. */
+export type AssistantPage =
+  "map" | "store" | "posts" | "events" | "reports" | "redeem" | "ai" | "settings" | "other";
+
+const AREA_BY_SEGMENT: Record<string, AssistantPage> = {
+  pins: "map",
+  stores: "store",
+  posts: "posts",
+  events: "events",
+  reports: "reports",
+  redeem: "redeem",
+  ai: "ai",
+  settings: "settings",
+};
+
+/** "/stores/abc" → "store". */
+export function pageArea(pathname: string): AssistantPage {
+  const first = pathname.split("?")[0]!.split("/").find(Boolean) ?? "";
+  return AREA_BY_SEGMENT[first] ?? "other";
+}
+
+/** A path inside the portal ("/stores"), never another site ("//x", "https:", "/\\x") or a script. */
+export function isInternalHref(href: string): boolean {
+  return /^\/(?![/\\])/.test(href);
+}

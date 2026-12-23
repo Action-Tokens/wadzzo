@@ -9,6 +9,8 @@ import type { AgentMessage } from "@wadzzo/api/brand/routers/agent";
 
 import { useAgentMap, type AgentMarker } from "./agent-map";
 import { ChoicesCard } from "./cards/choices-card";
+import { OpenPageCard } from "./cards/open-page-card";
+import { PickOnMapCard } from "./cards/pick-on-map-card";
 import { ProposalCard } from "./cards/proposal-card";
 import { ReportCard } from "./cards/report-card";
 import {
@@ -72,6 +74,15 @@ function markersOf(block: AgentBlock): AgentMarker[] | null {
   }
 }
 
+/** The places most recently tapped for the assistant, up to message `upTo` (for the hunt maker). */
+function lastPicked(messages: AgentMessage[], upTo: string) {
+  const end = messages.findIndex((m) => m.id === upTo);
+  for (const m of messages.slice(0, end + 1).reverse())
+    for (const b of [...m.blocks].reverse())
+      if (b.kind === "pick_on_map" && b.answered?.length) return b.answered;
+  return undefined;
+}
+
 export function MessageList({ chat, linkable }: { chat: AgentChatState; linkable: boolean }) {
   const end = useRef<HTMLDivElement>(null);
   const show = useAgentMap((s) => s.show);
@@ -109,6 +120,11 @@ export function MessageList({ chat, linkable }: { chat: AgentChatState; linkable
           className="-mt-2 ml-1"
           done="Answer ready"
         />
+      )}
+      {chat.layerMoved && !working && !pendingText && (
+        <p className="text-muted-foreground text-center text-[11px]">
+          Now working in {chat.layerMoved}
+        </p>
       )}
       {pendingText && <UserBubble text={pendingText} />}
       {working && <LiveSteps steps={steps} />}
@@ -159,16 +175,18 @@ function Answer({
       {message.text && (
         <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.text}</p>
       )}
-      {message.blocks.map((b) => (
-        <Block
-          key={b.id}
-          block={b}
-          message={message}
-          chat={chat}
-          linkable={linkable}
-          canAnswer={isLatest && !chat.working}
-        />
-      ))}
+      {message.blocks
+        .filter((b) => b.id !== chat.dockedQuestion?.block.id)
+        .map((b) => (
+          <Block
+            key={b.id}
+            block={b}
+            message={message}
+            chat={chat}
+            linkable={linkable}
+            canAnswer={isLatest && !chat.working}
+          />
+        ))}
     </div>
   );
 }
@@ -215,6 +233,10 @@ function Block({
       return <CollectorsCard block={block} />;
     case "report":
       return <ReportCard block={block} />;
+    case "pick_on_map":
+      return <PickOnMapCard block={block} messageId={message.id} disabled={!canAnswer} />;
+    case "open_page":
+      return <OpenPageCard block={block} spots={lastPicked(chat.messages, message.id)} />;
     case "proposal":
       return (
         <ProposalCard
@@ -228,4 +250,11 @@ function Block({
         />
       );
   }
+}
+
+/** The waiting question as a card at the bottom of the panel. */
+export function QuestionDock({ chat }: { chat: AgentChatState }) {
+  const q = chat.dockedQuestion;
+  if (!q) return null;
+  return <Block block={q.block} message={q.message} chat={chat} linkable={false} canAnswer />;
 }

@@ -59,6 +59,25 @@ export const huntMapSchema = z.object({
 });
 export type HuntMap = z.infer<typeof huntMapSchema>;
 
+/**
+ * The map of a hunt made in the brand assistant's chat (docs/assistant): straight lines, no
+ * drawings. The browser draws its picture and the server saves it from this same map, so the
+ * picture's key (`pictureKey`) matches and the hunt can go to review.
+ */
+export function plainHuntMap(
+  start: { lat: number; lng: number },
+  spotCount: number,
+  pictureOf: string | null = null,
+): HuntMap {
+  return {
+    v: 1,
+    start,
+    bends: Array.from({ length: spotCount }, () => [0, 0] as [number, number]),
+    drawings: [],
+    pictureOf,
+  };
+}
+
 /** A stored map, or null when there is none (or it can't be read). */
 export function readHuntMap(raw: unknown): HuntMap | null {
   return huntMapSchema.safeParse(raw).data ?? null;

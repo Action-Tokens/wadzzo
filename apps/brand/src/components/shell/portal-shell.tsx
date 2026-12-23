@@ -5,6 +5,8 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { CenteredSpinner } from "@wadzzo/ui/patterns/spinner";
 
+import { AgentChat } from "~/features/agent/agent-chat";
+import { chatPlacement } from "~/features/agent/placement";
 import { isFullScreenRoute } from "~/features/maps/feature-flag";
 
 import { getPortalLandingRoute } from "./access-rules";
@@ -121,6 +123,8 @@ export function PortalShell({ children }: { children: ReactNode }) {
         />
         <main className="min-w-0 flex-1">{page}</main>
       </div>
+      {/* The brand assistant on every brand page; the map mounts its own (docs/assistant). */}
+      {access.approved && chatPlacement(pathname) === "page" && <AgentChat placement="page" />}
       <MobileTabBar
         isAdmin={access.isAdmin}
         navPermission={access.navPermission}
