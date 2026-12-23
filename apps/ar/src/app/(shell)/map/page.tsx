@@ -331,6 +331,19 @@ export default function MapScreen() {
   const hunts = huntArea ? (huntsInView.data ?? EMPTY_HUNTS) : EMPTY_HUNTS;
   const openHunt = useCallback((id: string) => void router.push(`/hunts/${id}`), [router]);
   const selectedHunt = hunts.find((h) => h.spots.some((s) => s.pinId === selectedId)) ?? null;
+  // A spot of a hunt in view is drawn as its puzzle piece (HuntMapLines), not as a pin as well.
+  const huntSpotIds = useMemo(
+    () => new Set(hunts.flatMap((h) => h.spots.flatMap((s) => (s.pinId ? [s.pinId] : [])))),
+    [hunts],
+  );
+  const pinsOnMap = useMemo(
+    () => (huntSpotIds.size ? visible.filter((p) => !huntSpotIds.has(p.id)) : visible),
+    [visible, huntSpotIds],
+  );
+  const foundSpots = useMemo(
+    () => new Set(pins.filter((p) => p.collected && huntSpotIds.has(p.id)).map((p) => p.id)),
+    [pins, huntSpotIds],
+  );
 
   const murals = muralLayer === "off" ? [] : (muralsQuery.data?.murals ?? []);
   const selectedMural = murals.find((m) => m.id === selectedMuralId) ?? null;
@@ -407,7 +420,7 @@ export default function MapScreen() {
       <div className="relative h-full w-full">
         <MapCanvas
           ref={mapRef}
-          pins={visible}
+          pins={pinsOnMap}
           fix={fix}
           center={center ?? FALLBACK_CENTER}
           selectedId={selectedId}
@@ -426,7 +439,18 @@ export default function MapScreen() {
           selectedMuralId={selectedMuralId}
           onSelectMural={selectMural}
           onBoundsChange={setBounds}
-          overlay={hunts.length > 0 && <HuntMapLines hunts={hunts} onOpen={openHunt} />}
+          overlay={
+            hunts.length > 0 && (
+              <HuntMapLines
+                hunts={hunts}
+                onOpen={openHunt}
+                selectedId={selectedId}
+                onSelectSpot={handleSelect}
+                found={foundSpots}
+                waiting={waiting}
+              />
+            )
+          }
         />
 
         {/* No fix, no game: the map behind is centred on nothing meaningful,

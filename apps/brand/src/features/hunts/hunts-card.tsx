@@ -15,12 +15,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 
 import { formatDistance } from "@wadzzo/platform/units";
-import {
-  HUNT_MODE_LABEL,
-  HUNT_STATUS_LABEL,
-  HUNT_STATUSES,
-  type HuntStatus,
-} from "@wadzzo/schemas/hunt";
+import { HUNT_STATUS_LABEL, HUNT_STATUSES, type HuntStatus } from "@wadzzo/schemas/hunt";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { Button } from "@wadzzo/ui/poster/button";
@@ -209,7 +204,7 @@ function HuntItem({ hunt: h, onOpen }: { hunt: HuntView; onOpen: (id: string) =>
         </StatusPill>
         <ul className="text-muted-foreground mt-2 space-y-1 text-xs">
           <li>
-            {HUNT_MODE_LABEL[h.mode]} · {h.spots.length} spots
+            {h.spots.length} spots
             {h.distanceMetres > 0 && ` · ${formatDistance(h.distanceMetres)}`}
           </li>
           <li>

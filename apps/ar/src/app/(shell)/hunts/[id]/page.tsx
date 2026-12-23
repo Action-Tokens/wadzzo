@@ -23,14 +23,7 @@ import { PuzzleBoard } from "~/components/hunts/PuzzleBoard";
 import { AppShell, ScreenHeader } from "~/components/shell/AppShell";
 import { ArButton, ArLinkButton } from "~/components/ui/ArButton";
 import { Skeleton } from "~/components/ui/Skeleton";
-import {
-  distanceLabel,
-  insideHunt,
-  MODE_VERB,
-  nextSpot,
-  useFollowHunt,
-  type FanHunt,
-} from "~/lib/ar/hunts";
+import { distanceLabel, insideHunt, nextSpot, useFollowHunt, type FanHunt } from "~/lib/ar/hunts";
 import { shareLink } from "~/lib/ar/share-link";
 import { useAuth } from "~/lib/ar/store";
 import { useGeolocation } from "~/lib/ar/useGeolocation";
@@ -103,10 +96,10 @@ function Hunt({ hunt: h }: { hunt: FanHunt }) {
   });
 
   const { done, total, complete } = h.progress;
-  const next = nextSpot(h);
+  const next = nextSpot(h, fix);
   const reward = h.reward;
   const here = fix ? insideHunt(h, fix) : false;
-  const directions = next?.pinId ? `/directions/${next.pinId}?mode=${travel(h.mode)}` : null;
+  const directions = next?.pinId ? `/directions/${next.pinId}?mode=walk` : null;
 
   let actions: ReactNode = null;
   if (complete) {
@@ -212,8 +205,7 @@ function Hunt({ hunt: h }: { hunt: FanHunt }) {
         <PaperMap hunt={h} className="mx-auto max-w-[360px] rounded-2xl shadow-lg" />
 
         <p className="font-hud text-ar-dim text-center text-[12px] font-semibold tabular-nums">
-          {total} spots · {distanceLabel(h.distanceMetres)} · about {h.estMinutes} min{" "}
-          {MODE_VERB[h.mode] ?? ""}
+          {total} spots · {distanceLabel(h.distanceMetres)} · about {h.estMinutes} min walk
         </p>
         {h.description && (
           <p className="text-ar-dim text-[13.5px] leading-relaxed whitespace-pre-line">
@@ -281,14 +273,15 @@ function Hunt({ hunt: h }: { hunt: FanHunt }) {
                       className={cn(
                         "text-[12px]",
                         s.done ? "text-ar-green-hot" : "text-ar-dim",
-                        isNext ? "leading-snug" : "truncate",
+                        isNext || (!s.done && !s.lockReason) ? "leading-snug" : "truncate",
                       )}
                     >
                       {s.done ? (
                         "Found"
                       ) : s.unavailable ? (
                         "No longer available"
-                      ) : isNext ? (
+                      ) : isNext || !s.lockReason ? (
+                        // Any order: every spot not found is open, so its clue shows.
                         s.clue
                       ) : (
                         <span className="inline-flex items-center gap-1">
@@ -330,8 +323,6 @@ function Hunt({ hunt: h }: { hunt: FanHunt }) {
     </div>
   );
 }
-
-const travel = (mode: string) => (mode === "DRIVE" ? "drive" : mode === "BIKE" ? "cycle" : "walk");
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (

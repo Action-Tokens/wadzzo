@@ -3,6 +3,8 @@ import { z } from "zod";
 import { createTRPCRouter, publicProcedure } from "../..";
 import { platformScope } from "@wadzzo/platform/scope";
 
+import { VISIBLE_LISTINGS } from "../visible";
+
 /** One search box across items, creators, posts and bounties. */
 export const searchRouter = createTRPCRouter({
   all: publicProcedure
@@ -15,7 +17,8 @@ export const searchRouter = createTRPCRouter({
           where: {
             ...scope,
             OR: [{ name: like }, { code: like }],
-            marketItems: { some: {} },
+            // Only listings anyone may see: not a hunt's not-for-sale reward.
+            marketItems: { some: { privacy: { in: VISIBLE_LISTINGS } } },
             creator: { approved: true },
           },
           select: {

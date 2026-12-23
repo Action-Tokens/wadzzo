@@ -4,6 +4,7 @@ import { env } from "~/env";
 import { db } from "@wadzzo/db/server";
 import { getCurrentPlatform } from "@wadzzo/platform/server";
 import { platformScope } from "@wadzzo/platform/scope";
+import { VISIBLE_LISTINGS } from "@wadzzo/api/market/visible";
 
 // Rebuilt at most hourly.
 export const revalidate = 3600;
@@ -17,7 +18,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     db.asset.findMany({
       where: {
         ...scope,
-        marketItems: { some: { placerId: { not: null } } },
+        // Only listings anyone may see: not a hunt's not-for-sale reward.
+        marketItems: { some: { placerId: { not: null }, privacy: { in: VISIBLE_LISTINGS } } },
         creator: { approved: true },
       },
       select: { id: true, updatedAt: true },

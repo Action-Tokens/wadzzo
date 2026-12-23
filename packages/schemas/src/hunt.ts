@@ -11,8 +11,9 @@ import { DEFAULT_SHAPE, pinLookInputSchema } from "./pin-look";
  * the fan apps and the API, so every side applies the same rules.
  */
 
-export const HUNT_MODES = ["WALK", "HIKE", "BIKE", "DRIVE"] as const;
-export type HuntMode = (typeof HUNT_MODES)[number];
+/** In order: a spot opens once the one before it is collected. Any order: every spot is open. */
+export const HUNT_ORDERS = ["ORDERED", "ANY"] as const;
+export type HuntOrder = (typeof HUNT_ORDERS)[number];
 
 export const HUNT_STATUSES = ["DRAFT", "PENDING", "LIVE", "ENDED"] as const;
 export type HuntStatus = (typeof HUNT_STATUSES)[number];
@@ -27,13 +28,6 @@ export const MAX_CLUE = 280;
 /** Hunts one brand may keep (drafts included). */
 export const MAX_HUNTS_PER_BRAND = 200;
 const MAX_DRAWINGS = 60;
-
-export const HUNT_MODE_LABEL: Record<HuntMode, string> = {
-  WALK: "Walk",
-  HIKE: "Hike",
-  BIKE: "Bike",
-  DRIVE: "Drive",
-};
 
 export const HUNT_STATUS_LABEL: Record<HuntStatus, string> = {
   DRAFT: "Draft",
@@ -106,7 +100,7 @@ export const saveHuntSchema = z
       .refine(clean, BANNED),
     description: z.string().trim().max(2000).nullish(),
     coverImage: z.url().nullish(),
-    mode: z.enum(HUNT_MODES).default("WALK"),
+    order: z.enum(HUNT_ORDERS).default("ORDERED"),
     startDate: z.coerce.date(),
     endDate: z.coerce.date(),
     /** In order; the last one is the end. */
@@ -192,7 +186,7 @@ export function liveChangeProblem(
     | "title"
     | "coverImage"
     | "mapImage"
-    | "mode"
+    | "order"
     | "map"
     | "spots"
     | "startDate"
@@ -211,7 +205,7 @@ export function liveChangeProblem(
       picture && pictureKey(picture),
       h.coverImage ?? null,
       h.mapImage ?? null,
-      h.mode,
+      h.order,
       h.startDate.getTime(),
       h.reward ? [h.reward.assetId, h.reward.limit] : null,
       h.spots.map((s, i) => [s.id, s.title, s.image ?? null, look(s, i)]),

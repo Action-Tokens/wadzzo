@@ -44,16 +44,6 @@ describe("map maker changes", () => {
     expect(addSpot(d, at(4)).spots[3]!.look.shape).toBe("star");
   });
 
-  it("gives every spot one look", () => {
-    const look = { ...DEFAULT_PIN_LOOK, shape: "shield", color: "#ef4444" };
-    const { open, lookForAll } = useHuntMaker.getState();
-    open(drawn(), { status: "DRAFT" });
-    lookForAll(look);
-    const { draft, clean } = useHuntMaker.getState();
-    expect(clean).toBe(false);
-    expect(toInput(draft, {}).spots.map((s) => s.look)).toEqual([look, look, look]);
-  });
-
   it("stops at 25 spots", () => {
     let d = placeStart(newDraft(), at(0));
     for (let n = 1; n <= 30; n++) d = addSpot(d, at(n));

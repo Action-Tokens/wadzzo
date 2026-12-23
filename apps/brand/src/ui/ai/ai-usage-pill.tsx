@@ -59,14 +59,14 @@ export function AiUsagePill({
           )}
           title="AI usage"
         >
-          {own ? <KeyRound className="size-3" /> : <Coins className="size-3" />}
-          <span className="truncate">{label}</span>
+          {own ? <KeyRound className="size-3 shrink-0" /> : <Coins className="size-3 shrink-0" />}
+          <span className="min-w-0 truncate">{label}</span>
           {totals.data && (
-            <span className="opacity-70">
+            <span className="shrink-0 whitespace-nowrap opacity-70">
               · {fmtCredits(totals.data.today.credits)} credits today
             </span>
           )}
-          <ChevronDown className="size-3 opacity-60" />
+          <ChevronDown className="size-3 shrink-0 opacity-60" />
         </button>
       </PopoverTrigger>
       <PopoverContent align={align} className="w-[min(20rem,calc(100vw-1.5rem))] space-y-3 p-3">

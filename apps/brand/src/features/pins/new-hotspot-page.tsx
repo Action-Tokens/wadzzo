@@ -77,6 +77,7 @@ import {
   type HotspotTemplateRow,
   type TemplateRow,
 } from "./templates/template-picker";
+import { HOTSPOT_STEP_FIELDS, type StepId } from "./step-fields";
 
 type HotspotForm = z.infer<typeof createHotspotFormSchema>;
 
@@ -411,7 +412,12 @@ function HotspotForm({
 
   const actions = editing ? (
     <>
-      <Button type="button" variant="ghost" onClick={() => router.push("/pins/templates")}>
+      <Button
+        data-cancel
+        type="button"
+        variant="ghost"
+        onClick={() => router.push("/pins/templates")}
+      >
         Cancel
       </Button>
       <Button type="submit" disabled={updateTemplate.isPending}>
@@ -422,6 +428,7 @@ function HotspotForm({
   ) : (
     <>
       <Button
+        data-cancel
         type="button"
         variant="ghost"
         onClick={() => {
@@ -531,6 +538,7 @@ function HotspotForm({
         }}
         actions={actions}
         cardTabs={CARD_TABS}
+        validateStep={(id) => methods.trigger([...HOTSPOT_STEP_FIELDS[id as StepId]] as never)}
         cardHeaderAction={editing || brand ? undefined : templatePicker}
         aside={
           <>
@@ -732,7 +740,7 @@ function HotspotForm({
             label="Link"
             htmlFor="url"
             error={errors.url?.message}
-            hint="Optional — where the pin sends fans."
+            hint="Where the pin sends fans."
           >
             <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
           </Field>
@@ -842,7 +850,7 @@ function HotspotForm({
                   />
                 </Field>
               ))}
-            <Field label="Drop a new pin" error={errors.dropEveryDays?.message}>
+            <Field label="Drop a new pin" optional={false} error={errors.dropEveryDays?.message}>
               <Controller
                 name="dropEveryDays"
                 control={control}
@@ -865,7 +873,11 @@ function HotspotForm({
                 )}
               />
             </Field>
-            <Field label="Each pin stays for" error={errors.pinDurationDays?.message}>
+            <Field
+              label="Each pin stays for"
+              optional={false}
+              error={errors.pinDurationDays?.message}
+            >
               <Controller
                 name="pinDurationDays"
                 control={control}

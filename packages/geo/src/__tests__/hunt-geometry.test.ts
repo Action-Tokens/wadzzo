@@ -45,10 +45,8 @@ describe("pathMetres", () => {
 });
 
 describe("estimateMinutes", () => {
-  it("walks slower than it cycles or drives", () => {
-    expect(estimateMinutes(2400, "WALK")).toBe(30);
-    expect(estimateMinutes(2400, "BIKE")).toBeLessThan(30);
-    expect(estimateMinutes(2400, "DRIVE")).toBeLessThan(estimateMinutes(2400, "BIKE"));
+  it("walks at about 4.8 km/h", () => {
+    expect(estimateMinutes(2400)).toBe(30);
   });
 
   it("never says zero minutes", () => {

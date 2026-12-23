@@ -232,7 +232,7 @@ export type CreateItemInput = {
   limit: number | null;
   royaltyPercent: number;
   mintNow: number;
-  privacy: "PUBLIC" | "PRIVATE" | "TIER";
+  privacy: "PUBLIC" | "PRIVATE" | "TIER" | "NOT_FOR_SALE";
   tierId?: number;
 };
 

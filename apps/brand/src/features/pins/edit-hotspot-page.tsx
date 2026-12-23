@@ -38,6 +38,7 @@ import { toastFormErrors } from "~/utils/form-errors";
 
 import { LayerField } from "./layers/layer-field";
 import { PinLookSection, toLookValue, type PinLookValue } from "./look/pin-look-section";
+import { EDIT_HOTSPOT_STEP_FIELDS, type StepId } from "./step-fields";
 
 type UpdateForm = z.infer<typeof updateHotspotFormSchema>;
 
@@ -200,6 +201,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
   const actions = (
     <>
       <Button
+        data-cancel
         type="button"
         variant="ghost"
         onClick={() => (card ? card.onClose() : router.push(`/pins?hotspot=${h.id}`))}
@@ -222,6 +224,8 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
         back={{ href: "/pins/manage?tab=hotspot", label: "Hotspots" }}
         actions={actions}
         cardTabs={CARD_TABS}
+        validateStep={(id) => methods.trigger([...EDIT_HOTSPOT_STEP_FIELDS[id as StepId]] as never)}
+        saveOnEveryStep
         onSubmit={handleSubmit(onSubmit, toastFormErrors)}
         aside={
           <aside className="space-y-4">
@@ -283,11 +287,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
             />
           </Field>
 
-          <Field
-            label="Link"
-            error={errors.url?.message}
-            hint="Optional — where the pin sends fans."
-          >
+          <Field label="Link" error={errors.url?.message} hint="Where the pin sends fans.">
             <Input {...register("url")} type="url" placeholder="https://example.com" />
           </Field>
 

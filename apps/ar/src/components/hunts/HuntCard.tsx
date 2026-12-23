@@ -9,7 +9,7 @@ import type { GeoFix } from "@wadzzo/ar-core/ar/types";
 import { cn } from "@wadzzo/ui/lib/cn";
 
 import { Skeleton } from "~/components/ui/Skeleton";
-import { distanceLabel, MODE_VERB, type FanHunt } from "~/lib/ar/hunts";
+import { distanceLabel, type FanHunt } from "~/lib/ar/hunts";
 
 import { PaperMap } from "./PaperMap";
 import { PuzzleBoard } from "./PuzzleBoard";
@@ -52,8 +52,7 @@ export function HuntCard({ hunt: h, fix }: { hunt: FanHunt; fix?: GeoFix | null 
         </p>
         <p className="text-ar-dim truncate text-[12px]">{h.brand.name}</p>
         <p className="font-hud text-ar-dim mt-1.5 text-[11px] font-semibold tabular-nums">
-          {total} spots · {distanceLabel(h.distanceMetres)} · ~{h.estMinutes} min{" "}
-          {MODE_VERB[h.mode] ?? ""}
+          {total} spots · {distanceLabel(h.distanceMetres)} · ~{h.estMinutes} min walk
         </p>
         <div className="mt-2 flex items-end justify-between gap-3">
           <div className="font-hud text-ar-faint space-y-1 text-[10.5px] font-semibold">

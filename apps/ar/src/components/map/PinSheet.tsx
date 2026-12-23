@@ -64,7 +64,7 @@ export function PinSheet({
   onClose: () => void;
   onCapture: (pin: ArPin) => void;
   onDirections: (pin: ArPin, mode: TravelMode) => void;
-  /** The treasure hunt this pin is a spot of: it is collected there, in order. */
+  /** The treasure hunt this pin is a spot of: it is collected there. */
   hunt?: HuntSpotOf | null;
   /** A hunt spot that isn't the fan's next one yet (docs/hunts). */
   waiting?: boolean;
@@ -105,7 +105,7 @@ function PinSheetBody({
   setMode: (m: TravelMode) => void;
   onCapture: (pin: ArPin) => void;
   onDirections: (pin: ArPin, mode: TravelMode) => void;
-  /** The treasure hunt this pin is a spot of: it is collected there, in order. */
+  /** The treasure hunt this pin is a spot of: it is collected there. */
   hunt?: HuntSpotOf | null;
   /** A hunt spot that isn't the fan's next one yet (docs/hunts). */
   waiting: boolean;
@@ -262,7 +262,7 @@ function PinSheetBody({
               </ArButton>
             )}
             <p className="text-ar-dim text-center text-[12.5px]">
-              Spot {hunt.position} of {hunt.total} in {hunt.title}. Spots are found in order.
+              Spot {hunt.position} of {hunt.total} in {hunt.title}.
             </p>
             <ArLinkButton
               href={`/hunts/${hunt.id}`}

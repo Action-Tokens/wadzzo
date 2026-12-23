@@ -11,8 +11,9 @@ export function toMobileTrail(h: FanHunt) {
     title: h.title,
     description: h.description,
     coverImage: h.coverImage,
-    mode: h.mode,
-    order: "ORDERED",
+    // Hunts are walked; the key stays for app builds already on phones.
+    mode: "WALK",
+    order: h.order,
     color: null as string | null,
     path: h.path,
     distanceMetres: h.distanceMetres,

@@ -634,7 +634,7 @@ export default function MapView({
           )}
         >
           {toolbarStart}
-          {/* Search folds into its button; "Expired" lives at the end of the open box. */}
+          {/* Search shows open on first load, then folds into its button; "Expired" lives at the end of the box. */}
           <MapSearch
             className="pointer-events-auto"
             initialQuery={place?.name}

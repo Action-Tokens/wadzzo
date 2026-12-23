@@ -117,6 +117,10 @@ export const FILL_SCHEMAS = {
     priceUSD: z.number().min(0),
     imagePrompt,
   }),
+  hunt: z.object({
+    title: z.string().describe("Max 22 chars: it is written on the paper map"),
+    description: z.string().describe("2–4 sentences: the story of the hunt and what fans will see"),
+  }),
 } as const;
 
 export type FillForm = keyof typeof FILL_SCHEMAS;
@@ -131,4 +135,5 @@ export const FORM_BRIEF: Record<FillForm, string> = {
   bounty: "a bounty: a task fans complete for a prize",
   event: "an event fans can RSVP to",
   asset: "a collectible NFT/asset sold in the brand's store",
+  hunt: "a treasure hunt: fans walk to spots on a paper map, each spot gives a piece of a puzzle",
 };

@@ -50,7 +50,7 @@ describe.skipIf(!local)("hunts on a real database", async () => {
       title: "The Lost Harbour",
       description: "Find it",
       coverImage: "https://bucket/cover.jpg",
-      mode: "WALK",
+      order: "ORDERED",
       startDate: new Date(Date.now() - DAY),
       endDate: new Date(Date.now() + 30 * DAY),
       spots: [1, 2, 3].map((n) => ({
@@ -139,6 +139,33 @@ describe.skipIf(!local)("hunts on a real database", async () => {
     });
     expect(h.path).toHaveLength(3);
     expect(h.estMinutes).toBeGreaterThanOrEqual(9);
+  });
+
+  it("saves a hunt fans can collect in any order, and reads it back", async () => {
+    const h = await service.save(BRAND, input({ order: "ANY" }));
+    expect(h.order).toBe("ANY");
+    expect((await db.hunt.findUniqueOrThrow({ where: { id: h.id } })).order).toBe("ANY");
+  });
+
+  it("won't promise more copies of the reward than the item has", async () => {
+    await db.asset.create({
+      data: {
+        id: 2,
+        name: "Few",
+        code: "FEWCOPIES",
+        issuer: "G",
+        mediaType: "IMAGE",
+        thumbnail: "t",
+        mediaUrl: "m",
+        creatorId: "brand",
+        limit: 10,
+      } as never,
+    });
+    await expect(service.save(BRAND, input({ reward: { assetId: 2, limit: 11 } }))).rejects.toThrow(
+      /10/,
+    );
+    const h = await service.save(BRAND, input({ reward: { assetId: 2, limit: 10 } }));
+    expect(h.reward?.limit).toBe(10);
   });
 
   it("keeps the same pin when a spot moves, and removes one that is deleted", async () => {

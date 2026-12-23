@@ -1,23 +1,9 @@
 "use client";
 
 import { MediaType } from "@wadzzo/db";
-import {
-  Box,
-  Coins,
-  ImageIcon,
-  Loader2,
-  Lock,
-  Music,
-  Package,
-  Receipt,
-  Sparkles,
-  Video,
-} from "lucide-react";
+import { Coins, Loader2, Lock, Package, Receipt, Sparkles } from "lucide-react";
 import { keepPreviousData } from "@tanstack/react-query";
-import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { signAndSubmitTransaction } from "@wadzzo/wallet";
-import { WalletType } from "@wadzzo/wallet/shared";
 import { useDeferredValue, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -36,48 +22,15 @@ import {
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { PLATFORM_ASSET } from "@wadzzo/wallet/config";
 import { cn } from "@wadzzo/ui/lib/cn";
-import type { UploadEndpoint } from "@wadzzo/storage";
 import { Field, FormPage, FormSection } from "~/ui/form-page";
+import { MAX_THUMB, MEDIA_KINDS } from "./media-kinds";
+import { useCreateItem } from "./use-create-item";
 import { Dropzone } from "~/ui/upload/dropzone";
 import { api } from "~/utils/api";
 import { uploadToIpfs } from "~/ui/upload/ipfs";
 import { ipfsHashToPinataGatewayUrl } from "@wadzzo/utils/ipfs";
 
-const KINDS: {
-  type: MediaType;
-  label: string;
-  icon: typeof ImageIcon;
-  endpoint: UploadEndpoint;
-  hint?: string;
-}[] = [
-  {
-    type: MediaType.IMAGE,
-    label: "Image",
-    icon: ImageIcon,
-    endpoint: "imageUploader",
-  },
-  {
-    type: MediaType.VIDEO,
-    label: "Video",
-    icon: Video,
-    endpoint: "videoUploader",
-  },
-  {
-    type: MediaType.MUSIC,
-    label: "Music",
-    icon: Music,
-    endpoint: "musicUploader",
-  },
-  {
-    type: MediaType.THREE_D,
-    label: "3D",
-    icon: Box,
-    endpoint: "modelUploader",
-    hint: "3D model: GLB or OBJ",
-  },
-];
-
-const MAX_THUMB = 1024 * 1024;
+const KINDS = MEDIA_KINDS;
 const MAX_ROYALTY = 50;
 const code = PLATFORM_ASSET.code.toUpperCase();
 
@@ -107,8 +60,6 @@ type Errors = Partial<Record<keyof Form, string>>;
  */
 export default function NewAssetPage() {
   const router = useRouter();
-  const session = useSession();
-  const walletType = session.data?.user.walletType ?? WalletType.none;
   const tiers = api.fan.member.getAllMembership.useQuery({});
 
   const [values, setValues] = useState<Form>({
@@ -133,7 +84,6 @@ export default function NewAssetPage() {
   };
   const [tier, setTier] = useState<string>("public");
   const [uploading, setUploading] = useState(false);
-  const [step, setStep] = useState<"idle" | "creating" | "signing" | "confirming">("idle");
 
   const kind = KINDS.find((k) => k.type === values.mediaType) ?? KINDS[0]!;
   // Fill with AI's image description, used while the title it was written for is unchanged.
@@ -145,7 +95,7 @@ export default function NewAssetPage() {
     code: values.code,
   };
   const imagePrompt =
-    imageBrief && imageBrief.title === values.name
+    imageBrief?.title === values.name
       ? imageBrief.prompt
       : [values.name, values.description.slice(0, 400)].filter(Boolean).join(". ");
 
@@ -161,9 +111,7 @@ export default function NewAssetPage() {
   });
   const q = quote.data;
 
-  const create = api.fan.item.create.useMutation();
-  const confirm = api.fan.item.confirm.useMutation();
-  const cancel = api.fan.item.cancel.useMutation();
+  const { create: createItem, step } = useCreateItem();
   const busy = step !== "idle";
 
   const validate = () => {
@@ -188,48 +136,23 @@ export default function NewAssetPage() {
 
   const submit = async () => {
     if (!validate()) return;
-    setStep("creating");
-    try {
-      const res = await create.mutateAsync({
-        name: values.name.trim(),
-        description: values.description.trim(),
-        code: values.code.trim(),
-        mediaType: values.mediaType,
-        mediaUrl: values.mediaUrl,
-        thumbnail: values.coverImgUrl,
-        price: values.price,
-        priceUSD: values.priceUSD,
-        limit,
-        royaltyPercent: values.royaltyPercent,
-        mintNow,
-        access: tier,
-      });
-      if (res.txId && res.xdr) {
-        setStep("signing");
-        const signed = await signAndSubmitTransaction({
-          xdr: res.xdr,
-          publicKey: session.data?.user.id,
-          walletType,
-        }).catch(() => false);
-        if (!signed) {
-          await cancel.mutateAsync({ txId: res.txId }).catch(() => undefined);
-          toast.error("The transaction wasn't signed, so the item wasn't created.");
-          return;
-        }
-        setStep("confirming");
-        const result = await confirm.mutateAsync({ txId: res.txId });
-        if (result.status === "FAILED") {
-          toast.error("The transaction failed on Stellar, so the item wasn't created.");
-          return;
-        }
-      }
-      toast.success("Item created");
-      router.push("/stores");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't create the item");
-    } finally {
-      setStep("idle");
-    }
+    const id = await createItem({
+      name: values.name.trim(),
+      description: values.description.trim(),
+      code: values.code.trim(),
+      mediaType: values.mediaType,
+      mediaUrl: values.mediaUrl,
+      thumbnail: values.coverImgUrl,
+      price: values.price,
+      priceUSD: values.priceUSD,
+      limit,
+      royaltyPercent: values.royaltyPercent,
+      mintNow,
+      access: tier,
+    });
+    if (id == null) return;
+    toast.success("Item created");
+    router.push("/stores");
   };
 
   const actions = (

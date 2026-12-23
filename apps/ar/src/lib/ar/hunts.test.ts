@@ -20,24 +20,40 @@ const RUN = { startedAt: "2026-12-21T00:00:00Z", completedAt: null };
 /** A hunt of three spots going east from (lat, 0), `done` of them found. */
 function hunt(
   id: string,
-  over: { lat?: number; done?: number; run?: FanHunt["run"]; ended?: boolean } = {},
+  over: {
+    lat?: number;
+    done?: number;
+    run?: FanHunt["run"];
+    ended?: boolean;
+    /** Spots found, by position (any order); `done` counts the first ones. */
+    found?: number[];
+    order?: "ORDERED" | "ANY";
+  } = {},
 ) {
-  const { lat = 0, done = 0, run = RUN, ended = false } = over;
+  const { lat = 0, done = 0, run = RUN, ended = false, order = "ORDERED" } = over;
+  const found = over.found ?? [1, 2, 3].filter((p) => p <= done);
   return {
     id,
     ended,
     run,
+    order,
     bounds: { minLat: lat, maxLat: lat, minLng: 0, maxLng: 0.004 },
     spots: [1, 2, 3].map((position) => ({
       position,
       pinId: `${id}-${position}`,
       lat,
       lng: position * 0.001,
-      done: position <= done,
+      done: found.includes(position),
       unavailable: false,
-      lockReason: position > done + 1 ? `Collect spot ${done + 1} first` : null,
+      lockReason:
+        order === "ORDERED" && position > done + 1 ? `Collect spot ${done + 1} first` : null,
     })),
-    progress: { done, total: 3, next: done < 3 ? done + 1 : null, complete: done === 3 },
+    progress: {
+      done: found.length,
+      total: 3,
+      next: found.length < 3 ? done + 1 : null,
+      complete: found.length === 3,
+    },
   } as unknown as FanHunt;
 }
 
@@ -47,6 +63,29 @@ describe("the spot to find next", () => {
   it("is the first one not found, and none when all are", () => {
     expect(nextSpot(hunt("a", { done: 1 }))?.position).toBe(2);
     expect(nextSpot(hunt("a", { done: 3 }))).toBeNull();
+  });
+});
+
+describe("a hunt fans may collect in any order", () => {
+  const any = (found: number[] = []) => hunt("a", { order: "ANY", found });
+
+  it("offers every spot not found yet in the camera view", () => {
+    const { pieces, hidden } = piecesInAr([any([2])]);
+    expect([...pieces.keys()].sort()).toEqual(["a-1", "a-3"]);
+    expect([...hidden]).toEqual(["a-2"]);
+  });
+
+  it("points to the nearest spot not found yet", () => {
+    // Spots stand at lng 0.001, 0.002 and 0.003: from 0.0029 the third is nearest.
+    expect(nextSpot(any(), { lat: 0, lng: 0.0029 })?.position).toBe(3);
+    expect(nextSpot(any([3]), { lat: 0, lng: 0.0029 })?.position).toBe(2);
+    expect(nextSpot(any([1, 2, 3]), HERE)).toBeNull();
+  });
+
+  it("holds back none of its spots on the map", () => {
+    const pin = (id: string) => ({ id, hunt: { id: "a" } }) as unknown as ArPin;
+    const { pieces } = piecesInAr([any([2])]);
+    expect([...waitingSpots([pin("a-1"), pin("a-3")], pieces)]).toEqual([]);
   });
 });
 

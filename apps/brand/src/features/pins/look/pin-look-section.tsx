@@ -1,6 +1,6 @@
 "use client";
 
-import { Image as ImageIcon, Pencil, RotateCcw, Shapes } from "lucide-react";
+import { Ban, Image as ImageIcon, Pencil, RotateCcw, Shapes } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import {
@@ -351,6 +351,7 @@ export function PinLookEditor({
         <ControlGroup title="Picture inside" hint={fillHint[value.fill]}>
           <Segmented
             label="Picture inside the shape"
+            className="flex w-full [&>button]:flex-1"
             value={value.fill}
             options={fillOptions}
             onChange={(fill) => set({ fill })}
@@ -387,16 +388,22 @@ export function PinLookEditor({
         </ControlGroup>
 
         <ControlGroup title="Colour" hint={imageUrl ? "Colours the outline" : "Colours the shape"}>
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* One row: Default, the colours, then your own. Each takes an equal share of the width. */}
+          <div className="grid grid-cols-11 items-center justify-items-center gap-1">
             <button
               type="button"
               onClick={() => set({ color: null })}
+              aria-label="Default colour"
+              aria-pressed={value.color === null}
+              title="Default colour"
               className={cn(
-                "h-6 rounded-full border px-2.5 text-xs",
-                value.color === null ? "border-primary bg-primary/10" : "hover:border-line-bright",
+                "bg-card text-muted-foreground flex size-6 items-center justify-center rounded-full border-2 transition-transform hover:scale-110",
+                value.color === null
+                  ? "border-foreground ring-primary/40 ring-2"
+                  : "border-foreground/20",
               )}
             >
-              Default
+              <Ban className="size-3.5" />
             </button>
             {SWATCHES.map((c) => (
               <button

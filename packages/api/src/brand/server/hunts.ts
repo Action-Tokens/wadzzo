@@ -20,7 +20,6 @@ import {
   MAX_HUNTS_PER_BRAND,
   readHuntMap,
   submitProblems,
-  type HuntMode,
   type HuntStatus,
   type SaveHuntInput,
 } from "@wadzzo/schemas/hunt";
@@ -43,7 +42,7 @@ const HUNT_SELECT = {
   title: true,
   description: true,
   coverImage: true,
-  mode: true,
+  order: true,
   path: true,
   distanceMetres: true,
   estMinutes: true,
@@ -104,7 +103,7 @@ function toHunt({ _count, huntMap, stops, rewardGroup, ...t }: Row) {
   return {
     ...t,
     status: t.status as HuntStatus,
-    mode: t.mode as HuntMode,
+    order: t.order === "ANY" ? ("ANY" as const) : ("ORDERED" as const),
     path: readPath(t.path),
     /** null: an old trail, or a hunt whose map was never started. */
     map: readHuntMap(huntMap),
@@ -134,7 +133,7 @@ function asInput(h: HuntView): SaveHuntInput {
     title: h.title,
     description: h.description,
     coverImage: h.coverImage,
-    mode: h.mode,
+    order: h.order,
     startDate: h.startDate,
     endDate: h.endDate,
     spots: h.spots.map(({ id, title, image, clue, look, lat, lng }) => ({
@@ -244,11 +243,16 @@ export function hunts(db: Db) {
     }
     const asset = await tx.asset.findUnique({
       where: { id: reward.assetId },
-      select: { id: true, creatorId: true },
+      select: { id: true, creatorId: true, limit: true },
     });
     if (asset?.creatorId !== hunt.creatorId)
       throw new AppError(ErrorCodes.VALIDATION_FAILED, {
         message: "The reward must be one of the brand's own assets",
+      });
+    // More finishers than copies would leave the last ones with nothing to claim.
+    if (asset.limit != null && reward.limit > asset.limit)
+      throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+        message: `This item has only ${asset.limit} copies: let at most ${asset.limit} fans claim it.`,
       });
 
     const place = at ?? { latitude: 0, longitude: 0 };
@@ -431,12 +435,12 @@ export function hunts(db: Db) {
       title: input.title,
       description: input.description ?? null,
       coverImage: input.coverImage ?? null,
-      mode: input.mode,
-      order: "ORDERED",
+      order: input.order,
       path: path as Prisma.InputJsonValue,
       distanceMetres: metres,
       estMinutes: path.length
-        ? estimateMinutes(metres, input.mode) + input.spots.length * MINUTES_PER_SPOT
+        ? // On foot: hunts are walked.
+          estimateMinutes(metres) + input.spots.length * MINUTES_PER_SPOT
         : 0,
       ...(huntBounds(input.spots, path) ?? { minLat: 0, maxLat: 0, minLng: 0, maxLng: 0 }),
       startDate: input.startDate,

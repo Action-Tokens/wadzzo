@@ -40,16 +40,27 @@ export const useFollowHunt = create<{
 
 export const distanceLabel = (m: number) => formatDistance(m);
 
-export const MODE_VERB: Record<string, string> = {
-  WALK: "walk",
-  HIKE: "hike",
-  BIKE: "ride",
-  DRIVE: "drive",
-};
+/**
+ * A spot the fan may collect now: not found, still standing, and not waiting for another one
+ * (`lockReason` is set by the server and follows the hunt's order: in order, or any order).
+ */
+export const openSpot = (s: FanHuntSpot) => !s.done && !s.unavailable && !s.lockReason;
 
-/** The spot to find next (they are found in order), or null when every one is found. */
-export const nextSpot = (h: Pick<FanHunt, "spots">): FanHuntSpot | null =>
-  h.spots.find((s) => !s.done) ?? null;
+/**
+ * The spot to find next, or null when every one is found. In order: the first one not found. In
+ * any order: the nearest one not found (from `at`), else the first one not found.
+ */
+export function nextSpot(
+  h: Pick<FanHunt, "spots"> & { order?: FanHunt["order"] },
+  at: Point | null = null,
+): FanHuntSpot | null {
+  const left = h.spots.filter((s) => !s.done);
+  if (h.order !== "ANY" || !at || left.length < 2) return left[0] ?? null;
+  const open = left.filter((s) => !s.unavailable);
+  return (open.length ? open : left).reduce((a, b) =>
+    distanceMeters(at, b) < distanceMeters(at, a) ? b : a,
+  );
+}
 
 /** How far outside a hunt's own edge still counts as being in it. */
 const EDGE_METRES = 250;
@@ -73,11 +84,13 @@ export function insideHunt({ bounds: b }: Pick<FanHunt, "bounds">, at: Point) {
 export function activeHunt(hunts: FanHunt[], at: Point | null, opened: string | null) {
   if (!at) return null;
   const mine = hunts.filter(
-    (h) => h.run && !h.ended && !h.progress.complete && nextSpot(h) && insideHunt(h, at),
+    (h) => h.run && !h.ended && !h.progress.complete && nextSpot(h, at) && insideHunt(h, at),
   );
   return (
     mine.find((h) => h.id === opened) ??
-    mine.sort((a, b) => distanceMeters(at, nextSpot(a)!) - distanceMeters(at, nextSpot(b)!))[0] ??
+    mine.sort(
+      (a, b) => distanceMeters(at, nextSpot(a, at)!) - distanceMeters(at, nextSpot(b, at)!),
+    )[0] ??
     null
   );
 }
@@ -94,18 +107,18 @@ export type HuntPiece = {
 };
 
 /**
- * How hunt spots appear in the camera view: the next one of each hunt as its puzzle piece
- * (`pieces`, by pin id), and every other one not at all (`hidden`). A spot already found that the
- * camera was opened for (`focusPinId`, from the collection) is its piece too, to look at again.
+ * How hunt spots appear in the camera view: each spot the fan may collect now as its puzzle piece
+ * (`pieces`, by pin id): the next one of a hunt in order, every one not found of a hunt in any
+ * order. Every other spot not at all (`hidden`). A spot already found that the camera was opened
+ * for (`focusPinId`, from the collection) is its piece too, to look at again.
  */
 export function piecesInAr(hunts: FanHunt[], focusPinId: string | null = null) {
   const pieces = new Map<string, HuntPiece>();
   const hidden = new Set<string>();
   for (const h of hunts) {
-    const next = h.ended ? null : nextSpot(h);
     for (const s of h.spots) {
       if (!s.pinId) continue;
-      if ((s === next && !s.unavailable) || (s.pinId === focusPinId && s.done))
+      if ((!h.ended && openSpot(s)) || (s.pinId === focusPinId && s.done))
         pieces.set(s.pinId, {
           coverImage: h.coverImage,
           index: s.position - 1,

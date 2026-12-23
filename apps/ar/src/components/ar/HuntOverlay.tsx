@@ -27,7 +27,8 @@ export function HuntOverlay({
   fresh: number | null;
 }) {
   const [big, setBig] = useState(false);
-  const next = nextSpot(h);
+  // In any order, the nearest spot not found yet.
+  const next = nextSpot(h, fix);
   // The piece just taken counts as found at once, even if the new progress is still loading.
   const found = h.spots.map((s, i) => s.done || i === fresh);
   const done = found.filter(Boolean).length;

@@ -4,14 +4,10 @@ import { z } from "zod";
 import { createTRPCRouter, publicProcedure } from "../..";
 import { platformScope } from "@wadzzo/platform/scope";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
+import { VISIBLE_LISTINGS } from "../visible";
 
 /** Listings anyone may see (drafts and not-for-sale items stay hidden). */
-const VISIBLE: ItemPrivacy[] = [
-  ItemPrivacy.PUBLIC,
-  ItemPrivacy.FOR_SALE,
-  ItemPrivacy.PRIVATE,
-  ItemPrivacy.TIER,
-];
+const VISIBLE = VISIBLE_LISTINGS;
 
 /** Everything a listing card needs. */
 export const listingCardSelect = {

@@ -7,7 +7,6 @@ import toast from "react-hot-toast";
 
 import { huntBounds } from "@wadzzo/geo/hunt-geometry";
 import { formatDistance } from "@wadzzo/platform/units";
-import { HUNT_MODE_LABEL } from "@wadzzo/schemas/hunt";
 import { Label } from "@wadzzo/ui/components/label";
 import { Button } from "@wadzzo/ui/poster/button";
 import {
@@ -123,8 +122,8 @@ function ReviewItem({ hunt: t }: { hunt: HuntView }) {
         <p className="text-muted-foreground text-xs">{t.creator.name}</p>
         <h3 className="font-hud text-lg font-semibold">{t.title}</h3>
         <p className="text-muted-foreground text-xs">
-          {HUNT_MODE_LABEL[t.mode]} · {t.spots.length} spots · {formatDistance(t.distanceMetres)} ·{" "}
-          {day(t.startDate)} to {day(t.endDate)}
+          {t.spots.length} spots · {formatDistance(t.distanceMetres)} · {day(t.startDate)} to{" "}
+          {day(t.endDate)}
         </p>
         {t.description && <p className="mt-2 text-sm">{t.description}</p>}
         <div className="mt-3 flex gap-3">

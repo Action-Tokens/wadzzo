@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Db } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { platformBranding } from "@wadzzo/platform/branding";
-import { HUNT_MODE_LABEL, MAX_HUNT_TITLE, type HuntMode } from "@wadzzo/schemas/hunt";
+import { MAX_HUNT_TITLE } from "@wadzzo/schemas/hunt";
 
 import { chatModel } from "@wadzzo/ai";
 
@@ -26,7 +26,7 @@ export async function assistHunt(
   db: Db,
   userId: string,
   creatorId: string,
-  input: { spots: { title: string; lat: number; lng: number }[]; mode: HuntMode; title?: string },
+  input: { spots: { title: string; lat: number; lng: number }[]; title?: string },
 ): Promise<HuntAssist> {
   const brand = await db.creator.findUnique({
     where: { id: creatorId },
@@ -39,7 +39,7 @@ export async function assistHunt(
     const out = await chatModel(ai)
       .withStructuredOutput(answer, { name: "hunt", strict: true })
       .invoke([
-        new SystemMessage(`You write the text for a brand's treasure hunt on ${platformBranding.name}: fans ${HUNT_MODE_LABEL[input.mode].toLowerCase()} from spot to spot with their phone camera and collect a piece of a puzzle at each.
+        new SystemMessage(`You write the text for a brand's treasure hunt on ${platformBranding.name}: fans walk from spot to spot with their phone camera and collect a piece of a puzzle at each.
 ${brand ? `The brand is "${brand.name}"${brand.bio ? ` — ${brand.bio.slice(0, 300)}` : ""}.` : ""}
 Return a short inviting hunt name (${MAX_HUNT_TITLE} characters at most, it is written on a map), a two or three sentence description, and exactly one clue per spot in order (what to look for there, under 120 characters).
 Rules: write in the language the spot names are in; be specific, no filler, no hashtags or emoji; never invent prices, opening hours, addresses or rewards.`),

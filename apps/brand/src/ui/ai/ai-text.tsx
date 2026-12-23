@@ -11,7 +11,7 @@ import {
   Maximize2,
   Undo2,
 } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import {
@@ -28,6 +28,7 @@ import { api } from "~/utils/api";
 
 import { AiCostNote, AiQuota, htmlToText, useAiCost } from "./shared";
 import { aiErrorToast } from "./ai-errors";
+import { AiInBox } from "./in-box";
 
 type Mode = "write" | "improve" | "shorter" | "longer" | "fun" | "professional";
 const REWRITES: { mode: Mode; label: string; icon: typeof PenLine }[] = [
@@ -77,6 +78,7 @@ export function AiTextButton({
     },
   });
   const empty = (format === "html" ? htmlToText(value) : value.trim()).length === 0;
+  const inBox = useContext(AiInBox);
 
   const run = (mode: Mode) => {
     setPrevious(value);
@@ -90,6 +92,90 @@ export function AiTextButton({
       context: context ?? {},
     });
   };
+
+  const undo = () => {
+    if (previous === null) return;
+    onChange(previous);
+    setPrevious(null);
+  };
+
+  const menu = (
+    <DropdownMenuContent align="end" className="w-60">
+      {/* Two lines: what the menu does, then the day's AI use, never squeezed side by side. */}
+      <DropdownMenuLabel className="grid justify-items-start gap-1.5 py-2 text-xs font-normal">
+        <span className="text-foreground font-semibold">Rewrite the {field}</span>
+        <AiQuota kind="text" className="max-w-full text-[10px]" />
+      </DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      {REWRITES.map((r) => (
+        <DropdownMenuItem key={r.mode} onSelect={() => run(r.mode)}>
+          <r.icon className="text-muted-foreground size-4" /> {r.label}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => run("write")}>
+        <PenLine className="text-muted-foreground size-4" /> Write a new one
+      </DropdownMenuItem>
+      {previous !== null && (
+        <DropdownMenuItem onSelect={undo}>
+          <Undo2 className="text-muted-foreground size-4" /> Undo the last change
+        </DropdownMenuItem>
+      )}
+    </DropdownMenuContent>
+  );
+
+  // Inside the box: small, so it never covers the text (the box keeps room for it).
+  if (inBox) {
+    const pill =
+      "bg-primary/10 text-primary hover:bg-primary/20 inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-70";
+    const round =
+      "bg-primary/10 text-primary hover:bg-primary/20 inline-flex size-7 items-center justify-center rounded-full transition-colors disabled:opacity-70";
+    const canUndo = previous !== null && !write.isPending;
+    return (
+      <div
+        data-ai={empty || write.isPending ? "wide" : canUndo ? "two" : "one"}
+        className={cn("flex items-center gap-1", className)}
+      >
+        <AiCostNote target={cost.target} done="Written with AI" toastOnly />
+        {write.isPending ? (
+          <span className={pill} role="status">
+            <Loader2 className="size-3.5 animate-spin" /> Writing…
+          </span>
+        ) : empty ? (
+          <button type="button" className={pill} onClick={() => run("write")}>
+            <PenLine className="size-3.5" /> Write with AI
+          </button>
+        ) : (
+          <>
+            {canUndo && (
+              <button
+                type="button"
+                className={round}
+                onClick={undo}
+                aria-label="Undo the AI change"
+                title="Undo the AI change"
+              >
+                <Undo2 className="size-3.5" />
+              </button>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={round}
+                  aria-label={`Rewrite the ${field} with AI`}
+                  title="Rewrite with AI"
+                >
+                  <Sparkles className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              {menu}
+            </DropdownMenu>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={cn("flex items-center gap-1", className)}>
@@ -143,24 +229,11 @@ export function AiTextButton({
               <ChevronDown className="size-3 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuLabel className="flex items-center justify-between text-xs font-normal">
-              Rewrite {field}
-              <AiQuota kind="text" className="text-[10px]" />
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {REWRITES.map((r) => (
-              <DropdownMenuItem key={r.mode} onSelect={() => run(r.mode)}>
-                <r.icon className="text-muted-foreground size-4" /> {r.label}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => run("write")}>
-              <PenLine className="text-muted-foreground size-4" /> Write a new one
-            </DropdownMenuItem>
-          </DropdownMenuContent>
+          {menu}
         </DropdownMenu>
       )}
     </div>
   );
 }
+/** Marks it for `Field`, which then puts it inside the text box. */
+AiTextButton.inBox = true;

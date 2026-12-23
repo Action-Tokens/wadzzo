@@ -294,7 +294,8 @@ export const shopRouter = createTRPCRouter({
   myAssets: creatorProcedure.query(async ({ ctx }) => {
     const shopAsset = await ctx.db.asset.findMany({
       where: { creatorId: ctx.session.user.id },
-      select: { code: true, issuer: true, thumbnail: true, id: true },
+      // `limit`: copies that may ever exist (null = no cap), for a hunt reward's claim limit.
+      select: { code: true, issuer: true, thumbnail: true, id: true, limit: true },
     });
 
     const pageAsset = await ctx.db.creatorPageAsset.findUnique({

@@ -15,7 +15,7 @@ const hunt: FanHunt = {
   coverImage: "https://x/c.jpg",
   mapImage: "https://x/m.jpg",
   map: { start: { lat: 1, lng: 2 }, bends: [], drawings: [], title: "The Lost Harbour" },
-  mode: "WALK",
+  order: "ORDERED",
   path: [],
   distanceMetres: 100,
   estMinutes: 7,
@@ -94,6 +94,10 @@ describe("mobile /trails (kept for installed apps)", () => {
       complete: false,
     });
     expect(t.order).toBe("ORDERED");
+  });
+
+  it("tells the app a hunt fans may collect in any order", () => {
+    expect(toMobileTrail({ ...hunt, order: "ANY" }).order).toBe("ANY");
   });
 
   it.each([

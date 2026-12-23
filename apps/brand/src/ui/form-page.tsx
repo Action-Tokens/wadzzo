@@ -1,14 +1,23 @@
 "use client";
 
-import { X, type LucideIcon } from "lucide-react";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Loader2, X, type LucideIcon } from "lucide-react";
+import {
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { cn } from "@wadzzo/ui/lib/cn";
 import { Button } from "@wadzzo/ui/poster/button";
 import { PageHeader } from "@wadzzo/ui/poster/page-header";
-import { Tabs, TabsList, TabsTrigger } from "@wadzzo/ui/poster/tabs";
-
+import { AiInBox } from "./ai/in-box";
+import { fieldState } from "./field-state";
 import { useFormCard } from "./form-card";
+import { canOpenStep, justOpened, progressText, stepNav, type Step } from "./steps";
 
 /** The tab showing in a map card (null: the card has no tabs, everything shows). */
 const CardTabContext = createContext<string | null>(null);
@@ -43,6 +52,8 @@ export function FormPage({
   icon: Icon,
   cardTabs,
   cardHeaderAction,
+  validateStep,
+  saveOnEveryStep,
   back,
   aside,
   actions,
@@ -60,6 +71,13 @@ export function FormPage({
   cardTabs?: { id: string; label: string }[];
   /** In a map card, a small control beside the close button (the template picker). */
   cardHeaderAction?: ReactNode;
+  /**
+   * In a map card: checks the boxes on one step before Next moves on (react-hook-form
+   * `trigger` on that step's fields). Without it Next always moves on; Create still checks all.
+   */
+  validateStep?: (stepId: string) => Promise<boolean>;
+  /** In a map card: show the actions on every step, not only the last (edit panels). */
+  saveOnEveryStep?: boolean;
   back: { href: string; label: string };
   aside?: ReactNode;
   actions: ReactNode;
@@ -75,6 +93,8 @@ export function FormPage({
         icon={Icon}
         tabs={cardTabs}
         headerAction={cardHeaderAction}
+        validateStep={validateStep}
+        saveOnEveryStep={saveOnEveryStep}
         actions={actions}
         onSubmit={onSubmit}
         onClose={card.onClose}
@@ -107,10 +127,11 @@ export function FormPage({
 }
 
 /**
- * A form as a floating panel on the base map, laid out like the hunt builder: header, tabs,
- * the tab's fields scrolling, the actions below. The page's side column (map, summary) is left
- * out: the base map is right there. Every tab stays mounted (only hidden), so nothing typed is
- * lost; when Save finds a problem on another tab, that tab opens.
+ * A form as a floating panel on the base map, step by step: header, the step bar, the step's
+ * fields scrolling, then Back / Next. The form's own actions (Create, Save draft) show on the
+ * last step, or on every step for an edit panel (`saveOnEveryStep`). Every step stays mounted
+ * (only hidden), so nothing typed is lost; when Create finds a problem on another step, that
+ * step opens.
  *
  * The scroll area is `relative` so hidden absolutely-placed inputs (native selects, file
  * inputs) stay inside it instead of stretching the page, and `overscroll-contain` keeps a
@@ -122,6 +143,8 @@ function FormCardLayout({
   icon: Icon,
   tabs,
   headerAction,
+  validateStep,
+  saveOnEveryStep,
   actions,
   onSubmit,
   onClose,
@@ -130,35 +153,83 @@ function FormCardLayout({
   title: string;
   description?: string;
   icon?: LucideIcon;
-  tabs?: { id: string; label: string }[];
+  tabs?: Step[];
   headerAction?: ReactNode;
+  validateStep?: (stepId: string) => Promise<boolean>;
+  saveOnEveryStep?: boolean;
   actions: ReactNode;
   onSubmit?: (e: React.FormEvent) => void;
   onClose: () => void;
   children: ReactNode;
 }) {
   const [tab, setTab] = useState(tabs?.[0]?.id ?? null);
+  // An edit panel's steps are all filled in already: every one opens straight away.
+  const [reached, setReached] = useState(
+    (saveOnEveryStep ? tabs?.[tabs.length - 1]?.id : tabs?.[0]?.id) ?? "",
+  );
+  const [checking, setChecking] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  const nav = tabs && tab ? stepNav(tabs, tab) : null;
+
+  // When the open step was opened: a double-click on Next must not press Create on the next one.
+  const openedAt = useRef<number | null>(null);
   const show = (id: string) => {
+    openedAt.current = Date.now();
     setTab(id);
+    if (tabs) setReached((r) => (canOpenStep(tabs, r, id) ? r : id));
     body.current?.scrollTo({ top: 0 });
   };
 
-  // After Save: if the problems are all on other tabs, open the first of them.
+  // Scroll to the first box with a problem on the open step.
+  const scrollToProblem = () => {
+    const root = body.current;
+    const first = root
+      ? [...root.querySelectorAll<HTMLElement>('[aria-invalid="true"], p.text-destructive')].find(
+          (el) => el.offsetParent !== null,
+        )
+      : undefined;
+    first?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (first instanceof HTMLInputElement || first instanceof HTMLTextAreaElement) first.focus();
+  };
+
+  const goNext = async () => {
+    if (!tab || !nav?.next) return;
+    setChecking(true);
+    const ok = await (validateStep?.(tab) ?? Promise.resolve(true)).catch(() => false);
+    setChecking(false);
+    if (ok) show(nav.next);
+    else window.setTimeout(scrollToProblem, 60);
+  };
+
+  // After Create: if the problems are all on other steps, open the first of them.
   const openProblemTab = () => {
     const root = body.current;
     if (!root || !tabs) return;
     const errors = [...root.querySelectorAll<HTMLElement>("p.text-destructive")];
     const tabOf = (el: HTMLElement) =>
       el.closest<HTMLElement>("[data-card-tab]")?.dataset.cardTab ?? null;
-    if (!errors.length || errors.some((el) => tabOf(el) === tab || tabOf(el) === null)) return;
+    if (!errors.length) return;
+    if (errors.some((el) => tabOf(el) === tab || tabOf(el) === null)) return scrollToProblem();
     const first = tabOf(errors[0]!);
-    if (first) show(first);
+    if (first) {
+      show(first);
+      window.setTimeout(scrollToProblem, 60);
+    }
   };
 
   return (
     <form
       onSubmit={(e) => {
+        if (justOpened(openedAt.current, Date.now())) {
+          e.preventDefault();
+          return;
+        }
+        // Enter in a box before the last step means Next, not Create.
+        if (nav && !nav.isLast && !saveOnEveryStep) {
+          e.preventDefault();
+          void goNext();
+          return;
+        }
         onSubmit?.(e);
         // Validation is async: look once the messages have rendered.
         window.setTimeout(openProblemTab, 120);
@@ -186,18 +257,6 @@ function FormCardLayout({
         )}
       </div>
 
-      {tabs && tab && (
-        <Tabs value={tab} onValueChange={show}>
-          <TabsList size="sm" className="mx-3 mt-3 flex w-[calc(100%-1.5rem)]">
-            {tabs.map((t) => (
-              <TabsTrigger key={t.id} value={t.id}>
-                {t.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      )}
-
       <CardTabContext.Provider value={tabs ? tab : null}>
         <div
           ref={body}
@@ -207,10 +266,148 @@ function FormCardLayout({
         </div>
       </CardTabContext.Provider>
 
-      <div className="border-foreground/10 flex items-center justify-end gap-1.5 border-t-2 p-3 [&_button]:h-8 [&_button]:px-3 [&_button]:text-xs">
-        {actions}
-      </div>
+      <StepFooter
+        isFirst={nav?.isFirst ?? true}
+        isLast={nav?.isLast ?? true}
+        onBack={() => nav?.prev && show(nav.prev)}
+        onNext={() => void goNext()}
+        nextBusy={checking}
+        saveOnEveryStep={saveOnEveryStep}
+        actions={actions}
+        progress={
+          tabs && tab ? (
+            <StepProgress steps={tabs} current={tab} reached={reached} onOpen={show} />
+          ) : null
+        }
+      />
     </form>
+  );
+}
+
+/**
+ * Where a step-by-step panel is, at its bottom above Back / Next: one segment per step, filled up
+ * to the open one, with the step's name under it. A finished step's segment opens it again.
+ */
+export function StepProgress({
+  steps,
+  current,
+  reached,
+  onOpen,
+}: {
+  steps: Step[];
+  current: string;
+  reached: string;
+  onOpen: (id: string) => void;
+}) {
+  const nav = stepNav(steps, current);
+  return (
+    <nav aria-label="Steps">
+      <p className="sr-only" aria-live="polite">
+        {progressText(steps, current)}
+      </p>
+      <ol className="flex gap-1.5">
+        {steps.map((s, i) => {
+          const here = i === nav.index;
+          const done = i < nav.index;
+          const open = !here && canOpenStep(steps, reached, s.id);
+          return (
+            <li key={s.id} className="min-w-0 flex-1">
+              <button
+                type="button"
+                disabled={!open}
+                aria-current={here ? "step" : undefined}
+                aria-label={`Step ${i + 1}: ${s.label}`}
+                onClick={() => onOpen(s.id)}
+                className="group focus-visible:ring-primary/40 flex w-full flex-col items-stretch gap-1.5 rounded-md pt-1 text-left outline-none focus-visible:ring-2 disabled:cursor-default"
+              >
+                <span
+                  className={cn(
+                    "h-1.5 rounded-full transition-colors duration-300 motion-reduce:transition-none",
+                    here || done ? "bg-primary" : "bg-foreground/10",
+                    open && "group-hover:bg-primary/70",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "truncate text-[11px] leading-none transition-colors",
+                    here
+                      ? "text-foreground font-semibold"
+                      : done || open
+                        ? "text-muted-foreground group-hover:text-foreground"
+                        : "text-muted-foreground/60",
+                  )}
+                >
+                  {s.label}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+/**
+ * The bottom of a step-by-step panel: Back and Next, and the panel's own actions on the last step
+ * (or on every step with `saveOnEveryStep`). Buttons marked `data-cancel` are left out: the X
+ * and Back already do that.
+ */
+export function StepFooter({
+  isFirst,
+  isLast,
+  onBack,
+  onNext,
+  nextBusy,
+  saveOnEveryStep,
+  actions,
+  progress,
+}: {
+  isFirst: boolean;
+  isLast: boolean;
+  onBack: () => void;
+  onNext: () => void;
+  nextBusy?: boolean;
+  saveOnEveryStep?: boolean;
+  actions: ReactNode;
+  /** The step bar (StepProgress), shown above the buttons. */
+  progress?: ReactNode;
+}) {
+  const showActions = isLast || saveOnEveryStep;
+  return (
+    <div className="border-foreground/10 space-y-3 border-t-2 p-3">
+      {progress}
+      {/* One row, always in the same places: Back (an arrow) on the left, the main button on
+          the right, a second one (Save draft, Save as template) just before it. Nothing wraps. */}
+      <div className="flex items-center gap-2 [&_button]:h-8 [&_button]:text-xs [&_button]:whitespace-nowrap">
+        {!isFirst && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Back"
+            title="Back"
+            className="w-8 shrink-0"
+            onClick={onBack}
+          >
+            <ChevronLeft />
+          </Button>
+        )}
+        <div className="ml-auto flex min-w-0 items-center justify-end gap-1.5 [&_[data-cancel]]:hidden [&>button]:px-3">
+          {showActions && actions}
+          {!isLast && (
+            <Button
+              type="button"
+              variant={saveOnEveryStep ? "outline" : "default"}
+              disabled={nextBusy}
+              onClick={onNext}
+            >
+              Next {nextBusy ? <Loader2 className="animate-spin" /> : <ChevronRight />}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -272,13 +469,53 @@ export function FormSection({
   );
 }
 
-/** Label + control + error, the same everywhere. */
+/**
+ * The boxes inside a Field (not checkboxes, radios or file pickers), by tone. Written out in full
+ * so Tailwind finds the classes.
+ */
+const TONE = {
+  required:
+    "[&_:is(textarea,[data-slot=select-trigger],input:not([type=checkbox]):not([type=radio]):not([type=file]))]:border-foreground/40",
+  optional: "",
+  invalid:
+    "[&_:is(textarea,[data-slot=select-trigger],input:not([type=checkbox]):not([type=radio]):not([type=file]))]:border-destructive [&_:is(textarea,[data-slot=select-trigger],input:not([type=checkbox]):not([type=radio]):not([type=file]))]:ring-3 [&_:is(textarea,[data-slot=select-trigger],input:not([type=checkbox]):not([type=radio]):not([type=file]))]:ring-destructive/15",
+} as const;
+
+/**
+ * Two boxes side by side whose boxes line up even when one label wraps onto a second line: each
+ * `Field` (a direct child) shares the row's label, box and hint rows, labels sitting on the box.
+ */
+export const FIELD_ROW =
+  "grid grid-cols-2 items-start gap-x-3 gap-y-1.5 [&>[data-field]]:row-span-3 [&>[data-field]]:grid [&>[data-field]]:grid-rows-subgrid [&>[data-field]]:gap-y-0 [&>[data-field]]:space-y-0 [&>[data-field]>:first-child]:items-end";
+
+/**
+ * Room inside a box for an AI button sitting in it: a single line keeps its text clear of the
+ * button on the right (more for the wide "Write with AI" pill), a text area of the row at the
+ * bottom.
+ */
+const AI_ROOM =
+  "relative [&_input]:pr-11 [&:has([data-ai=two])_input]:pr-[4.75rem] [&:has([data-ai=wide])_input]:pr-[8.25rem] [&_textarea]:pb-10";
+
+/** An AI text button (marked `inBox`) for plain text goes inside the box, not beside the label. */
+function sitsInBox(action: ReactNode) {
+  if (!isValidElement(action)) return false;
+  const type = action.type as { inBox?: boolean };
+  const props = action.props as { format?: string };
+  return type.inBox === true && props.format !== "html";
+}
+
+/**
+ * Label + control + error, the same everywhere. A required box has a strong border and a
+ * "Required" tag; an optional one is light with "(optional)"; one with a problem turns red with
+ * the message under it. Pass `optional={false}` for a control that always has a value.
+ */
 export function Field({
   label,
   htmlFor,
   error,
   hint,
   required,
+  optional,
   action,
   children,
 }: {
@@ -287,22 +524,65 @@ export function Field({
   error?: string;
   hint?: ReactNode;
   required?: boolean;
+  /** Defaults to `!required`. */
+  optional?: boolean;
   /** Shown at the end of the label row (e.g. the AI button). */
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const { tag, tone } = fieldState({ required, optional, error });
+  const inBox = sitsInBox(action);
+
+  // Screen readers (and the step check's scroll) learn the box has a problem.
+  useEffect(() => {
+    const el = htmlFor ? document.getElementById(htmlFor) : null;
+    if (!el) return;
+    if (error) el.setAttribute("aria-invalid", "true");
+    else el.removeAttribute("aria-invalid");
+  }, [htmlFor, error]);
+
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5" data-field data-tone={tone}>
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <label htmlFor={htmlFor} className="text-sm font-medium">
+        <label htmlFor={htmlFor} className="text-sm leading-snug font-medium">
           {label}
-          {required && <span className="text-destructive ml-0.5">*</span>}
+          {tag === "Required" ? (
+            <span
+              className={cn(
+                "ml-1.5 inline-block rounded-full px-1.5 py-px align-[1px] text-[10px] leading-tight font-semibold tracking-wide whitespace-nowrap uppercase",
+                tone === "invalid"
+                  ? "bg-destructive/10 text-destructive"
+                  : "bg-foreground/8 text-foreground/70",
+              )}
+            >
+              Required
+            </span>
+          ) : tag ? (
+            <span className="text-muted-foreground ml-1 text-xs font-normal whitespace-nowrap">
+              {tag}
+            </span>
+          ) : null}
         </label>
-        {action}
+        {!inBox && action}
       </div>
-      {children}
+      {inBox ? (
+        <div className={cn(TONE[tone], AI_ROOM)}>
+          {children}
+          {/* Bottom-right of a text area; centred in a one-line box. */}
+          <div
+            data-ai-slot
+            className="absolute right-1.5 bottom-1.5 z-10 [:not(:has(textarea))>&]:top-1/2 [:not(:has(textarea))>&]:bottom-auto [:not(:has(textarea))>&]:-translate-y-1/2"
+          >
+            <AiInBox.Provider value={true}>{action}</AiInBox.Provider>
+          </div>
+        </div>
+      ) : (
+        <div className={TONE[tone]}>{children}</div>
+      )}
       {error ? (
-        <p className="text-destructive text-xs">{error}</p>
+        <p className="text-destructive text-xs" role="alert">
+          {error}
+        </p>
       ) : hint ? (
         <p className="text-muted-foreground text-xs">{hint}</p>
       ) : null}

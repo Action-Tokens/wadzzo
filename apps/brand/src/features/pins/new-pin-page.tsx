@@ -69,6 +69,7 @@ import { pinFormToTemplate, templateToPinForm, type PinFormLike } from "./templa
 import { SaveTemplateDialog } from "./templates/save-template-dialog";
 import { TemplatePicker, type PinTemplateRow, type TemplateRow } from "./templates/template-picker";
 import { RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
+import { PIN_STEP_FIELDS, type StepId } from "./step-fields";
 
 const toInput = (d?: Date) => {
   if (!d) return "";
@@ -418,7 +419,12 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
 
   const actions = editing ? (
     <>
-      <Button type="button" variant="ghost" onClick={() => router.push("/pins/templates")}>
+      <Button
+        data-cancel
+        type="button"
+        variant="ghost"
+        onClick={() => router.push("/pins/templates")}
+      >
         Cancel
       </Button>
       <Button type="submit" disabled={updateTemplate.isPending}>
@@ -429,6 +435,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
   ) : (
     <>
       <Button
+        data-cancel
         type="button"
         variant="ghost"
         onClick={() => (card ? card.onClose() : router.push("/pins"))}
@@ -513,12 +520,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
   );
 
   const linkField = (
-    <Field
-      label="Link"
-      htmlFor="url"
-      error={errors.url?.message}
-      hint="Optional — where the pin sends fans."
-    >
+    <Field label="Link" htmlFor="url" error={errors.url?.message} hint="Where the pin sends fans.">
       <Input
         id="url"
         type="url"
@@ -613,6 +615,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         }}
         actions={actions}
         cardTabs={CARD_TABS}
+        validateStep={(id) => methods.trigger([...PIN_STEP_FIELDS[id as StepId]] as never)}
         cardHeaderAction={editing || brand ? undefined : templatePicker}
         aside={
           <>

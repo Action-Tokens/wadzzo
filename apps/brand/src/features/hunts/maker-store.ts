@@ -7,7 +7,7 @@ import type { DrawingKind, HuntBend, HuntDrawing } from "@wadzzo/geo/hunt-paper"
 import type { LatLng } from "@wadzzo/geo/map-geometry";
 import {
   MAX_HUNT_SPOTS,
-  type HuntMode,
+  type HuntOrder,
   type HuntRewardInput,
   type HuntStatus,
   type SaveHuntInput,
@@ -37,7 +37,8 @@ export type HuntDraft = {
   title: string;
   description: string;
   coverImage: string | null;
-  mode: HuntMode;
+  /** Whether fans must find the spots in order, or may collect them in any order. */
+  order: HuntOrder;
   startDate: Date;
   endDate: Date;
   start: LatLng | null;
@@ -73,7 +74,7 @@ export function newDraft(): HuntDraft {
     title: "",
     description: "",
     coverImage: null,
-    mode: "WALK",
+    order: "ORDERED",
     startDate,
     endDate: new Date(startDate.getTime() + MONTH),
     start: null,
@@ -92,7 +93,7 @@ export function toDraft(h: HuntView): HuntDraft {
     title: h.title,
     description: h.description ?? "",
     coverImage: h.coverImage,
-    mode: h.mode,
+    order: h.order,
     startDate: new Date(h.startDate),
     endDate: new Date(h.endDate),
     start: h.map?.start ?? null,
@@ -128,7 +129,7 @@ export function toInput(
     title: d.title.trim() || "Untitled hunt",
     description: d.description.trim() || null,
     coverImage: d.coverImage,
-    mode: d.mode,
+    order: d.order,
     startDate: d.startDate,
     endDate: d.endDate,
     spots: d.spots.map((s, i) => ({
@@ -267,7 +268,6 @@ type MakerState = {
     key: string,
     patch: Partial<Pick<DraftSpot, "title" | "image" | "clue" | "look">>,
   ) => void;
-  lookForAll: (look: PinLookValue) => void;
   undo: () => void;
   redo: () => void;
   /** After a save of `sent`: the server's ids. Anything typed meanwhile is kept, unsaved. */
@@ -310,11 +310,6 @@ export const useHuntMaker = create<MakerState>((set) => ({
         ...s.draft,
         spots: s.draft.spots.map((x) => (x.key === key ? { ...x, ...patch } : x)),
       },
-      clean: false,
-    })),
-  lookForAll: (look) =>
-    set((s) => ({
-      draft: { ...s.draft, spots: s.draft.spots.map((x) => ({ ...x, look })) },
       clean: false,
     })),
   undo: () =>

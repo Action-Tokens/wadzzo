@@ -27,7 +27,6 @@ const SELECT = {
   coverImage: true,
   huntMap: true,
   mapImage: true,
-  mode: true,
   order: true,
   path: true,
   distanceMetres: true,
@@ -111,7 +110,8 @@ async function fanHunt(db: Db, row: Row, userId: string | null) {
     map: map?.start
       ? { title: row.title, start: map.start, bends: map.bends, drawings: map.drawings }
       : null,
-    mode: row.mode,
+    /** In order, or any order: each spot's `lockReason` already follows it. */
+    order: row.order === "ANY" ? ("ANY" as const) : ("ORDERED" as const),
     path: readPath(row.path),
     distanceMetres: row.distanceMetres,
     estMinutes: row.estMinutes,
@@ -283,6 +283,8 @@ export const huntsRouter = createTRPCRouter({
           title: true,
           path: true,
           huntMap: true,
+          coverImage: true,
+          creator: { select: { profileUrl: true } },
           stops: {
             orderBy: { position: "asc" },
             select: {
@@ -305,6 +307,8 @@ export const huntsRouter = createTRPCRouter({
         title: t.title,
         path: readPath(t.path),
         start: readHuntMap(t.huntMap)?.start ?? null,
+        /** What each spot's puzzle piece is cut from: the cover, or the brand's picture. */
+        picture: t.coverImage ?? imageOrPlatformUrl(t.creator.profileUrl),
         spots: t.stops.map((s) => ({
           position: s.position,
           /** The pin on the map that is this spot. */

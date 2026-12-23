@@ -29,8 +29,16 @@ const name = z
     message: "That name isn't allowed",
   });
 
-/** Who can see / buy it in the store: everyone, followers, or a membership tier. */
-const access = z.union([z.literal("public"), z.literal("private"), z.string().regex(/^\d+$/)]);
+/**
+ * Who can see / buy it in the store: everyone, followers, or a membership tier. "notForSale" is a
+ * hunt reward made in the hunt's reward step: only finishing the hunt gives it.
+ */
+const access = z.union([
+  z.literal("public"),
+  z.literal("private"),
+  z.literal("notForSale"),
+  z.string().regex(/^\d+$/),
+]);
 
 const createInput = z.object({
   name,
@@ -54,7 +62,9 @@ const privacyOf = (a: z.infer<typeof access>) =>
     ? { privacy: "PUBLIC" as const }
     : a === "private"
       ? { privacy: "PRIVATE" as const }
-      : { privacy: "TIER" as const, tierId: Number(a) };
+      : a === "notForSale"
+        ? { privacy: "NOT_FOR_SALE" as const }
+        : { privacy: "TIER" as const, tierId: Number(a) };
 
 /** A brand's own items: create (lazy mint), confirm the creation transaction, edit. */
 export const itemRouter = createTRPCRouter({
@@ -73,7 +83,7 @@ export const itemRouter = createTRPCRouter({
       throw new AppError(ErrorCodes.VALIDATION_FAILED, {
         message: "You can't mint more than the supply.",
       });
-    if (input.access !== "public" && input.access !== "private") {
+    if (input.access !== "public" && input.access !== "private" && input.access !== "notForSale") {
       const tier = await ctx.db.subscription.findFirst({
         where: { id: Number(input.access), creatorId: ctx.session.user.id },
         select: { id: true },

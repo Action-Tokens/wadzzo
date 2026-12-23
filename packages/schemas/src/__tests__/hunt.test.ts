@@ -59,7 +59,11 @@ describe("saveHuntSchema", () => {
       map: { v: 1, start: null, bends: [], drawings: [] },
     });
     expect(h.spots).toEqual([]);
-    expect(h.mode).toBe("WALK");
+  });
+
+  it("keeps no way of getting around, and doesn't refuse an old app that sends one", () => {
+    const h = saveHuntSchema.parse({ ...base, mode: "DRIVE" });
+    expect("mode" in h).toBe(false);
   });
 
   it("refuses a name that doesn't fit on the map", () => {
@@ -80,6 +84,18 @@ describe("saveHuntSchema", () => {
     const map = (kind: string) => ({ ...base.map, drawings: [{ kind, at: { lat: 10, lng: 20 } }] });
     expect(saveHuntSchema.safeParse({ ...base, map: map("puzzle") }).success).toBe(true);
     expect(saveHuntSchema.safeParse({ ...base, map: map("dragon") }).success).toBe(false);
+  });
+
+  it("saves an old hunt with no spot order as in order", () => {
+    expect(saveHuntSchema.parse(base).order).toBe("ORDERED");
+  });
+
+  it("keeps a hunt fans can collect in any order", () => {
+    expect(saveHuntSchema.parse({ ...base, order: "ANY" }).order).toBe("ANY");
+  });
+
+  it("refuses a spot order it doesn't know", () => {
+    expect(saveHuntSchema.safeParse({ ...base, order: "RANDOM" }).success).toBe(false);
   });
 
   it("refuses an end before the start", () => {
@@ -152,6 +168,10 @@ describe("liveChangeProblem", () => {
     expect(change({ spots: live.spots.map((s) => ({ ...s, lat: s.lat + 0.01 })) })).toMatch(/live/);
     expect(change({ mapImage: "https://example.com/other.jpg" })).toMatch(/live/);
     expect(change({ startDate: new Date("2098-01-01T00:00:00Z") })).toMatch(/live/);
+  });
+
+  it("refuses a new spot order on a live hunt (fans may be halfway)", () => {
+    expect(change({ order: "ANY" })).toMatch(/live/);
   });
 
   it("keeps every spot's pin look, and takes a save that doesn't mention it", () => {

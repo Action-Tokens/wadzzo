@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { assertInPlatformScope, logAudit, platformScope } from "@wadzzo/platform/server";
-import { saveHuntSchema, HUNT_MODES, HUNT_STATUSES, MAX_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
+import { saveHuntSchema, HUNT_STATUSES, MAX_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 
 import { assertOwnerOrAdmin, resolveActingBrand } from "../../access";
 import { assistHunt } from "../../server/ai/hunt-assist";
@@ -87,7 +87,6 @@ export const huntRouter = createTRPCRouter({
     .input(
       z.object({
         creatorId: z.string().optional(),
-        mode: z.enum(HUNT_MODES).default("WALK"),
         title: z.string().max(80).optional(),
         spots: z
           .array(z.object({ title: z.string().max(120), lat: z.number(), lng: z.number() }))

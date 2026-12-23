@@ -433,8 +433,8 @@ function EventForm({ event }: { event: EditableEvent | null }) {
             required={!form.inPerson}
             hint={
               form.inPerson
-                ? "Optional — registration, tickets or a livestream."
-                : "Required for online events."
+                ? "Registration, tickets or a livestream."
+                : "Where fans join the online event."
             }
           >
             <Input

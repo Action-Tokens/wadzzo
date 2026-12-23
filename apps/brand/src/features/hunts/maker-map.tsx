@@ -7,8 +7,10 @@ import { Layer, Marker, Source, useMap, type MapRef } from "react-map-gl/mapbox"
 import { huntBounds } from "@wadzzo/geo/hunt-geometry";
 import { DRAWING_KINDS, huntSections, type DrawingKind } from "@wadzzo/geo/hunt-paper";
 import type { LatLng } from "@wadzzo/geo/map-geometry";
+import { cutPuzzle } from "@wadzzo/geo/puzzle";
 import { MAX_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 import { cn } from "@wadzzo/ui/lib/cn";
+import { PuzzlePieceMark } from "@wadzzo/ui/patterns/puzzle-piece";
 import { Button } from "@wadzzo/ui/poster/button";
 
 import {
@@ -24,6 +26,8 @@ import {
   type HuntDraft,
   type Picked,
 } from "./maker-store";
+import { api } from "~/utils/api";
+
 import { useMakerTool, type MakerTool } from "./maker-tool";
 import { Stamp } from "./paper-canvas";
 
@@ -95,6 +99,10 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
     [draft.start, draft.spots, draft.bends],
   );
   const pickedLine = picked?.kind === "line" ? picked.index : -1;
+  // Each spot is its piece of the puzzle: cut from the cover, or the brand's picture before one.
+  const me = api.fan.creator.meCreator.useQuery(undefined, { staleTime: 5 * 60_000 });
+  const puzzle = useMemo(() => cutPuzzle(Math.max(draft.spots.length, 1)), [draft.spots.length]);
+  const picture = draft.coverImage ?? me.data?.profileUrl ?? null;
 
   const dot = (p: NonNullable<Picked>, at: LatLng, label: string, children: ReactNode) => (
     <Dot
@@ -121,6 +129,7 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
             : undefined
       }
       raised={p.kind === "start" || p.kind === "spot"}
+      shape={p.kind === "spot" ? "piece" : "round"}
     >
       {children}
     </Dot>
@@ -168,9 +177,13 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
           { kind: "spot", index: i },
           s,
           i === end ? `Spot ${i + 1}, the end` : `Spot ${i + 1}`,
-          <Round className={i === end ? "bg-[#b3261e] text-white" : "bg-white text-[#4a2b12]"}>
-            {i === end ? <X className="size-5" strokeWidth={3.5} /> : i + 1}
-          </Round>,
+          <PuzzlePieceMark
+            piece={puzzle.pieces[i] ?? puzzle.pieces[0]!}
+            image={picture}
+            size={58}
+            badge={i === end ? <X className="size-3" strokeWidth={3.5} /> : i + 1}
+            badgeClassName={i === end ? "bg-[#b3261e]" : undefined}
+          />,
         ),
       )}
     </>
@@ -271,6 +284,7 @@ function Dot({
   picked,
   locked,
   raised,
+  shape,
   onPick,
   onDragStart,
   onDrag,
@@ -283,6 +297,8 @@ function Dot({
   picked: boolean;
   locked: boolean;
   raised: boolean;
+  /** A spot is a puzzle piece (a squarer outline when picked); the rest are round. */
+  shape: "round" | "piece";
   onPick: () => void;
   onDragStart: () => void;
   onDrag: (to: LatLng) => void;
@@ -334,7 +350,8 @@ function Dot({
         }}
         onKeyDown={onKeyDown}
         className={cn(
-          "block rounded-full outline-none focus-visible:ring-4 focus-visible:ring-[#ff9d1f]",
+          "block outline-none focus-visible:ring-4 focus-visible:ring-[#ff9d1f]",
+          shape === "piece" ? "rounded-lg" : "rounded-full",
           !locked && (dragging ? "cursor-grabbing" : "cursor-grab"),
           picked && "ring-4 ring-[#ff9d1f]",
         )}

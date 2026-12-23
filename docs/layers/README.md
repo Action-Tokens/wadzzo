@@ -32,7 +32,7 @@ A map layer groups a brand's drops by kind (Hospitals, Schools, Sports…) so fa
 - **New layer** is at the foot of the panel. The panel also has 2D / 3D. It steps aside while a form card, Hunt mode or hotspot drawing uses the left side.
 - **Admins** (Admin › All maps): pick a brand, and the map is the brand's own Map acting for it: its pins, hotspots, hunts and layers (create, edit, delete), floating cards that create for it (pins through the admin create, approved straight away), and hunts built for it. Templates stay the signed-in brand's own, so they aren't offered there.
 - **Forms open as floating cards** on the left of the map, like the hunt builder, instead of going to a new page:
-  - Click the map (or **New pin**, or a searched place's drop button): a new-pin card. While it's open, a map click moves the pin.
+  - Click the map (or **New pin**, or a searched place's drop button): a new-pin card. While it's open, a map click moves the pin. The card is in steps (Details, Look, Collect, Schedule) with Back / Next; see "Step panels" in [`docs/hunts/README.md`](../hunts/README.md#step-panels).
   - Draw a hotspot: a new-hotspot card. A hotspot template still opens its page.
   - **Edit** in a pin's or hotspot's details: an edit card. A map click moves a pin being edited.
   - A new-pin card starts from the last pin made in a card (all but its spot and layer), with **Clear** to start blank. This is kept for the session only.

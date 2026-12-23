@@ -478,7 +478,7 @@ function HotspotForm({
             label="Link"
             htmlFor="url"
             error={errors.url?.message}
-            hint="Optional — where the pin sends fans."
+            hint="Where the pin sends fans."
           >
             <Input id="url" type="url" placeholder="https://example.com" {...register("url")} />
           </Field>

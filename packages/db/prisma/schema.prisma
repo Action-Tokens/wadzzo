@@ -1907,7 +1907,6 @@ model Hunt {
     description String?
     coverImage  String?
 
-    mode  String  @default("WALK") // WALK | BIKE | DRIVE
     order String  @default("ORDERED") // ORDERED | ANY
     color String?
 

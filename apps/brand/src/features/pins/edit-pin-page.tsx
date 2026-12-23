@@ -35,6 +35,7 @@ import {
   type PinLookValue,
 } from "./look/pin-look-section";
 import { LayerField } from "./layers/layer-field";
+import { EDIT_PIN_STEP_FIELDS, type StepId } from "./step-fields";
 
 type EditForm = z.infer<typeof updateMapFormSchema>;
 
@@ -181,6 +182,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
   const actions = (
     <>
       <Button
+        data-cancel
         type="button"
         variant="ghost"
         onClick={() => (card ? card.onClose() : router.push(backHref))}
@@ -210,6 +212,8 @@ function EditPinForm({ pin }: { pin: Pin }) {
         onSubmit={(e) => void onSubmit(e)}
         actions={actions}
         cardTabs={CARD_TABS}
+        validateStep={(id) => methods.trigger([...EDIT_PIN_STEP_FIELDS[id as StepId]] as never)}
+        saveOnEveryStep
         aside={
           <FormSection
             title="Location"
@@ -291,7 +295,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
             label="Link"
             htmlFor="url"
             error={errors.url?.message}
-            hint="Optional — where the pin sends fans."
+            hint="Where the pin sends fans."
           >
             <Input
               id="url"

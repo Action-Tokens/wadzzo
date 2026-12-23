@@ -59,16 +59,9 @@ export function pathMetres(sections: HuntSection[]): number {
   return sections.reduce((sum, s) => sum + sectionMetres(s), 0);
 }
 
-/**
- * About how long a path takes, in minutes: walking (~4.8 km/h), hiking (~3 km/h, for slopes
- * and rough ground), cycling or driving pace.
- */
-export function estimateMinutes(
-  metres: number,
-  mode: "WALK" | "HIKE" | "BIKE" | "DRIVE" = "WALK",
-): number {
-  const metresPerMinute = { WALK: 80, HIKE: 50, BIKE: 250, DRIVE: 500 }[mode] ?? 80;
-  return Math.max(1, Math.round(metres / metresPerMinute));
+/** About how long a path takes to walk, in minutes (~4.8 km/h): hunts are walked. */
+export function estimateMinutes(metres: number): number {
+  return Math.max(1, Math.round(metres / 80));
 }
 
 /**
@@ -88,9 +81,7 @@ export function joinSections(sections: HuntSection[]): [number, number][] | null
 }
 
 /** Hunts as a GeoJSON collection for a map source: one line per hunt, styled by its properties. */
-export function huntsToFeatures(
-  hunts: HuntLine[],
-): FeatureCollection<LineString, HuntLineProps> {
+export function huntsToFeatures(hunts: HuntLine[]): FeatureCollection<LineString, HuntLineProps> {
   const features: Feature<LineString, HuntLineProps>[] = [];
   for (const t of hunts) {
     const coordinates = joinSections(t.sections);

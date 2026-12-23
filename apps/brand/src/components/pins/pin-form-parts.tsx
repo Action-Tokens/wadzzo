@@ -54,7 +54,7 @@ import {
   pinKindChoices,
   pinTypeLabel,
 } from "@wadzzo/schemas/pin-kind";
-import { Field } from "~/ui/form-page";
+import { FIELD_ROW, Field } from "~/ui/form-page";
 import { RadiusInput, RadiusUnit } from "./radius-input";
 import { aiErrorToast } from "~/ui/ai/ai-errors";
 import { AiCostNote, useAiCost } from "~/ui/ai/shared";
@@ -221,103 +221,105 @@ export function CollectionInputs({
 
   const paired = tier !== undefined;
   const tokenField = (
-    <div className="min-w-0 space-y-2">
-      <Label className="text-sm font-medium">Choose Token</Label>
-      <Controller
-        name="token"
-        control={control}
-        render={({ field }) => (
-          <Select
-            onValueChange={(value) => {
-              const selectedAssetId = Number(value);
-              field.onChange(selectedAssetId === NO_ASSET ? undefined : selectedAssetId);
+    <Field label="Token">
+      <div className="space-y-2">
+        <Controller
+          name="token"
+          control={control}
+          render={({ field }) => (
+            <Select
+              onValueChange={(value) => {
+                const selectedAssetId = Number(value);
+                field.onChange(selectedAssetId === NO_ASSET ? undefined : selectedAssetId);
 
-              if (selectedAssetId === NO_ASSET) {
-                setSelectedToken(undefined);
-                setRemainingBalance(0);
-                return;
-              }
-
-              if (selectedAssetId === PAGE_ASSET_NUM) {
-                const pageAsset = assetsQuery.data?.pageAsset;
-                if (pageAsset) {
-                  const bal = getAssetBalance({
-                    code: pageAsset.code,
-                    issuer: pageAsset.issuer,
-                  });
-                  setSelectedToken({
-                    bal,
-                    code: pageAsset.code,
-                    issuer: pageAsset.issuer,
-                    id: PAGE_ASSET_NUM,
-                    thumbnail: pageAsset.thumbnail ?? "",
-                  });
-                  setRemainingBalance(bal);
-                } else {
-                  toast.error("No page asset found");
+                if (selectedAssetId === NO_ASSET) {
+                  setSelectedToken(undefined);
+                  setRemainingBalance(0);
+                  return;
                 }
-                return;
-              }
 
-              const selectedAsset = assetsQuery.data?.shopAsset.find(
-                (asset: AssetType) => asset.id === selectedAssetId,
-              );
-              if (selectedAsset) {
-                const item = items.data?.find((i) => i.id === selectedAsset.id);
-                const bal = item
-                  ? item.mintable === null
-                    ? OPEN_EDITION
-                    : item.stock + item.mintable
-                  : getAssetBalance({
-                      code: selectedAsset.code,
-                      issuer: selectedAsset.issuer,
+                if (selectedAssetId === PAGE_ASSET_NUM) {
+                  const pageAsset = assetsQuery.data?.pageAsset;
+                  if (pageAsset) {
+                    const bal = getAssetBalance({
+                      code: pageAsset.code,
+                      issuer: pageAsset.issuer,
                     });
-                setSelectedToken({ ...selectedAsset, bal: bal });
-                setRemainingBalance(bal);
-              }
-            }}
-            value={(field.value ?? NO_ASSET).toString()}
-          >
-            <SelectTrigger className="bg-card border-border">
-              <SelectValue placeholder="Choose Token" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_ASSET.toString()}>Pin (No asset)</SelectItem>
-              {assetsQuery.data?.pageAsset && (
-                <SelectItem value={PAGE_ASSET_NUM.toString()}>
-                  {assetsQuery.data.pageAsset.code} - Page Asset
-                </SelectItem>
-              )}
-              {assetsQuery.data?.shopAsset?.map((asset: AssetType) => (
-                <SelectItem key={asset.id} value={asset.id.toString()}>
-                  {asset.code}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      />
-    </div>
+                    setSelectedToken({
+                      bal,
+                      code: pageAsset.code,
+                      issuer: pageAsset.issuer,
+                      id: PAGE_ASSET_NUM,
+                      thumbnail: pageAsset.thumbnail ?? "",
+                    });
+                    setRemainingBalance(bal);
+                  } else {
+                    toast.error("No page asset found");
+                  }
+                  return;
+                }
+
+                const selectedAsset = assetsQuery.data?.shopAsset.find(
+                  (asset: AssetType) => asset.id === selectedAssetId,
+                );
+                if (selectedAsset) {
+                  const item = items.data?.find((i) => i.id === selectedAsset.id);
+                  const bal = item
+                    ? item.mintable === null
+                      ? OPEN_EDITION
+                      : item.stock + item.mintable
+                    : getAssetBalance({
+                        code: selectedAsset.code,
+                        issuer: selectedAsset.issuer,
+                      });
+                  setSelectedToken({ ...selectedAsset, bal: bal });
+                  setRemainingBalance(bal);
+                }
+              }}
+              value={(field.value ?? NO_ASSET).toString()}
+            >
+              <SelectTrigger className="bg-card border-border">
+                <SelectValue placeholder="Choose Token" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_ASSET.toString()}>Pin (No asset)</SelectItem>
+                {assetsQuery.data?.pageAsset && (
+                  <SelectItem value={PAGE_ASSET_NUM.toString()}>
+                    {assetsQuery.data.pageAsset.code} - Page Asset
+                  </SelectItem>
+                )}
+                {assetsQuery.data?.shopAsset?.map((asset: AssetType) => (
+                  <SelectItem key={asset.id} value={asset.id.toString()}>
+                    {asset.code}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </div>
+    </Field>
   );
   const radiusField = (
-    <div className="space-y-2">
-      <Label htmlFor="radius" className="text-sm font-medium">
-        Radius (<RadiusUnit long />)
-      </Label>
+    <Field
+      label={
+        <>
+          Radius (<RadiusUnit long />)
+        </>
+      }
+      htmlFor="radius"
+      error={errors.radius?.message}
+    >
       <RadiusInput
         control={control}
         min={0}
         className="bg-card border-border focus:ring-ring"
         placeholder="50"
       />
-      {errors.radius && <p className="text-destructive text-sm">{errors.radius.message}</p>}
-    </div>
+    </Field>
   );
   const pinNumberField = (
-    <div className="min-w-0 space-y-2">
-      <Label htmlFor="pinNumber" className="text-sm font-medium">
-        Number of Pins
-      </Label>
+    <Field label="Number of pins" htmlFor="pinNumber" required error={errors.pinNumber?.message}>
       <Input
         type="number"
         id="pinNumber"
@@ -326,8 +328,7 @@ export function CollectionInputs({
         className="bg-card border-border focus:ring-ring"
         placeholder="1"
       />
-      {errors.pinNumber && <p className="text-destructive text-sm">{errors.pinNumber.message}</p>}
-    </div>
+    </Field>
   );
   // Unlimited is the platform's no-cap value. A token runs out, so a pin that gives one away
   // needs a real limit (an open-edition item is the exception: it never runs out).
@@ -338,11 +339,7 @@ export function CollectionInputs({
     setValue("pinCollectionLimit", value, { shouldValidate: true, shouldDirty: true });
   // Only the label above the field, so it lines up with "Number of Pins" beside it; the
   // Unlimited switch sits under the field (a narrow map card has no room for both).
-  const limitHeader = (
-    <Label htmlFor="pinCollectionLimit" className="text-sm font-medium">
-      {paired ? "Collection limit" : "Pin Collection Limit"}
-    </Label>
-  );
+  const limitLabel = paired ? "Collection limit" : "Pin collection limit";
   const unlimitedSwitch = (
     <label className="text-muted-foreground flex w-fit cursor-pointer items-center gap-2 text-xs font-medium">
       <Switch
@@ -390,6 +387,21 @@ export function CollectionInputs({
         />
       )}
     />
+  );
+  // Required unless Unlimited is on (then the box is off and needs nothing).
+  const limitField = (
+    <Field
+      label={limitLabel}
+      htmlFor="pinCollectionLimit"
+      required={!unlimited}
+      optional={false}
+      error={errors.pinCollectionLimit?.message}
+    >
+      <div className="space-y-2">
+        {limitInput}
+        {unlimitedSwitch}
+      </div>
+    </Field>
   );
   const limitNotes = (
     <>
@@ -450,28 +462,21 @@ export function CollectionInputs({
       {selectedToken && !unlimited && remainingBalance < 0 && (
         <p className="text-destructive text-sm">Insufficient token balance</p>
       )}
-      {errors.pinCollectionLimit && (
-        <p className="text-destructive text-sm">{errors.pinCollectionLimit.message}</p>
-      )}
     </>
   );
 
   if (paired)
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 [&_[data-slot=select-trigger]]:w-full">
-          <div className="min-w-0">{tier}</div>
+        <div className={cn(FIELD_ROW, "[&_[data-slot=select-trigger]]:w-full")}>
+          {tier}
           {tokenField}
         </div>
         {showRadius && radiusField}
         <div className="space-y-2">
-          <div className="grid grid-cols-2 items-start gap-3">
+          <div className={FIELD_ROW}>
             {pinNumberField}
-            <div className="min-w-0 space-y-2">
-              {limitHeader}
-              {limitInput}
-              {unlimitedSwitch}
-            </div>
+            {limitField}
           </div>
           {limitNotes}
         </div>
@@ -481,14 +486,12 @@ export function CollectionInputs({
   return (
     <div className="space-y-4">
       {tokenField}
-      <div className={showRadius ? "grid grid-cols-2 gap-4" : "grid grid-cols-1 gap-4"}>
+      <div className={showRadius ? FIELD_ROW : "grid grid-cols-1 gap-4"}>
         {showRadius && radiusField}
         {pinNumberField}
       </div>
       <div className="space-y-2">
-        {limitHeader}
-        {limitInput}
-        {unlimitedSwitch}
+        {limitField}
         {limitNotes}
       </div>
     </div>
@@ -567,7 +570,7 @@ export function PinKindField({ landmark }: { landmark: boolean }) {
   return (
     <div className="space-y-3">
       {!ticked && (
-        <Field label="Pin type" htmlFor="pin-type">
+        <Field label="Pin type" htmlFor="pin-type" optional={false}>
           <Controller
             name="type"
             control={control}
@@ -642,8 +645,7 @@ export function TiersOptions({ creatorId }: { creatorId?: string } = {}) {
   if (tiersQuery.isLoading) return <div className="skeleton h-10 w-20"></div>;
   if (tiersQuery.data) {
     return (
-      <div className="space-y-2">
-        <Label className="text-sm font-medium">Choose Tier</Label>
+      <Field label="Access">
         <Controller
           name="tier"
           control={control}
@@ -669,7 +671,7 @@ export function TiersOptions({ creatorId }: { creatorId?: string } = {}) {
             </Select>
           )}
         />
-      </div>
+      </Field>
       // <div>
       //     <h4 className="text-sm font-semibold text-foreground">Tier Settings</h4>
       //     <Controller
