@@ -51,6 +51,8 @@ export type HuntDraft = {
   mapImage: string | null;
   pictureOf: string | null;
   reward: HuntRewardInput | null;
+  /** How many fans can play; null = no limit. */
+  maxPlayers: number | null;
 };
 
 export type HuntMeta = {
@@ -84,6 +86,7 @@ export function newDraft(): HuntDraft {
     mapImage: null,
     pictureOf: null,
     reward: null,
+    maxPlayers: null,
   };
 }
 
@@ -112,6 +115,7 @@ export function toDraft(h: HuntView): HuntDraft {
     mapImage: h.mapImage,
     pictureOf: h.map?.pictureOf ?? null,
     reward: h.reward ? { assetId: h.reward.asset.id, limit: h.reward.limit } : null,
+    maxPlayers: h.maxPlayers ?? null,
   };
 }
 
@@ -144,6 +148,7 @@ export function toInput(
     map: { v: 1, start: d.start, bends: d.bends, drawings: d.drawings, pictureOf: d.pictureOf },
     mapImage: d.mapImage,
     reward: d.reward,
+    maxPlayers: d.maxPlayers,
   };
 }
 

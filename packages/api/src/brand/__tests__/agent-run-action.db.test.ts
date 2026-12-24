@@ -106,6 +106,77 @@ describe.skipIf(!local)("confirming an assistant change", async () => {
     expect(await layerName()).toBe("Drinks");
   });
 
+  it("uses the brand's edits from the card", async () => {
+    const actionId = await propose(BRAND, "maps.layer.update", rename("Drinks"));
+    await (
+      await as(BRAND)
+    ).agent.confirm({ creatorId: BRAND, actionId, edits: { input: { name: "Clinics" } } });
+    expect(await layerName()).toBe("Clinics");
+    // The card shows what was confirmed after a reload, not the AI's first version.
+    const row = await db.agentAction.findUniqueOrThrow({ where: { id: actionId } });
+    expect(row.result).toMatchObject({ card: { input: { name: "Clinics" } } });
+  });
+
+  it("ignores edits to what the card doesn't show (which layer it is)", async () => {
+    const other = await db.pinLayer.create({
+      data: {
+        platformId: "wadzzo",
+        creatorId: BRAND,
+        name: "Other",
+        icon: "Pill",
+        color: "#000000",
+      },
+    });
+    const actionId = await propose(BRAND, "maps.layer.update", rename("Parks"));
+    await (
+      await as(BRAND)
+    ).agent.confirm({
+      creatorId: BRAND,
+      actionId,
+      edits: { input: { id: other.id, name: "Parks" } },
+    });
+    expect(await layerName()).toBe("Parks");
+    expect((await db.pinLayer.findUnique({ where: { id: other.id } }))?.name).toBe("Other");
+  });
+
+  it("keeps the card open, in plain words, when an edit is wrong", async () => {
+    const before = await layerName();
+    const actionId = await propose(BRAND, "maps.layer.update", rename("Shops"));
+    await expect(
+      (await as(BRAND)).agent.confirm({
+        creatorId: BRAND,
+        actionId,
+        edits: { input: { name: "" } },
+      }),
+    ).rejects.toThrow(/name/i);
+    expect(await layerName()).toBe(before);
+    expect((await db.agentAction.findUnique({ where: { id: actionId } }))?.status).toBe("pending");
+  });
+
+  it("runs a function that takes a bare number (which post)", async () => {
+    const post = await db.post.create({ data: { creatorId: BRAND, content: "old news" } });
+    const actionId = await propose(BRAND, "fan.post.deletePost", post.id);
+    await (await as(BRAND)).agent.confirm({ creatorId: BRAND, actionId });
+    expect(await db.post.findUnique({ where: { id: post.id } })).toBeNull();
+  });
+
+  it("uses the card's picture for a function that takes a bare value", async () => {
+    const actionId = await propose(
+      BRAND,
+      "fan.creator.changeCreatorCoverPicture",
+      "https://bucket/first.png",
+    );
+    await (
+      await as(BRAND)
+    ).agent.confirm({
+      creatorId: BRAND,
+      actionId,
+      edits: { input: { value: "https://bucket/mine.png" } },
+    });
+    const brand = await db.creator.findUnique({ where: { id: BRAND } });
+    expect(brand?.coverUrl).toBe("https://bucket/mine.png");
+  });
+
   it("refuses an admin acting for the brand, and changes nothing", async () => {
     const before = await layerName();
     const actionId = await propose(ADMIN, "maps.layer.update", rename("Taken"));
@@ -116,7 +187,7 @@ describe.skipIf(!local)("confirming an assistant change", async () => {
   });
 
   it("refuses something no longer on the list", async () => {
-    const actionId = await propose(BRAND, "maps.layer.delete", { id: layerId });
+    const actionId = await propose(BRAND, "mcpTokens.create", { name: "x" });
     await expect((await as(BRAND)).agent.confirm({ creatorId: BRAND, actionId })).rejects.toThrow(
       "This action isn't available any more.",
     );

@@ -3,12 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import {
   STALE_AFTER_MS,
+  cancelJob,
   claimJob,
   completeJob,
   enqueueJob,
   failJob,
   getJob,
   heartbeatJob,
+  isJobCancelled,
   jobCounts,
   releaseStaleJobs,
   retryAt,
@@ -246,5 +248,41 @@ describe("jobCounts", () => {
     await enqueueJob(db, { type: "agent_run", payload: {} }, T0);
     await claimJob(db, "w", ["agent_run"], T0);
     expect(await jobCounts(db)).toMatchObject({ queued: 1, running: 1, succeeded: 0, failed: 0 });
+  });
+});
+
+describe("stopping a job", () => {
+  const start = async () => {
+    await enqueueJob(db, { type: "agent_run", creatorId: "b", payload: {} }, T0);
+    return (await claimJob(db, "w1", ["agent_run"], T0))!;
+  };
+
+  it("stops a running job, and finishing it later keeps it stopped", async () => {
+    const job = await start();
+    expect(await cancelJob(db, job.id)).toBe(true);
+    await completeJob(db, job.id, { x: 1 });
+    expect((await getJob(db, job.id))?.status).toBe("CANCELLED");
+    expect(await isJobCancelled(db, job.id)).toBe(true);
+  });
+
+  it("failing a stopped job keeps it stopped", async () => {
+    const job = await start();
+    await cancelJob(db, job.id);
+    await failJob(db, job, new Error("boom"));
+    expect((await getJob(db, job.id))?.status).toBe("CANCELLED");
+  });
+
+  it("does nothing to a finished job", async () => {
+    const job = await start();
+    await completeJob(db, job.id, null);
+    expect(await cancelJob(db, job.id)).toBe(false);
+    expect((await getJob(db, job.id))?.status).toBe("SUCCEEDED");
+    expect(await isJobCancelled(db, job.id)).toBe(false);
+  });
+
+  it("a stopped queued job is never claimed", async () => {
+    const job = await enqueueJob(db, { type: "agent_run", payload: {} }, T0);
+    expect(await cancelJob(db, job.id)).toBe(true);
+    expect(await claimJob(db, "w1", ["agent_run"], later(1000))).toBeNull();
   });
 });

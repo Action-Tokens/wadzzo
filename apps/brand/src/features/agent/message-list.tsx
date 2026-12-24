@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, RotateCcw } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { AlertTriangle, Check, Copy, RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
 import type { AgentBlock } from "@wadzzo/agent-contract";
@@ -23,6 +24,9 @@ import {
 } from "./cards/result-cards";
 import { DoneSteps, LiveSteps } from "./progress-steps";
 import type { AgentChatState } from "./use-agent-chat";
+import { canRegenerate } from "./answer-controls";
+import { huntMarkers } from "./cards/hunt-card";
+import { madeHunt, mapAfter } from "./map-pick";
 import { AiCostNote } from "~/ui/ai/shared";
 
 /** Markers for a card that has places on the map, else null. */
@@ -60,6 +64,7 @@ function markersOf(block: AgentBlock): AgentMarker[] | null {
           : [],
       );
     case "proposal":
+      if (block.action.type === "create_hunt") return huntMarkers(block.action.hunt);
       return block.action.type === "create_pins"
         ? block.action.items.map((p) => ({
             id: p.key,
@@ -83,25 +88,49 @@ function lastPicked(messages: AgentMessage[], upTo: string) {
   return undefined;
 }
 
+/**
+ * The chat's places on the map (used by the chat window, which stays open when the list doesn't):
+ * the newest answer's places; another chat's places go away.
+ */
+export function useChatOnMap(chat: AgentChatState) {
+  const show = useAgentMap((s) => s.show);
+  const clear = useAgentMap((s) => s.clear);
+  const { messages } = chat;
+  const last = messages[messages.length - 1];
+  const shownChat = useRef(chat.conversationId);
+  // A yes/no, not the actions object (a new one each render when there is no chat).
+  const newestMade = useMemo(() => {
+    const newest = [...(last?.role === "assistant" ? last.blocks : [])]
+      .reverse()
+      .find((b) => markersOf(b)?.length);
+    return Boolean(newest && madeHunt(newest, chat.actions));
+  }, [last, chat.actions]);
+  useEffect(() => {
+    const before = shownChat.current;
+    shownChat.current = chat.conversationId;
+    // A hunt just made is drawn with every saved hunt: the chat's preview goes.
+    if (newestMade) return clear();
+    const block = [...(last?.role === "assistant" ? last.blocks : [])]
+      .reverse()
+      .find((b) => markersOf(b)?.length);
+    const next = mapAfter({ before, now: chat.conversationId, hasPlaces: Boolean(block) });
+    if (next === "clear") clear();
+    if (next !== "show" || !last || !block) return;
+    // A hunt's start and spots are joined in order, like the hunt maker's trail.
+    const hunt = block.kind === "proposal" && block.action.type === "create_hunt";
+    show(`${last.id}:${block.id}`, markersOf(block)!, hunt);
+  }, [last, chat.conversationId, newestMade, show, clear]);
+}
+
 export function MessageList({ chat, linkable }: { chat: AgentChatState; linkable: boolean }) {
   const end = useRef<HTMLDivElement>(null);
-  const show = useAgentMap((s) => s.show);
   const { messages, working, steps, pendingText, failed } = chat;
+  const last = messages[messages.length - 1];
 
   // Keep the newest message in view.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [messages.length, steps.length, working, pendingText, failed]);
-
-  // Put the newest answer's places on the map.
-  const last = messages[messages.length - 1];
-  useEffect(() => {
-    if (last?.role !== "assistant") return;
-    for (const block of [...last.blocks].reverse()) {
-      const markers = markersOf(block);
-      if (markers?.length) return show(`${last.id}:${block.id}`, markers);
-    }
-  }, [last, show]);
 
   const lastUserText = [...messages].reverse().find((m) => m.role === "user")?.text;
 
@@ -111,15 +140,14 @@ export function MessageList({ chat, linkable }: { chat: AgentChatState; linkable
         m.role === "user" ? (
           <UserBubble key={m.id} text={m.text} />
         ) : (
-          <Answer key={m.id} message={m} chat={chat} linkable={linkable} />
+          <Answer
+            key={m.id}
+            message={m}
+            chat={chat}
+            linkable={linkable}
+            costJob={m.id === last?.id && !working && !pendingText ? chat.answerJob : null}
+          />
         ),
-      )}
-      {chat.answerJob && !working && !pendingText && last?.role === "assistant" && (
-        <AiCostNote
-          target={{ since: new Date(0), jobId: chat.answerJob }}
-          className="-mt-2 ml-1"
-          done="Answer ready"
-        />
       )}
       {chat.layerMoved && !working && !pendingText && (
         <p className="text-muted-foreground text-center text-[11px]">
@@ -163,14 +191,18 @@ function Answer({
   message,
   chat,
   linkable,
+  costJob,
 }: {
   message: AgentMessage;
   chat: AgentChatState;
   linkable: boolean;
+  /** The newest answer's job, for its cost coin (on the row with Copy and Regenerate). */
+  costJob: string | null;
 }) {
   const isLatest = chat.messages[chat.messages.length - 1]?.id === message.id;
+  const again = canRegenerate(chat, message.id);
   return (
-    <div className="space-y-2">
+    <div className="group/answer space-y-2">
       <DoneSteps steps={message.steps} />
       {message.text && (
         <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.text}</p>
@@ -187,7 +219,58 @@ function Answer({
             canAnswer={isLatest && !chat.working}
           />
         ))}
+      {(message.text || again || costJob) && (
+        <div className="-ml-1.5 flex items-center gap-0.5">
+          {message.text && <CopyButton text={message.text} />}
+          {again && (
+            <button
+              type="button"
+              onClick={() => void chat.regenerate()}
+              aria-label="Regenerate"
+              title="Regenerate"
+              className={ANSWER_BUTTON}
+            >
+              <RotateCcw className="size-3.5" />
+            </button>
+          )}
+          {costJob && (
+            <AiCostNote
+              target={{ since: new Date(0), jobId: costJob }}
+              className="ml-1.5"
+              done="Answer ready"
+            />
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+const ANSWER_BUTTON =
+  "text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 items-center justify-center rounded-md transition-colors";
+
+/** Copies an answer's text (docs/assistant, "Stop, Regenerate, Copy"). */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            setCopied(true);
+            toast.success("Copied");
+            setTimeout(() => setCopied(false), 1500);
+          },
+          () => toast.error("Couldn't copy"),
+        );
+      }}
+      aria-label="Copy"
+      title="Copy"
+      className={ANSWER_BUTTON}
+    >
+      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+    </button>
   );
 }
 
@@ -246,6 +329,7 @@ function Block({
           busy={chat.confirming === block.actionId}
           cancelling={chat.cancelling === block.actionId}
           onConfirm={(edits) => chat.confirm(block.actionId, edits)}
+          onFinishInBrowser={(report) => chat.finishInBrowser(block.actionId, report)}
           onCancel={() => void chat.cancel(block.actionId)}
         />
       );

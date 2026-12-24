@@ -236,9 +236,12 @@ export function HuntMakerToolbar({ className }: { className?: string }) {
 export function HuntLines({
   sections,
   picked = -1,
+  id = "hunt-lines",
 }: {
   sections: [number, number][][];
   picked?: number;
+  /** The map source's name: one per drawing of lines (the open hunt, every other hunt). */
+  id?: string;
 }) {
   const data = useMemo(
     () => ({
@@ -252,9 +255,9 @@ export function HuntLines({
     [sections, picked],
   );
   return (
-    <Source id="hunt-lines" type="geojson" data={data}>
+    <Source id={id} type="geojson" data={data}>
       <Layer
-        id="hunt-lines-edge"
+        id={`${id}-edge`}
         type="line"
         layout={{ "line-cap": "round", "line-join": "round" }}
         paint={{
@@ -265,7 +268,7 @@ export function HuntLines({
         }}
       />
       <Layer
-        id="hunt-lines"
+        id={id}
         type="line"
         paint={{
           "line-color": ["case", ["get", "picked"], LINE_PICKED, LINE],

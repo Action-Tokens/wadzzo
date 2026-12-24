@@ -11,11 +11,12 @@ import { z } from "zod";
 import { circleAround } from "@wadzzo/geo/map-geometry";
 import { jobQueue } from "../../lib/jobs";
 import { hotspots } from "../hotspots";
-import { assertNotHuntSpots, hunts } from "../hunts";
+import { asInput, assertNotHuntSpots, hunts } from "../hunts";
 import { lookColumnsFor, lookData } from "../pin-look";
 import {
   UNLIMITED_COLLECTIONS,
   type ActionEdits,
+  type HuntChanges,
   type HuntDraft,
   type PinDefaults,
   type ProposedAction,
@@ -30,7 +31,8 @@ import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { checkLayer } from "../../../shared/layers";
 import type { TrpcContext } from "../../../context";
 import { entry } from "../../assistant/catalogue";
-import { mayUseEngine, runCatalogue } from "../../assistant/run";
+import { cardFields, isBare, VALUE_KEY, withEdits } from "../../assistant/fields";
+import { checkInput, inputShape, mayUseEngine, runCatalogue } from "../../assistant/run";
 
 export type ActingBrand = { creatorId: string; platformId: string };
 export type ActionResult = { message: string; pinJobId?: string; id?: string };
@@ -68,6 +70,7 @@ export const ActionEditsInput = z.object({
   keep: z.array(z.string()).max(200).optional(),
   defaults: PinDefaultsInput.partial().optional(),
   draft: z.record(z.string(), z.unknown()).optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
 }) satisfies z.ZodType<ActionEdits>;
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
@@ -134,6 +137,8 @@ export async function executeAction(
       return createHotspot(db, brand, { ...action.hotspot, ...(edits.draft as object) }, layerId);
     case "create_hunt":
       return createHunt(db, brand, action.hunt, edits.draft ?? {});
+    case "update_hunt":
+      return updateHunt(db, brand, action.hunt.id, action.changes, edits.draft ?? {});
     case "create_event":
       return createEvent(db, brand, {
         ...action.event,
@@ -171,7 +176,7 @@ export async function executeAction(
       };
     }
     case "run_action":
-      return runAction(db, brand, action.action.id, action.input, trpc);
+      return runAction(db, brand, action.action.id, action.input, edits.input, trpc);
     case "create_trail":
     case "update_trail":
       // A proposal from an older chat: trails were replaced by hunts (docs/hunts).
@@ -439,7 +444,10 @@ async function createHunt(
     spots,
     map: plainHuntMap(hunt.start, spots.length, text(draft.pictureOf) ?? null),
     mapImage: text(draft.mapImage) ?? null,
-    reward: null,
+    // Picked on the card: one of the brand's store items (checked when saved), or none.
+    reward: draft.reward ?? null,
+    // Picked on the card; none = any number of fans.
+    maxPlayers: draft.maxPlayers ?? null,
   });
   const service = hunts(db);
   const saved = await service.save(brand, input);
@@ -451,6 +459,55 @@ async function createHunt(
     };
   await service.submit(saved.id);
   return { message: `Hunt “${saved.title}” sent for review.`, id: saved.id };
+}
+
+/**
+ * A hunt's name, clues or end changed from the chat (the card may edit them, and adds the paper
+ * map drawn again when the name changed). Saved with the hunt rules (a live hunt keeps its
+ * limits); one that was in review goes back to review when nothing is missing.
+ */
+async function updateHunt(
+  db: Db,
+  brand: ActingBrand,
+  id: string,
+  proposed: HuntChanges,
+  draft: Record<string, unknown>,
+): Promise<ActionResult> {
+  const service = hunts(db);
+  const h = await service.get(id);
+  if (h.creatorId !== brand.creatorId)
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Hunt not found" });
+  const changes: HuntChanges = {
+    ...proposed,
+    ...(text(draft.title) !== undefined && { title: text(draft.title) }),
+    ...(Array.isArray(draft.clues) && { clues: draft.clues as HuntChanges["clues"] }),
+    ...(text(draft.endDate) !== undefined && { endDate: text(draft.endDate) }),
+  };
+  const input = asInput(h);
+  input.id = h.id;
+  if (changes.title !== undefined) input.title = changes.title;
+  if (changes.endDate !== undefined) input.endDate = new Date(changes.endDate);
+  for (const c of changes.clues ?? []) {
+    const spot = input.spots[c.spot - 1];
+    if (!spot) throw badRequest(`This hunt has no spot ${c.spot}`);
+    spot.clue = c.clue;
+  }
+  const mapImage = text(draft.mapImage);
+  if (mapImage) {
+    input.mapImage = mapImage;
+    input.map = { ...input.map, pictureOf: text(draft.pictureOf) ?? null };
+  }
+  const wasInReview = h.status === "PENDING";
+  const saved = await service.save(brand, parse(saveHuntSchema, input));
+  if (!wasInReview) return { message: `Hunt “${saved.title}” changed.`, id: saved.id };
+  const missing = submitProblems(saved);
+  if (missing.length)
+    return {
+      message: `Hunt “${saved.title}” changed; it is a draft again. Still to do: ${missing.join("; ")}.`,
+      id: saved.id,
+    };
+  await service.submit(saved.id);
+  return { message: `Hunt “${saved.title}” changed and sent for review again.`, id: saved.id };
 }
 
 // ─── Events & announcements (same rules as the Events pages) ─────────────────
@@ -577,16 +634,36 @@ async function runAction(
   db: Db,
   brand: ActingBrand,
   id: string,
-  input: unknown,
+  proposed: unknown,
+  edited: Record<string, unknown> | undefined,
   trpc: TrpcContext | undefined,
 ): Promise<ActionResult> {
   const e = entry(id);
   if (e?.kind !== "change") throw badRequest("This action isn't available any more.");
+  // Only the brand's browser runs it, where their wallet signs (agent.finishInBrowser).
+  if (e.wallet)
+    throw badRequest("This one needs your wallet: press Create on the card to sign it.");
   const userId = trpc?.session?.user.id;
   if (!trpc || !userId || !(await mayUseEngine(db, { userId, creatorId: brand.creatorId })))
     throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {
       message: "Only the brand itself can confirm this.",
     });
+  // Only the boxes the card shows may change: never which thing it is, or whose.
+  const shape = await inputShape(e.id);
+  const editable = new Set(
+    cardFields(shape, e.value, e.skip)
+      .filter((f) => f.kind !== "summary")
+      .map((f) => f.key),
+  );
+  const edits = Object.entries(edited ?? {}).filter(([k]) => editable.has(k));
+  // One bare value (which post, a picture's address): the card's box, or what was proposed.
+  const input = isBare(shape)
+    ? edits.length
+      ? edited![VALUE_KEY]
+      : proposed
+    : withEdits(shape, proposed, Object.fromEntries(edits));
+  const problem = await checkInput(e.id, input);
+  if (problem) throw badRequest(problem);
   await runCatalogue(trpc, e.id, input, { allowChange: true });
   return { message: `Done: ${e.title}` };
 }

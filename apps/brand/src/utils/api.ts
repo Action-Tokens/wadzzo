@@ -10,6 +10,17 @@ import { createTRPCReact } from "@trpc/react-query";
 
 import { type AppRouter } from "@wadzzo/api/brand/router";
 
+/**
+ * For `useMutation({ meta: KEEP_PAGE })`: a change that alters nothing on the page (sending
+ * the assistant a message) skips the refresh of every query below. Waiting for that refresh
+ * kept the chat's "sending" bubble up next to the saved message: it showed twice.
+ */
+export const KEEP_PAGE = { refreshAll: false } as const;
+
+export function refreshesAll(meta: Record<string, unknown> | undefined): boolean {
+  return meta?.refreshAll !== false;
+}
+
 export const api = createTRPCReact<AppRouter>({
   overrides: {
     useMutation: {
@@ -20,7 +31,7 @@ export const api = createTRPCReact<AppRouter>({
        */
       async onSuccess(opts) {
         await opts.originalFn();
-        await opts.queryClient.invalidateQueries();
+        if (refreshesAll(opts.meta)) await opts.queryClient.invalidateQueries();
       },
     },
   },

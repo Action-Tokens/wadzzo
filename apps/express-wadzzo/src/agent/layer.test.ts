@@ -66,6 +66,30 @@ describe("the layer the brand is working in", () => {
     expect(p).toMatch(/store/i);
   });
 
+  it("the brand's chat makes changes on cards, and sends to a page only when there is no card", () => {
+    const p = systemPrompt(brand, undefined, { area: "map", layer: null, engine: true });
+    expect(p).toMatch(/open_page only when find_actions finds nothing/);
+    expect(p).toMatch(/ask_user/);
+    expect(p).not.toMatch(/needs their wallet[^.\n]*open_page/);
+  });
+
+  it("the brand's chat sends, ends, copies and deletes hunts with its portal functions", () => {
+    const p = systemPrompt(brand, undefined, { area: "map", layer: null, engine: true });
+    expect(p).toMatch(/copy[^\n]*find_hunts[^\n]*find_actions/i);
+  });
+
+  it("the brand's chat leaves a change's questions to the chat itself", () => {
+    const p = systemPrompt(brand, undefined, { area: "map", layer: null, engine: true });
+    expect(p).toMatch(/don't ask (for )?the card's (boxes|questions) yourself/i);
+    expect(p).toMatch(/one short line/i);
+    expect(p).toMatch(/never (call )?ask_user for a (portal )?change's details/i);
+  });
+
+  it("the brand's chat tells a post (for followers) from an announcement (on the map)", () => {
+    const p = systemPrompt(brand, undefined, { area: "map", layer: null, engine: true });
+    expect(p).toMatch(/"post"[^\n]*followers[^\n]*find_actions[^\n]*announcement/i);
+  });
+
   it("tells an admin's chat the portal functions aren't here", () => {
     expect(
       systemPrompt(brand, undefined, { area: "map", layer: null, engine: false }),

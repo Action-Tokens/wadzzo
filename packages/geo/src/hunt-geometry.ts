@@ -139,3 +139,30 @@ export function huntBounds(stops: LatLng[], sections: HuntSection[] = []): HuntB
   }
   return b;
 }
+
+/** How far before spot 1 a hunt made from taps starts, at most. */
+export const HUNT_START_MAX_METRES = 150;
+/** Where a lone spot's hunt starts: this far south of it. */
+const LONE_START_METRES = 40;
+const METRES_PER_DEGREE = 111_320;
+
+/**
+ * Where fans begin a hunt whose spots were tapped (the brand taps only the spots): a short walk
+ * before spot 1, on the side away from spot 2 (a quarter of the way between them, mirrored, at
+ * most `HUNT_START_MAX_METRES`). The brand can drag it in the hunt maker.
+ */
+export function autoHuntStart(spots: LatLng[]): LatLng {
+  const a = spots[0]!;
+  const b = spots[1];
+  const cos = Math.cos((a.lat * Math.PI) / 180) || 1;
+  // Away from spot 2, in metres east and north.
+  const dx = b ? (a.lng - b.lng) * cos * METRES_PER_DEGREE : 0;
+  const dy = b ? (a.lat - b.lat) * METRES_PER_DEGREE : 0;
+  const apart = Math.hypot(dx, dy);
+  if (apart < 1) return { lat: a.lat - LONE_START_METRES / METRES_PER_DEGREE, lng: a.lng };
+  const metres = Math.min(apart / 4, HUNT_START_MAX_METRES);
+  return {
+    lat: a.lat + ((dy / apart) * metres) / METRES_PER_DEGREE,
+    lng: a.lng + ((dx / apart) * metres) / (METRES_PER_DEGREE * cos),
+  };
+}

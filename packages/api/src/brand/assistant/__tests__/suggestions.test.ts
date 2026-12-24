@@ -13,6 +13,13 @@ describe("starter questions", () => {
     expect(s.join(" ")).toMatch(/pin/i);
   });
 
+  it("offer a change made in the chat on each page, not only questions", () => {
+    for (const page of ["/stores", "/pins", "/posts", "/events"])
+      expect(suggestionsFor(page, "my area").join(" "), page).toMatch(
+        /\b(Change|End|Make|Delete|Pause|Write|Rename)\b/,
+      );
+  });
+
   it("are four, everywhere", () => {
     for (const page of [
       "/stores",

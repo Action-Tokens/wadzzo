@@ -1,18 +1,26 @@
 import type { HuntDraft } from "@wadzzo/agent-contract";
+
+import type { AgentMarker } from "../agent-map";
 import type { HuntPicture } from "@wadzzo/geo/hunt-paper";
-import { MAX_HUNT_TITLE, huntPicture, plainHuntMap } from "@wadzzo/schemas/hunt";
+import { MAX_HUNT_TITLE, huntPicture, plainHuntMap, type HuntMap } from "@wadzzo/schemas/hunt";
 
 /** What the brand may change on a hunt card in the chat (docs/assistant). */
 export type HuntCardDraft = {
   title: string;
   spots: { title: string; clue: string }[];
   coverImage: string | null;
+  /** What fans win for finishing: none, or a store item (`assetId` null until one is picked). */
+  reward: { assetId: number | null; limit: number } | null;
+  /** How many fans can play; null = no limit. */
+  maxPlayers: number | null;
 };
 
 export const huntCardStart = (hunt: HuntDraft): HuntCardDraft => ({
   title: hunt.title,
   spots: hunt.spots.map((s) => ({ title: s.title, clue: s.clue })),
   coverImage: null,
+  reward: null,
+  maxPlayers: null,
 });
 
 /** What still stops Create, in plain words; empty when it is ready. */
@@ -26,6 +34,7 @@ export function huntCardMissing(d: HuntCardDraft): string[] {
   if (noClue.length)
     missing.push(`Write a clue for spot${noClue.length > 1 ? "s" : ""} ${noClue.join(", ")}`);
   if (!d.coverImage) missing.push("Add a cover picture");
+  if (d.reward && d.reward.assetId == null) missing.push("Pick the reward item");
   return missing;
 }
 
@@ -36,4 +45,48 @@ export function huntCardPicture(hunt: HuntDraft, d: HuntCardDraft): HuntPicture 
     spots: hunt.spots,
     map: plainHuntMap(hunt.start, hunt.spots.length),
   })!;
+}
+
+/**
+ * A saved hunt's paper map drawn again with a new name (a hunt renamed from the chat): its own
+ * lines and drawings, so the key matches what the server checks. Null when it has no map yet.
+ */
+export function renamedHuntPicture(
+  h: { spots: { lat: number; lng: number }[]; map: HuntMap | null },
+  title: string,
+): HuntPicture | null {
+  return huntPicture({ title: title.trim(), spots: h.spots, map: h.map });
+}
+
+/** A date-time as the day it is here ("2027-02-01"), for a date box; "" when there's none. */
+export function localDay(iso: string | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** A hunt card's start and spots on the map, in order (joined by a trail line). */
+export function huntMarkers(hunt: HuntDraft): AgentMarker[] {
+  return [
+    {
+      id: "hunt-start",
+      lat: hunt.start.lat,
+      lng: hunt.start.lng,
+      title: "Start",
+      kind: "place",
+      start: true,
+    },
+    ...hunt.spots.map((s, i) => {
+      const end = i === hunt.spots.length - 1;
+      return {
+        id: `hunt-spot-${i + 1}`,
+        lat: s.lat,
+        lng: s.lng,
+        title: `${i + 1}. ${s.title}${end ? ", the end" : ""}`,
+        kind: "pin" as const,
+        piece: { index: i, count: hunt.spots.length, end },
+      };
+    }),
+  ];
 }

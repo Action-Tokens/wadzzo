@@ -42,6 +42,7 @@ export function MultiDropzone({
   showList = true,
   disabled,
   className,
+  only,
 }: {
   endpoint?: UploadEndpoint;
   onUploaded?: (files: UploadedFile[]) => void;
@@ -52,13 +53,15 @@ export function MultiDropzone({
   showList?: boolean;
   disabled?: boolean;
   className?: string;
+  /** Narrower than the endpoint's own types, with the words that say so. */
+  only?: { accept: string; hint: string };
 }) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const { uploadMany, busy, progress } = useS3Upload(endpoint);
   const [dragging, setDragging] = useState(false);
   const [done, setDone] = useState<UploadedFile[]>([]);
-  const { accept, hint } = ENDPOINT_ACCEPT[endpoint];
+  const { accept, hint } = only ?? ENDPOINT_ACCEPT[endpoint];
 
   const start = async (list: FileList | File[] | null | undefined) => {
     if (!list || disabled || busy) return;

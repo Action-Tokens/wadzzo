@@ -53,6 +53,8 @@ import EditHotspotPage from "./edit-hotspot-page";
 import EditPinPage from "./edit-pin-page";
 import { HuntMaker } from "~/features/hunts/hunt-maker";
 import { HuntsCard } from "~/features/hunts/hunts-card";
+import { huntsOnMap } from "~/features/hunts/hunts-on-map";
+import { HuntsOnMapLayer } from "~/features/hunts/hunts-on-map-layer";
 import {
   fitHunt,
   HuntMakerLayers,
@@ -243,14 +245,23 @@ export default function MapView({
         : [],
     ),
   );
-  // The picked layer's pins (or the regular ones).
+  // Every other saved hunt, drawn as its puzzle pieces and line (docs/hunts).
+  const huntList = api.maps.hunt.list.useQuery(brand?.id ? { creatorId: brand.id } : undefined);
+  const openHuntId = useHuntMaker((s) =>
+    s.page !== null && formCard?.kind === "hunt" ? (s.meta.id ?? null) : null,
+  );
+  const shownHunts = useMemo(
+    () => huntsOnMap(huntList.data ?? [], openHuntId),
+    [huntList.data, openHuntId],
+  );
+  // The picked layer's pins (or the regular ones); a hunt's spots are drawn by the hunt.
   const shownPins = useMemo(() => {
-    const skip = new Set(huntSpotIds);
+    const skip = new Set([...huntSpotIds, ...shownHunts.spotPins]);
     return myPins.filter(
       (p) =>
         showLayer(p.locationGroup?.layerId) && !(p.locationGroup && skip.has(p.locationGroup.id)),
     );
-  }, [myPins, showLayer, huntSpotIds]);
+  }, [myPins, showLayer, huntSpotIds, shownHunts]);
   // Leaving the map closes the form card. While the map is here, Edit in
   // the pin and hotspot details opens the card instead of the edit page.
   useEffect(() => {
@@ -585,6 +596,7 @@ export default function MapView({
             }
           />
         )}
+        {!drawing && <HuntsOnMapLayer shown={shownHunts} tappable={!huntOpen} />}
         {huntReady && <HuntMakerLayers locked={huntLocked} />}
         {/* Where the pin in the card goes (the spot last clicked). */}
         {!drawing && formCard && cardAt && (

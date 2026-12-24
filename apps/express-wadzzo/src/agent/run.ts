@@ -5,7 +5,7 @@
 // job — nothing here is shared between brands or runs.
 
 import { randomUUID } from "crypto";
-import { setJobProgress } from "@wadzzo/jobs";
+import { isJobCancelled, setJobProgress } from "@wadzzo/jobs";
 import { db } from "../lib/db";
 import { logger } from "../lib/logger";
 import type {
@@ -49,7 +49,16 @@ export type RunOptions = {
   page?: string;
   /** The map layer new things go in; null = Regular. */
   layerId?: string | null;
+  /** The brand's time zone (IANA), for "ends on …" days. */
+  timeZone?: string;
 };
+
+/** The person pressed Stop: the run ends without saving an answer (the portal saved "Stopped."). */
+export class StoppedError extends Error {
+  constructor() {
+    super("Stopped by the person");
+  }
+}
 
 const shortId = () => randomUUID().replace(/-/g, "").slice(0, 10);
 
@@ -67,6 +76,15 @@ export class Run {
     readonly conversationId: string,
     readonly options: RunOptions = { engine: false },
   ) {}
+
+  /** Ends the run (StoppedError) once the person pressed Stop in the chat. */
+  async checkStop(): Promise<void> {
+    if (await this.isStopped()) throw new StoppedError();
+  }
+
+  isStopped(): Promise<boolean> {
+    return isJobCancelled(db, this.jobId);
+  }
 
   /** The layer lists keep to (docs/layers): its id, null = Regular, undefined = every layer. */
   layerFilter(allLayers: boolean): string | null | undefined {

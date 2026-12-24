@@ -109,8 +109,8 @@ export const uiTools = [
   defineTool({
     name: "open_page",
     description:
-      "Give the person a button to a portal page (a path like /stores or /pins?hunt=new), for things done there: " +
-      "anything that needs their wallet, or that you can't do in chat.",
+      "Give the person a button to a portal page (a path like /stores or /pins?hunt=new), only for things you have no tool or card for, " +
+      "or when they ask to go there.",
     schema: z.object({
       label: z.string().max(60).describe("The button, e.g. 'Open the store'"),
       href: z.string().max(300),

@@ -69,13 +69,75 @@ describe("the brand's portal functions, from the task server", () => {
 
   it("run_action turns a change into one card to confirm, and runs nothing", async () => {
     const change = { id: "maps.layer.update", title: "Rename a map layer", danger: false };
-    replies.push(() => ({ status: 200, body: { change } }));
+    const fields = [{ key: "name", label: "Name", kind: "text", required: true }];
+    replies.push(() => ({ status: 200, body: { change, fields } }));
     const run = newRun();
     const input = { id: "l1", name: "Drinks", icon: "Pill", color: "#000000" };
     await tool("run_action").run({ id: change.id, input }, run);
     expect(sent).toHaveLength(1);
     expect(run.actions).toHaveLength(1);
-    expect(run.actions[0]?.action).toEqual({ type: "run_action", action: change, input });
+    expect(run.actions[0]?.action).toEqual({ type: "run_action", action: change, input, fields });
+  });
+
+  it("the model is told the chat asks the rest, and to say one short line", async () => {
+    const change = { id: "fan.post.create", title: "Write a post", danger: false };
+    const fields = [{ key: "content", label: "Content", kind: "textarea", required: true }];
+    replies.push(() => ({ status: 200, body: { change, fields } }));
+    const out = JSON.stringify(
+      await tool("run_action").run({ id: change.id, input: { heading: "Hi" } }, newRun()),
+    );
+    expect(out).toMatch(/asks the person the remaining questions/i);
+    expect(out).toMatch(/one short line/i);
+    expect(tool("run_action").description).toMatch(/as soon as you know which change/i);
+  });
+
+  it("with nothing left to ask, the model doesn't promise questions", async () => {
+    const change = {
+      id: "fan.creator.updateCreatorProfile",
+      title: "Change your bio",
+      danger: false,
+    };
+    const fields = [
+      { key: "description", label: "Description", kind: "textarea", required: false },
+    ];
+    replies.push(() => ({
+      status: 200,
+      body: { change, fields, input: { description: "Fresh finds" } },
+    }));
+    const out = JSON.stringify(
+      await tool("run_action").run(
+        { id: change.id, input: { description: "Fresh finds" } },
+        newRun(),
+      ),
+    );
+    expect(out).toMatch(/nothing is left to ask/i);
+    expect(out).not.toMatch(/a few questions/i);
+  });
+
+  it("a change the wallet signs is marked so, and the model is told the card does it", async () => {
+    const change = {
+      id: "fan.item.create",
+      title: "Make a new store item",
+      danger: false,
+      wallet: true,
+    };
+    replies.push(() => ({ status: 200, body: { change, fields: [] } }));
+    const run = newRun();
+    const out = await tool("run_action").run({ id: change.id, input: { name: "Cap" } }, run);
+    expect(run.actions[0]?.action).toMatchObject({ action: { wallet: true } });
+    expect(JSON.stringify(out)).toMatch(/wallet/i);
+  });
+
+  it("the card gets the input the brand app cleaned (no made-up pictures)", async () => {
+    const change = { id: "fan.item.update", title: "Change a store item", danger: false };
+    const cleaned = { assetId: 1, name: "Cap" };
+    replies.push(() => ({ status: 200, body: { change, fields: [], input: cleaned } }));
+    const run = newRun();
+    await tool("run_action").run(
+      { id: change.id, input: { ...cleaned, thumbnail: "https://placehold.co/1.png" } },
+      run,
+    );
+    expect((run.actions[0]?.action as { input: unknown }).input).toEqual(cleaned);
   });
 
   it("a refusal becomes advice for the model, and no card", async () => {
@@ -91,6 +153,13 @@ describe("the brand's portal functions, from the task server", () => {
     await expect(
       tool("run_action").run({ id: "maps.layer.update", input: {} }, newRun()),
     ).rejects.toThrow("name: Required");
+  });
+
+  it("tells the model to try the portal functions before sending anyone to a page", () => {
+    const d = tool("find_actions").description;
+    expect(d).toMatch(/store/i);
+    expect(d).toMatch(/hunt/i);
+    expect(d).toMatch(/before[^.]*open_page/i);
   });
 
   it("is offered only when the brand itself is chatting", () => {

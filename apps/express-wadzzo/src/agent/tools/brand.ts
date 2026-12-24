@@ -9,6 +9,7 @@ import { defineTool, plural } from "./define";
 import {
   builtInShapes,
   findHotspots,
+  findHunts,
   findPins,
   listPinShapes,
   matchShapes,
@@ -195,6 +196,46 @@ export const brandTools = [
           ),
         },
         detail: `Found ${plural(items.length, "hotspot")}`,
+      };
+    },
+  }),
+
+  defineTool({
+    name: "find_hunts",
+    description:
+      "List the brand's OWN treasure hunts, with each spot's number, name and clue. Use before propose_hunt_change or a hunt function (send for review, end, copy, delete).",
+    schema: z.object({
+      text: z.string().optional().describe("Words in the hunt's name"),
+      status: z
+        .enum(["DRAFT", "PENDING", "LIVE", "ENDED"])
+        .optional()
+        .describe("Only when the person names one; leave out to see them all"),
+      limit: z.number().int().min(1).max(50).default(20),
+    }),
+    label: () => "Checking your hunts…",
+    run: async (a, run) => {
+      const status = { DRAFT: "draft", PENDING: "in review", LIVE: "live", ENDED: "ended" };
+      let items = await findHunts(run.brand.creatorId, a);
+      // None in that status: the person may not know which it is in.
+      let note: string | undefined;
+      if (!items.length && a.status) {
+        const { status: asked, ...rest } = a;
+        items = await findHunts(run.brand.creatorId, rest);
+        note = `There are no ${status[asked]} hunts like that; these are all the brand's hunts that match.`;
+      }
+      return {
+        model: {
+          ...(note && { note }),
+          ...(run.options.engine && {
+            next: 'To send one for review, end it, copy it or delete it: find_actions (e.g. "copy hunt"), then run_action with { id } — the person confirms on a card. To change its name, clues or end date: propose_hunt_change.',
+          }),
+          hunts: items.map(
+            (h) =>
+              `${h.id} | ${h.title} | ${status[h.status as keyof typeof status] ?? h.status} | ends ${h.endDate.slice(0, 10)} | ` +
+              h.spots.map((s) => `${s.spot}. ${s.title}: ${s.clue ?? "(no clue)"}`).join("; "),
+          ),
+        },
+        detail: `Found ${plural(items.length, "hunt")}`,
       };
     },
   }),

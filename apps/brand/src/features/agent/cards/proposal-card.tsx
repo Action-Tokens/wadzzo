@@ -9,6 +9,7 @@ import { Progress } from "@wadzzo/ui/components/progress";
 import type {
   ActionEdits,
   AgentBlock,
+  HuntChanges,
   NamedRef,
   PinDefaults,
   PinLookChoice,
@@ -25,9 +26,21 @@ import { LayerNote } from "~/features/pins/layers/layer-field";
 import { useSelectedLayer } from "~/features/pins/layers/selected-layer";
 
 import type { ActionState } from "../use-agent-chat";
+import { missingFields } from "./action-fields";
+import { cardValues, sendable, walletInput } from "./guided";
+import { useGuided } from "./guided-store";
+import { GuidedSummary, GuidedTranscript } from "./guided-transcript";
 import { Card, ShortList, day, dayTime } from "./card-kit";
-import { huntCardMissing, huntCardPicture, huntCardStart, type HuntCardDraft } from "./hunt-card";
-import { HuntFields, OpenHunt } from "./hunt-proposal";
+import {
+  huntCardMissing,
+  huntCardPicture,
+  huntCardStart,
+  renamedHuntPicture,
+  type HuntCardDraft,
+} from "./hunt-card";
+import { HuntChangeFields, HuntFields } from "./hunt-proposal";
+import { afterSigning, signedKey, walletStepLabel, type WalletReport } from "./wallet-report";
+import { useWalletRunners } from "./wallet-runners";
 import { LookChip, PinLookRow } from "./pin-look-row";
 import {
   ANNOUNCEMENT_FIELDS,
@@ -50,6 +63,7 @@ export function ProposalCard({
   busy,
   cancelling,
   onConfirm,
+  onFinishInBrowser,
   onCancel,
 }: {
   block: Proposal;
@@ -60,6 +74,8 @@ export function ProposalCard({
   busy: boolean;
   cancelling: boolean;
   onConfirm: (edits?: ActionEdits) => Promise<boolean>;
+  /** A wallet change run here: report it (docs/assistant); false when it couldn't be saved. */
+  onFinishInBrowser: (report: WalletReport) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const { action } = block;
@@ -84,10 +100,49 @@ export function ProposalCard({
             ? action.hotspot
             : action.type === "create_hunt"
               ? huntCardStart(action.hunt)
-              : null) as Record<string, unknown> | null,
+              : action.type === "update_hunt"
+                ? action.changes
+                : null) as Record<string, unknown> | null,
     [action],
   );
-  const [draft, setDraft] = useState(initialDraft);
+  // A card already confirmed shows what it held then (a reload would show the AI's version).
+  const [draft, setDraft] = useState(
+    () =>
+      (state?.result?.card?.draft ? { ...initialDraft, ...state.result.card.draft } : null) ??
+      initialDraft,
+  );
+  // A portal change is asked as questions (docs/assistant, "Guided questions"); the card is
+  // its summary once they're done. Its input: the AI's values with the brand's answers on top.
+  const guidedOn = action.type === "run_action" && Boolean(action.fields?.length);
+  const guided = useGuided((s) => s.byAction[block.actionId]);
+  const guidedStep = useGuided((s) => s.step);
+  const runInput = action.type === "run_action" ? action.input : undefined;
+  const runFields = action.type === "run_action" ? action.fields : undefined;
+  const actionInput = useMemo<Record<string, unknown>>(
+    () =>
+      action.type !== "run_action"
+        ? {}
+        : sendable(
+            runFields ?? [],
+            { ...cardValues(runInput), ...(guided?.answers ?? {}) },
+            cardValues(runInput),
+          ),
+    [action.type, runInput, runFields, guided],
+  );
+  // A change the brand's wallet signs runs here, with the form's own routine.
+  const wallet = useWalletRunners();
+  // Signed and made, but not yet saved to the chat: never sign (and make it) again.
+  const [signed, setSigned] = useState<WalletReport | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return JSON.parse(localStorage.getItem(signedKey(block.actionId)) ?? "null") as WalletReport;
+    } catch {
+      return null;
+    }
+  });
+  const [signing, setSigning] = useState(false);
+  const walletLabel =
+    walletStepLabel(wallet.step) ?? (signing ? "Saving…" : afterSigning(signed).label);
   // New drops go in the layer the brand is in on the map (docs/layers).
   const layerId = useSelectedLayer((s) => s.id);
   const layerLead =
@@ -106,12 +161,21 @@ export function ProposalCard({
   // A hunt: what still stops Create, and drawing its paper map before it is sent.
   const huntMissing =
     action.type === "create_hunt" && draft ? huntCardMissing(draft as HuntCardDraft) : [];
+  // A portal change: the boxes it still needs (a picture to upload, most often).
+  const boxesMissing =
+    action.type === "run_action" && action.fields?.length
+      ? missingFields(action.fields, actionInput).map((l) => `Add ${l.toLowerCase()}`)
+      : [];
+  const stillToDo = [...huntMissing, ...boxesMissing];
   const upload = useS3Upload("imageUploader");
+  const utils = api.useUtils();
   const [drawing, setDrawing] = useState(false);
 
   const confirmLabel =
     action.type === "run_action"
-      ? "Confirm"
+      ? action.action.wallet
+        ? "Create and sign"
+        : "Confirm"
       : action.type === "create_hunt"
         ? "Create hunt"
         : action.type === "create_pins"
@@ -133,12 +197,60 @@ export function ProposalCard({
                   : "Save changes";
 
   const confirm = async () => {
+    if (action.type === "run_action" && action.action.wallet) {
+      if (signing) return;
+      const run = wallet.runners[action.action.id];
+      if (!run) {
+        toast.error("This one can't be signed from the chat yet. Open its page instead.");
+        return;
+      }
+      const key = signedKey(block.actionId);
+      setSigning(true);
+      try {
+        let report = signed;
+        if (afterSigning(signed).step === "sign") {
+          const input = walletInput(runFields ?? [], action.input, actionInput);
+          report = await run(input);
+          if (report.ok) {
+            setSigned(report);
+            localStorage.setItem(key, JSON.stringify(report));
+          }
+        }
+        if (report && (await onFinishInBrowser(report)) && report.ok) {
+          setSigned(null);
+          localStorage.removeItem(key);
+        }
+      } finally {
+        setSigning(false);
+      }
+      return;
+    }
     const edits: ActionEdits = {};
     if (action.type === "create_pins") {
       edits.keep = [...keep];
       edits.defaults = defaults ?? undefined;
     }
     if (draft) edits.draft = draft;
+    if (action.type === "run_action" && action.fields?.length) edits.input = actionInput;
+    const renamed =
+      action.type === "update_hunt" && typeof draft?.title === "string" ? draft.title.trim() : null;
+    if (action.type === "update_hunt" && renamed && renamed !== action.hunt.title) {
+      // A new name is written on the paper map: draw it again from the saved hunt.
+      setDrawing(true);
+      try {
+        const h = await utils.maps.hunt.get.fetch({ id: action.hunt.id });
+        const picture = renamedHuntPicture(h, renamed);
+        if (picture) {
+          const { url } = await upload.upload(await paperJpeg(picture));
+          edits.draft = { ...draft, title: renamed, mapImage: url, pictureOf: pictureKey(picture) };
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Couldn't draw the map");
+        return;
+      } finally {
+        setDrawing(false);
+      }
+    }
     if (action.type === "create_hunt" && draft) {
       // The paper map fans get, drawn here like the hunt maker does, then sent with the hunt.
       const card = draft as HuntCardDraft;
@@ -162,101 +274,134 @@ export function ProposalCard({
     void onConfirm(edits);
   };
 
-  return (
-    <Card
-      icon={ClipboardCheck}
-      title={block.summary}
-      className={cn(open && "border-primary/40 ring-primary/15 ring-1")}
-    >
-      <Body
-        action={action}
-        creatorId={creatorId}
-        keep={keep}
-        setKeep={setKeep}
-        defaults={defaults}
-        setDefaults={setDefaults}
-        draft={draft}
-        setDraft={setDraft}
-        locked={locked || drawing}
-      />
-
-      {open && huntMissing.length > 0 && (
-        <p className="text-muted-foreground px-3 pt-2 text-xs">
-          To create it: {huntMissing.join(" · ")}
+  const transcript =
+    guidedOn && guided && action.type === "run_action" ? (
+      <GuidedTranscript fields={action.fields ?? []} state={guided} values={actionInput} />
+    ) : null;
+  // Still asking: the questions and answers so far; the question itself is in the dock.
+  if (guidedOn && open && !guided?.done)
+    return (
+      transcript ?? (
+        <p className="text-muted-foreground text-xs">
+          A few questions about “{block.summary}” next.
         </p>
-      )}
+      )
+    );
 
-      {open && layerLead && (
-        <div className="px-3 pt-2">
-          <LayerNote
-            layerId={layerId}
-            creatorId={creatorId}
-            lead={layerLead}
-            regular={
-              action.type === "create_pins"
-                ? "These pins go in Regular drops"
-                : "This hotspot goes in Regular drops"
-            }
-          />
-        </div>
-      )}
+  return (
+    <>
+      {transcript}
+      <Card
+        icon={ClipboardCheck}
+        title={block.summary}
+        className={cn(open && "border-primary/40 ring-primary/15 ring-1")}
+      >
+        <Body
+          action={action}
+          creatorId={creatorId}
+          keep={keep}
+          setKeep={setKeep}
+          defaults={defaults}
+          setDefaults={setDefaults}
+          draft={draft}
+          setDraft={setDraft}
+          actionInput={actionInput}
+          locked={locked || drawing || walletLabel !== null}
+          created={status === "done"}
+          onEdit={
+            guidedOn && open
+              ? (key) => guidedStep(block.actionId, { type: "edit", key })
+              : undefined
+          }
+        />
 
-      <footer className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-        {status === "pending" && (
-          <>
-            <Button
-              size="sm"
-              variant={destructive ? "destructive" : "default"}
-              onClick={() => void confirm()}
-              disabled={
-                busy ||
-                cancelling ||
-                drawing ||
-                huntMissing.length > 0 ||
-                (action.type === "create_pins" && keep.size === 0)
+        {open && stillToDo.length > 0 && (
+          <p className="text-muted-foreground px-3 pt-2 text-xs">
+            Still to do: {stillToDo.join(" · ")}
+          </p>
+        )}
+
+        {open && layerLead && (
+          <div className="px-3 pt-2">
+            <LayerNote
+              layerId={layerId}
+              creatorId={creatorId}
+              lead={layerLead}
+              regular={
+                action.type === "create_pins"
+                  ? "These pins go in Regular drops"
+                  : "This hotspot goes in Regular drops"
               }
-            >
-              {busy || drawing ? <Loader2 className="animate-spin" /> : <Check />}{" "}
-              {drawing ? "Drawing the map…" : confirmLabel}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy || cancelling}>
-              {cancelling && <Loader2 className="animate-spin" />}{" "}
-              {cancelling ? "Cancelling…" : "Cancel"}
-            </Button>
-            {state?.result?.message && (
-              <p className="text-destructive w-full text-xs">{state.result.message}</p>
-            )}
-          </>
-        )}
-        {status === "running" && (
-          <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-            <Loader2 className="size-3.5 animate-spin" /> Working on it…
-          </span>
-        )}
-        {status === "done" && (
-          <div className="w-full space-y-2">
-            <span className="text-success inline-flex items-center gap-1.5 text-xs font-medium">
-              <Check className="size-3.5" /> {state?.result?.message ?? "Done"}
-            </span>
-            {state?.result?.pinJobId && <PinJobProgress jobId={state.result.pinJobId} />}
-            {action.type === "create_hunt" && state?.result?.id && (
-              <OpenHunt id={state.result.id} />
-            )}
+            />
           </div>
         )}
-        {status === "cancelled" && (
-          <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-            <CircleSlash className="size-3.5" /> Cancelled
-          </span>
-        )}
-        {status === "failed" && (
-          <span className="text-destructive inline-flex items-center gap-1.5 text-xs">
-            <AlertTriangle className="size-3.5" />{" "}
-            {state?.result?.message ?? "This change couldn't be made."}
-          </span>
-        )}
-      </footer>
-    </Card>
+
+        <footer className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+          {status === "pending" && (
+            <>
+              <Button
+                size="sm"
+                variant={destructive ? "destructive" : "default"}
+                onClick={() => void confirm()}
+                disabled={
+                  busy ||
+                  cancelling ||
+                  drawing ||
+                  signing ||
+                  (walletLabel !== null && afterSigning(signed).step === "sign") ||
+                  (stillToDo.length > 0 && afterSigning(signed).step === "sign") ||
+                  (action.type === "create_pins" && keep.size === 0)
+                }
+              >
+                {busy || drawing || signing || wallet.step !== "idle" ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <Check />
+                )}{" "}
+                {drawing ? "Drawing the map…" : (walletLabel ?? confirmLabel)}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={onCancel}
+                // Made but not saved: cancelling would hide an item that exists.
+                disabled={busy || cancelling || walletLabel !== null}
+              >
+                {cancelling && <Loader2 className="animate-spin" />}{" "}
+                {cancelling ? "Cancelling…" : "Cancel"}
+              </Button>
+              {state?.result?.message && (
+                <p className="text-destructive w-full text-xs">{state.result.message}</p>
+              )}
+            </>
+          )}
+          {status === "running" && (
+            <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
+              <Loader2 className="size-3.5 animate-spin" /> Working on it…
+            </span>
+          )}
+          {status === "done" && (
+            <div className="w-full space-y-2">
+              <span className="text-success inline-flex items-center gap-1.5 text-xs font-medium">
+                <Check className="size-3.5" /> {state?.result?.message ?? "Done"}
+              </span>
+              {state?.result?.pinJobId && <PinJobProgress jobId={state.result.pinJobId} />}
+            </div>
+          )}
+          {status === "cancelled" && (
+            <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
+              <CircleSlash className="size-3.5" /> Cancelled
+            </span>
+          )}
+          {status === "failed" && (
+            <span className="text-destructive inline-flex items-center gap-1.5 text-xs">
+              <AlertTriangle className="size-3.5" />{" "}
+              {state?.result?.message ?? "This change couldn't be made."}
+            </span>
+          )}
+        </footer>
+      </Card>
+    </>
   );
 }
 
@@ -269,7 +414,10 @@ function Body({
   setDefaults,
   draft,
   setDraft,
+  actionInput,
   locked,
+  created,
+  onEdit,
 }: {
   action: ProposedAction;
   creatorId?: string;
@@ -279,7 +427,12 @@ function Body({
   setDefaults: (d: PinDefaults) => void;
   draft: Record<string, unknown> | null;
   setDraft: (d: Record<string, unknown>) => void;
+  actionInput: Record<string, unknown>;
   locked: boolean;
+  /** The change was made (a hunt's map preview turns into the real thing). */
+  created: boolean;
+  /** "Change" on a summary row: the chat asks that question again. */
+  onEdit?: (key: string) => void;
 }) {
   switch (action.type) {
     case "create_pins":
@@ -337,6 +490,14 @@ function Body({
           />
         </>
       );
+    case "update_hunt":
+      return (
+        <HuntChangeFields
+          value={draft as HuntChanges}
+          onChange={(c) => setDraft(c)}
+          disabled={locked}
+        />
+      );
     case "create_hunt":
       return (
         <HuntFields
@@ -344,6 +505,7 @@ function Body({
           value={draft as HuntCardDraft}
           onChange={(d) => setDraft(d)}
           disabled={locked}
+          created={created}
         />
       );
     case "update_pins":
@@ -379,7 +541,15 @@ function Body({
     case "delete_announcement":
       return <p className="text-muted-foreground px-3 pt-2 text-xs">This can&rsquo;t be undone.</p>;
     case "run_action":
-      return <InputRows input={action.input} />;
+      return action.fields?.length ? (
+        <GuidedSummary
+          fields={action.fields}
+          values={actionInput}
+          onEdit={locked ? undefined : onEdit}
+        />
+      ) : (
+        <InputRows input={action.input} />
+      );
     case "create_trail":
     case "update_trail":
       return (

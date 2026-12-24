@@ -48,6 +48,7 @@ const HUNT_SELECT = {
   estMinutes: true,
   huntMap: true,
   mapImage: true,
+  maxPlayers: true,
   startDate: true,
   endDate: true,
   status: true,
@@ -128,7 +129,7 @@ function toHunt({ _count, huntMap, stops, rewardGroup, ...t }: Row) {
 export type HuntView = ReturnType<typeof toHunt>;
 
 /** A saved hunt as the map maker sends it, to compare with what it sends or to copy. */
-function asInput(h: HuntView): SaveHuntInput {
+export function asInput(h: HuntView): SaveHuntInput {
   return {
     title: h.title,
     description: h.description,
@@ -148,6 +149,7 @@ function asInput(h: HuntView): SaveHuntInput {
     map: h.map ?? { v: 1, start: null, bends: [], drawings: [], pictureOf: null },
     mapImage: h.mapImage,
     reward: h.reward ? { assetId: h.reward.asset.id, limit: h.reward.limit } : null,
+    maxPlayers: h.maxPlayers,
   };
 }
 
@@ -340,7 +342,11 @@ export function hunts(db: Db) {
     await db.$transaction(async (tx) => {
       await tx.hunt.update({
         where: { id: before.id },
-        data: { description: input.description ?? null, endDate },
+        data: {
+          description: input.description ?? null,
+          endDate,
+          maxPlayers: input.maxPlayers ?? null,
+        },
       });
       await tx.locationGroup.updateMany({ where: { huntOwnerId: before.id }, data: { endDate } });
       if (rewardGroupId)
@@ -368,6 +374,9 @@ export function hunts(db: Db) {
         throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
           message: "Someone else saved this hunt meanwhile. Reload it to see their changes.",
         });
+      // Fans already playing keep their place: the limit can't go below them.
+      if (input.maxPlayers != null && input.maxPlayers < before.runs)
+        throw invalid(`${before.runs} fans are already playing: let at least ${before.runs} play.`);
       if (before.status === "LIVE") return saveLive(before, input, row.rewardGroup?.id);
     } else {
       const count = await db.hunt.count({ where: { creatorId: who.creatorId, hidden: false } });
@@ -449,6 +458,7 @@ export function hunts(db: Db) {
       status: "DRAFT",
       huntMap: input.map as Prisma.InputJsonValue,
       mapImage: input.mapImage ?? null,
+      maxPlayers: input.maxPlayers ?? null,
       rewardMinStops: null,
       layerId: null,
     };

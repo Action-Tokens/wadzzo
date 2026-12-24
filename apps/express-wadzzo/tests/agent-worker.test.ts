@@ -36,7 +36,9 @@ vi.mock("../src/lib/db", () => ({ db }));
 const setJobProgress = vi.fn(
   async (_db: unknown, _id: string, _update: { steps?: unknown[] }) => {},
 );
-vi.mock("@wadzzo/jobs", () => ({ setJobProgress }));
+// The chat's Stop: a job isn't stopped unless a test says so.
+const isJobCancelled = vi.fn(async (_db: unknown, _id: string) => false);
+vi.mock("@wadzzo/jobs", () => ({ setJobProgress, isJobCancelled }));
 vi.mock("../src/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -429,21 +431,21 @@ describe("the agent loop", () => {
       bindTools() {
         return this;
       }
-        async invoke(messages: { content: unknown }[]) {
-          const reply = replies.shift()!;
-          // Point show_results at the ref search_places returned.
-          const last = messages[messages.length - 1]?.content;
-          if (typeof last === "string" && last.includes('"ref"')) {
-            const ref = (JSON.parse(last) as { ref: string }).ref;
-            reply.tool_calls.forEach(
-              (c) =>
-                (c.args = JSON.parse(
-                  JSON.stringify(c.args).replace("__REF__", ref),
-                ) as typeof c.args),
-            );
-          }
-          return { ...reply, _getType: () => "ai" };
+      async invoke(messages: { content: unknown }[]) {
+        const reply = replies.shift()!;
+        // Point show_results at the ref search_places returned.
+        const last = messages[messages.length - 1]?.content;
+        if (typeof last === "string" && last.includes('"ref"')) {
+          const ref = (JSON.parse(last) as { ref: string }).ref;
+          reply.tool_calls.forEach(
+            (c) =>
+              (c.args = JSON.parse(
+                JSON.stringify(c.args).replace("__REF__", ref),
+              ) as typeof c.args),
+          );
         }
+        return { ...reply, _getType: () => "ai" };
+      }
     }
     vi.doMock("@wadzzo/ai", async (orig) => ({
       ...(await orig<object>()),
@@ -500,5 +502,54 @@ describe("the agent loop", () => {
     const run = saveAnswer.mock.calls[0]![0];
     expect(run.blocks).toMatchObject([{ kind: "places", items: [{ title: "Eagle Point Park" }] }]);
     expect(saveAnswer.mock.calls[0]![1]).toBe("I found 1 park in Clinton County.");
+  });
+
+  it("ends without an answer or another step once the brand pressed Stop", async () => {
+    vi.resetModules();
+    class FakeModel {
+      bindTools() {
+        return this;
+      }
+      async invoke() {
+        return {
+          content: "",
+          tool_calls: [{ id: "c1", name: "search_places", args: { query: "parks" } }],
+          _getType: () => "ai",
+        };
+      }
+    }
+    vi.doMock("@wadzzo/ai", async (orig) => ({
+      ...(await orig<object>()),
+      chatModel: () => new FakeModel(),
+    }));
+    vi.doMock("../src/agent/context", () => ({
+      loadBrandContext: vi.fn(async () => brand()),
+      loadLayer: vi.fn(async () => null),
+    }));
+    const saveAnswer = vi.fn(async () => "msg_1");
+    vi.doMock("../src/agent/store", () => ({
+      loadHistory: vi.fn(async () => ({
+        turns: [{ role: "user", text: "find parks" }],
+        earlierBlocks: [],
+      })),
+      saveAnswer,
+      withoutCardNotes: (t: string) => t,
+    }));
+    searchPlaces.mockClear();
+    // Running when the AI is first asked; stopped by the time its tool would run.
+    let checks = 0;
+    isJobCancelled.mockImplementation(async () => checks++ > 0);
+
+    const { runAgent } = await import("../src/agent/agent");
+    const result = await runAgent("job_2", {
+      conversationId: "conv_1",
+      creatorId: "BRAND_A",
+      platformId: "clintoncounty",
+    });
+
+    expect(result).toEqual({ stopped: true });
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(searchPlaces).not.toHaveBeenCalled();
+    isJobCancelled.mockImplementation(async () => false);
   });
 });

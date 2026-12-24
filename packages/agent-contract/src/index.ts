@@ -295,8 +295,56 @@ export type HuntDraft = {
   endDate: string;
 };
 
-/** A catalogue function named in a `run_action` proposal (docs/assistant). */
-export type CatalogueRef = { id: string; title: string; danger: boolean };
+/** What a hunt change from the chat may set (docs/hunts): its name, clues and end. */
+export type HuntChanges = {
+  title?: string;
+  /** `spot` counts from 1, in the hunt's order. */
+  clues?: { spot: number; clue: string }[];
+  endDate?: string;
+};
+
+/**
+ * A catalogue function named in a `run_action` proposal (docs/assistant). `wallet`: the
+ * brand's wallet signs it, so the card runs it in the browser.
+ */
+export type CatalogueRef = { id: string; title: string; danger: boolean; wallet?: boolean };
+
+/** One box on an assistant card, made from the function's input (docs/assistant). */
+export type CardField = {
+  key: string;
+  label: string;
+  /** "summary": shown, not editable (lists, nested values). */
+  kind:
+    | "text"
+    | "textarea"
+    | "number"
+    | "switch"
+    | "choice"
+    | "datetime"
+    | "picture"
+    /** One file of the kind the `typeKey` box says (image, video, music, 3D model). */
+    | "media"
+    /** Several files, as `{ url, type }` (a post's or bounty's attachments). */
+    | "medias"
+    | "color"
+    | "summary";
+  /** For "media": the box that says what kind of file it is (e.g. "mediaType"). */
+  typeKey?: string;
+  /** For "media" with no such box: the one kind of file it takes ("THREE_D": a 3D model). */
+  fileType?: string;
+  options?: string[];
+  min?: number;
+  /** The number must be above `min`, not equal to it. */
+  minExclusive?: boolean;
+  max?: number;
+  /** Whole numbers only. */
+  integer?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  required: boolean;
+  /** May be empty but must be sent: empty is sent as null ("no limit"). */
+  nullable?: boolean;
+};
 
 /** Items named in a proposal, for showing what it touches. */
 export type NamedRef = { id: string; title: string };
@@ -313,6 +361,7 @@ export type ProposedAction =
   | { type: "update_hotspot"; hotspot: NamedRef; changes: HotspotChanges }
   | { type: "create_hotspot"; hotspot: HotspotDraft }
   | { type: "create_hunt"; hunt: HuntDraft }
+  | { type: "update_hunt"; hunt: NamedRef; changes: HuntChanges }
   | { type: "create_event"; event: EventDraft }
   | { type: "update_event"; event: NamedRef; changes: Partial<EventDraft> }
   | { type: "delete_event"; event: NamedRef }
@@ -324,7 +373,7 @@ export type ProposedAction =
     }
   | { type: "delete_announcement"; announcement: NamedRef }
   /** One of the brand's own portal functions (docs/assistant), confirmed on a card. */
-  | { type: "run_action"; action: CatalogueRef; input: unknown }
+  | { type: "run_action"; action: CatalogueRef; input: unknown; fields?: CardField[] }
   /** Only in chats from before hunts (docs/hunts): shown, never carried out. */
   | { type: "create_trail" | "update_trail"; trail: { title: string } };
 
@@ -341,6 +390,8 @@ export type ActionEdits = {
    * `coverImage`, and the paper map the browser drew (`mapImage`, `pictureOf`).
    */
   draft?: Record<string, unknown>;
+  /** run_action: the card's edited boxes (only its editable fields are used). */
+  input?: Record<string, unknown>;
 };
 
 export type ActionStatus = "pending" | "running" | "done" | "failed" | "cancelled";
@@ -382,7 +433,8 @@ export type AgentRunPayload = {
 };
 
 /** A finished run: the assistant message the task server saved. */
-export type AgentRunResult = { messageId: string };
+/** A finished answer, or a run the person stopped (the portal saved "Stopped." itself). */
+export type AgentRunResult = { messageId: string } | { stopped: true };
 
 // ─── Map style helper (the editor's "Ask AI", one job on the task server) ───
 

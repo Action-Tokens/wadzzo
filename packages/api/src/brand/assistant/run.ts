@@ -76,14 +76,60 @@ export async function inputShape(id: string): Promise<object> {
   return shape;
 }
 
-/** Problems with `input` for a catalogue function, in plain words; null when it is fine. */
-export async function checkInput(id: string, input: unknown): Promise<string | null> {
+/** The schema under optional/nullable/default wrappers. */
+function bare(schema: z.ZodType): z.ZodType {
+  let s = schema;
+  while (s instanceof z.ZodOptional || s instanceof z.ZodNullable || s instanceof z.ZodDefault)
+    s = s.unwrap() as z.ZodType;
+  return s;
+}
+
+/**
+ * Turns date text into dates where the function wants a plain `z.date()`: the AI and the card
+ * send JSON, and a direct call doesn't turn text into dates the way the portal's link does.
+ */
+export function withDates(schema: z.ZodType, value: unknown): unknown {
+  const s = bare(schema);
+  if (s instanceof z.ZodDate) {
+    if (typeof value !== "string") return value;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? value : d;
+  }
+  if (s instanceof z.ZodObject && value && typeof value === "object" && !Array.isArray(value)) {
+    const shape = s.shape as Record<string, z.ZodType>;
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, shape[k] ? withDates(shape[k], v) : v]),
+    );
+  }
+  if (s instanceof z.ZodArray && Array.isArray(value))
+    return value.map((v) => withDates(s.element as z.ZodType, v));
+  return value;
+}
+
+async function inputSchema(id: string): Promise<z.ZodType | undefined> {
+  return (await procedures())[id]?._def.inputs?.[0];
+}
+
+/**
+ * Problems with `input` for a catalogue function, in plain words; null when it is fine.
+ * `asked`: the card's boxes, which the chat asks the person about: their problems don't count
+ * yet (the full check runs again on confirm).
+ */
+export async function checkInput(
+  id: string,
+  input: unknown,
+  asked: string[] = [],
+): Promise<string | null> {
   if (!entry(id)) throw notAvailable();
-  const shape = (await procedures())[id]?._def.inputs?.[0];
+  const shape = await inputSchema(id);
   if (!shape) return null;
-  const parsed = await shape.safeParseAsync(input);
+  const parsed = await shape.safeParseAsync(withDates(shape, input));
   if (parsed.success) return null;
-  return parsed.error.issues
+  const issues = parsed.error.issues.filter(
+    (i) => !(typeof i.path[0] === "string" && asked.includes(i.path[0])),
+  );
+  if (!issues.length) return null;
+  return issues
     .map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message))
     .join("; ");
 }
@@ -110,7 +156,10 @@ export async function runCatalogue(
   let fn: unknown = createCallerFactory(appRouter)(ctx);
   for (const part of id.split(".")) fn = (fn as Record<string, unknown>)[part];
   try {
-    const result = await (fn as (i: unknown) => Promise<unknown>)(input);
+    const schema = await inputSchema(id);
+    const result = await (fn as (i: unknown) => Promise<unknown>)(
+      schema ? withDates(schema, input) : input,
+    );
     return { data: trimLists(hideFanIdentity(result)) };
   } catch (err) {
     if (err instanceof TRPCError && err.code === "BAD_REQUEST")

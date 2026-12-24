@@ -31,6 +31,11 @@ const drawn = (): HuntDraft => {
 const bent = (d: HuntDraft) => d.bends.map(([x, y]) => x !== 0 || y !== 0);
 
 describe("map maker changes", () => {
+  it("lets any number of fans play until the brand sets a limit", () => {
+    expect(newDraft().maxPlayers).toBeNull();
+    expect(toInput({ ...newDraft(), maxPlayers: 12 }, {}).maxPlayers).toBe(12);
+  });
+
   it("adds each new spot as the end, joined by a straight line", () => {
     const d = addSpot(drawn(), at(4));
     expect(d.spots).toHaveLength(4);
@@ -121,10 +126,13 @@ describe("saving", () => {
         position: i + 1,
       })),
       reward: null,
+      maxPlayers: null,
     };
     const again = toInput(toDraft(view as never), {});
     expect(again.spots.map((s) => s.id)).toEqual(["p0", "p1", "p2"]);
     expect(again.map).toEqual(input.map);
+    expect(again.maxPlayers).toBeNull();
+    expect(toInput(toDraft({ ...view, maxPlayers: 30 } as never), {}).maxPlayers).toBe(30);
     // "Spot 2" was a stand-in name: moved first, it becomes "Spot 1".
     expect(toInput(moveSpot(toDraft(view as never), 1, 0), {}).spots[0]!.title).toBe("Spot 1");
   });

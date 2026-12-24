@@ -9,6 +9,13 @@ import { getCurrentPlatform } from "@wadzzo/platform/server";
 
 import { env } from "../../env";
 import { entry } from "../assistant/catalogue";
+import {
+  cardFields,
+  dropMadeUpFiles,
+  keepOwnPictures,
+  withPictureStandIns,
+} from "../assistant/fields";
+import { isOwnS3Url } from "@wadzzo/storage";
 import { findActions } from "../assistant/find";
 import {
   assistantSession,
@@ -76,8 +83,7 @@ export async function agentAct(req: Request, platform: Platform): Promise<Respon
     where: { id: payload.data.conversationId },
     select: { creatorId: true, userId: true, platformId: true },
   });
-  if (conversation?.platformId !== platform.id)
-    return fail(403, "Not this platform's chat.");
+  if (conversation?.platformId !== platform.id) return fail(403, "Not this platform's chat.");
   if (!(await mayUseEngine(db, conversation)))
     return fail(403, "Only the brand itself can use this.");
 
@@ -100,9 +106,42 @@ export async function agentAct(req: Request, platform: Platform): Promise<Respon
     if (ask.op === "shape") return json(200, { input: await inputShape(e.id) });
 
     if (e.kind === "change") {
-      const problem = await checkInput(e.id, ask.input);
-      if (problem) return fail(400, problem);
-      return json(200, { change: { id: e.id, title: e.title, danger: Boolean(e.danger) } });
+      // The card's boxes, from the same input the portal's form uses.
+      const fields = cardFields(await inputShape(e.id), e.value, e.skip);
+      // Pictures come from the person's upload on the card, never from the AI.
+      // A function that writes every key: start from what's there; the AI's empty keys don't count.
+      const asked =
+        e.startFrom && ask.input && typeof ask.input === "object" && !Array.isArray(ask.input)
+          ? {
+              ...(await e.startFrom(db, conversation.creatorId)),
+              ...Object.fromEntries(
+                Object.entries(ask.input).filter(([, v]) => v !== null && v !== undefined),
+              ),
+            }
+          : ask.input;
+      const own = dropMadeUpFiles(keepOwnPictures(fields, asked, isOwnS3Url), isOwnS3Url);
+      const input = own.value;
+      // Empty or wrong boxes are the chat's questions (docs/assistant, "Guided questions").
+      const boxes = fields.filter((f) => f.kind !== "summary").map((f) => f.key);
+      const problem = await checkInput(e.id, withPictureStandIns(fields, input), boxes);
+      if (problem)
+        return fail(
+          400,
+          own.dropped.length
+            ? `${problem}. Made-up picture addresses were removed (${own.dropped.join(", ")}): ` +
+                `the brand uploads it on the ${e.page ?? "portal"} page first, or use one they already uploaded.`
+            : problem,
+        );
+      return json(200, {
+        change: {
+          id: e.id,
+          title: e.title,
+          danger: Boolean(e.danger),
+          ...(e.wallet && { wallet: true }),
+        },
+        fields,
+        input: input ?? null,
+      });
     }
 
     const session = await assistantSession(db, conversation.userId, payload.data.walletType);

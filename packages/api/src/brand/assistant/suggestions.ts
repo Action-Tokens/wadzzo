@@ -15,12 +15,12 @@ export function suggestionsFor(page: string | undefined, area: string): string[]
         "How many followers do I have?",
         "List my bounties",
         "How many posts have I made?",
-        "Which of my pins were collected most this month?",
+        "Write a post for my followers",
       ];
     case "events":
       return [
         "List my upcoming events",
-        "Show my announcements",
+        "Make an announcement for my fans",
         "Pin my latest announcement to the top",
         `Find upcoming events in ${area} this weekend`,
       ];
@@ -43,7 +43,7 @@ export function suggestionsFor(page: string | undefined, area: string): string[]
       return [
         `Find all public parks in ${area} and pin them`,
         "Which of my pins were collected most this month?",
-        `Find upcoming events in ${area} this weekend`,
+        "Change the clues of one of my hunts",
         "Show my pins that expire in the next 7 days",
       ];
     default:

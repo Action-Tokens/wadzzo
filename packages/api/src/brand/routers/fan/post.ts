@@ -126,6 +126,25 @@ export const postRouter = createTRPCRouter({
       };
     }),
 
+  /** The signed-in brand's own posts, newest first (the assistant's list, docs/assistant). */
+  myPosts: protectedProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(50).default(20) }).optional())
+    .query(async ({ ctx, input }) =>
+      ctx.db.post.findMany({
+        where: { creatorId: ctx.session.user.id },
+        orderBy: { createdAt: "desc" },
+        take: input?.limit ?? 20,
+        select: {
+          id: true,
+          heading: true,
+          content: true,
+          createdAt: true,
+          subscription: { select: { name: true } },
+          _count: { select: { comments: true, medias: true } },
+        },
+      }),
+    ),
+
   getAllRecentPosts: protectedProcedure
     .input(
       z.object({

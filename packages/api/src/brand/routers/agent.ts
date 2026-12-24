@@ -14,6 +14,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { layerIdInput } from "@wadzzo/schemas/layer";
 import { mayUseEngine } from "../assistant/run";
+import { entry } from "../assistant/catalogue";
 import { answerBlock } from "../assistant/answer";
 import { suggestionsFor } from "../assistant/suggestions";
 
@@ -26,6 +27,7 @@ import type {
   ProposedAction,
 } from "@wadzzo/agent-contract";
 import { jobQueue } from "../lib/jobs";
+import { cancelJob } from "@wadzzo/jobs";
 import { ActionEditsInput, executeAction } from "../server/agent/actions";
 import { withAiJob } from "../server/ai/run-ai";
 import { resolveActingBrand } from "../access";
@@ -39,6 +41,37 @@ type Ctx = Parameters<typeof resolveActingBrand>[0];
 
 /** The brand to act for; omitted means the caller's own brand. */
 const BrandInput = z.object({ creatorId: z.string().optional() });
+
+/** Where the brand is when they ask: the answer works for this page and layer. */
+const RunInput = BrandInput.extend({
+  timeZone: z.string().max(60).optional(),
+  /** The portal page the person is on (pathname), so the assistant knows where they are. */
+  page: z.string().max(200).optional(),
+  /** The map layer new things go in (docs/layers); null or left out = Regular. */
+  layerId: layerIdInput,
+});
+
+/** What the worker needs to answer the newest message of a conversation (`agent_run`). */
+async function runPayload(
+  ctx: Ctx & { session: { user: { id: string; walletType?: string | null } } },
+  brand: { creatorId: string; platformId: string },
+  conversationId: string,
+  input: z.infer<typeof RunInput>,
+  ai: AgentRunPayload["ai"],
+): Promise<AgentRunPayload> {
+  return {
+    conversationId,
+    creatorId: brand.creatorId,
+    platformId: brand.platformId,
+    timeZone: input.timeZone,
+    page: input.page,
+    layerId: input.layerId ?? null,
+    // The brand's portal functions only when the brand itself chats, never an admin.
+    engine: await mayUseEngine(ctx.db, { userId: ctx.session.user.id, creatorId: brand.creatorId }),
+    walletType: ctx.session.user.walletType ?? undefined,
+    ai,
+  };
+}
 
 const MESSAGES_PER_CONVERSATION = 200;
 const PIN_JOB_STALL_MS = 10 * 60_000;
@@ -101,7 +134,13 @@ async function actionStates(ctx: Ctx, conversationId: string) {
       a.id,
       {
         status: a.status as ActionStatus,
-        result: a.result as { message?: string; pinJobId?: string; id?: string } | null,
+        result: a.result as {
+          message?: string;
+          pinJobId?: string;
+          id?: string;
+          /** What the card held when confirmed (`edits`). */
+          card?: { draft?: Record<string, unknown> };
+        } | null,
       },
     ]),
   );
@@ -179,14 +218,9 @@ export const agentRouter = createTRPCRouter({
    */
   send: protectedProcedure
     .input(
-      BrandInput.extend({
+      RunInput.extend({
         conversationId: z.string().optional(),
         text: z.string().trim().min(1).max(2000),
-        timeZone: z.string().max(60).optional(),
-        /** The portal page the person is on (pathname), so the assistant knows where they are. */
-        page: z.string().max(200).optional(),
-        /** The map layer new things go in (docs/layers); null or left out = Regular. */
-        layerId: layerIdInput,
         answer: z
           .object({
             messageId: z.string(),
@@ -229,18 +263,7 @@ export const agentRouter = createTRPCRouter({
           data: { updatedAt: new Date() },
         });
 
-        const payload: AgentRunPayload = {
-          conversationId: conversation.id,
-          creatorId: brand.creatorId,
-          platformId: brand.platformId,
-          timeZone: input.timeZone,
-          page: input.page,
-          layerId: input.layerId ?? null,
-          // The brand's portal functions only when the brand itself chats, never an admin.
-          engine: await mayUseEngine(ctx.db, who),
-          walletType: ctx.session.user.walletType,
-          ai,
-        };
+        const payload = await runPayload(ctx, brand, conversation.id, input, ai);
         // One attempt: the person can simply ask again, and a retry could answer twice.
         const { jobId } = await jobQueue(ctx.db).enqueue("agent_run", brand.creatorId, payload, 1);
         return {
@@ -248,6 +271,108 @@ export const agentRouter = createTRPCRouter({
           jobId,
           userMessage: toMessage(userMessage),
         };
+      });
+    }),
+
+  /**
+   * The chat's Stop (docs/assistant, "Stop, Regenerate, Copy"): ends a running answer at once and
+   * saves "Stopped." in its place; the worker sees it and ends without saving. An answer that
+   * already finished is left as it is (`stopped: false`).
+   */
+  stop: protectedProcedure
+    .input(BrandInput.extend({ jobId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const brand = await resolveActingBrand(ctx, input.creatorId);
+      const job = await ctx.db.job.findFirst({
+        where: { id: input.jobId, type: "agent_run", creatorId: brand.creatorId },
+        select: { payload: true },
+      });
+      const conversationId = (job?.payload as { conversationId?: unknown } | null)?.conversationId;
+      if (!job || typeof conversationId !== "string")
+        throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Job not found" });
+      await ownConversation(ctx, brand.creatorId, conversationId);
+      if (!(await cancelJob(ctx.db, input.jobId))) return { stopped: false, message: null };
+      const row = await ctx.db.agentMessage.create({
+        data: { conversationId, role: "assistant", text: "Stopped." },
+        select: messageSelect,
+      });
+      await ctx.db.agentConversation.update({
+        where: { id: conversationId },
+        data: { updatedAt: new Date() },
+      });
+      return { stopped: true, message: toMessage(row) };
+    }),
+
+  /**
+   * The chat's Regenerate: asks again for the brand's last message. The newest answer is
+   * removed and its waiting changes cancelled, so the new answer takes its place. One AI use,
+   * like sending.
+   */
+  regenerate: protectedProcedure
+    .input(
+      RunInput.extend({
+        conversationId: z.string(),
+        /** The answer the brand asked again for: refused when the chat has moved on (another tab). */
+        messageId: z.string(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const brand = await resolveActingBrand(ctx, input.creatorId);
+      const conversation = await ownConversation(ctx, brand.creatorId, input.conversationId);
+      const busy = await ctx.db.job.findFirst({
+        where: {
+          type: "agent_run",
+          status: { in: ["QUEUED", "RUNNING"] },
+          payload: { path: ["conversationId"], equals: conversation.id },
+        },
+        select: { id: true },
+      });
+      if (busy)
+        throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
+          message: "Wait for the answer to finish first.",
+        });
+      const newest = await ctx.db.agentMessage.findFirst({
+        where: { conversationId: conversation.id },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, role: true, blocks: true },
+      });
+      if (newest?.role !== "assistant")
+        throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
+          message: "There's no answer to ask again for.",
+        });
+      if (newest.id !== input.messageId)
+        throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
+          message: "The chat has changed since. Please look at the newest answer first.",
+        });
+      const actionIds = (Array.isArray(newest.blocks) ? newest.blocks : []).flatMap((b) =>
+        b && typeof b === "object" && "actionId" in b && typeof b.actionId === "string"
+          ? [b.actionId]
+          : [],
+      );
+      // Its change already confirmed: the card would be lost and the change made again.
+      const confirmed = await ctx.db.agentAction.count({
+        where: {
+          id: { in: actionIds },
+          conversationId: conversation.id,
+          status: { notIn: ["pending", "cancelled"] },
+        },
+      });
+      if (confirmed)
+        throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
+          message: "This answer's change was already confirmed, so it can't be asked again.",
+        });
+      const who = { userId: ctx.session.user.id, creatorId: brand.creatorId };
+      return withAiJob(who, "text", "agent.run", async (ai) => {
+        await ctx.db.$transaction([
+          ctx.db.agentAction.updateMany({
+            where: { id: { in: actionIds }, conversationId: conversation.id, status: "pending" },
+            data: { status: "cancelled" },
+          }),
+          ctx.db.agentMessage.delete({ where: { id: newest.id } }),
+        ]);
+        const payload = await runPayload(ctx, brand, conversation.id, input, ai);
+        const { jobId } = await jobQueue(ctx.db).enqueue("agent_run", brand.creatorId, payload, 1);
+        return { jobId, removedMessageId: newest.id };
       });
     }),
 
@@ -272,7 +397,9 @@ export const agentRouter = createTRPCRouter({
         message: null,
       };
     }
-    const { messageId } = (job.result ?? {}) as Partial<AgentRunResult>;
+    const { messageId } = (job.result ?? {}) as Partial<
+      Extract<AgentRunResult, { messageId: string }>
+    >;
     const row = messageId
       ? await ctx.db.agentMessage.findFirst({
           where: {
@@ -337,7 +464,14 @@ export const agentRouter = createTRPCRouter({
         );
         await ctx.db.agentAction.update({
           where: { id: action.id },
-          data: { status: "done", result },
+          // `card`: what the card held when confirmed, so it shows that after a reload.
+          data: {
+            status: "done",
+            result: {
+              ...result,
+              ...(input.edits && { card: input.edits }),
+            } as Prisma.InputJsonValue,
+          },
         });
         return { status: "done" as const, ...result };
       } catch (err) {
@@ -359,6 +493,57 @@ export const agentRouter = createTRPCRouter({
         console.error("[agent.confirm]", err);
         throw new AppError(ErrorCodes.INTERNAL);
       }
+    }),
+
+  /**
+   * A wallet change (a catalogue entry marked `wallet`) the card ran in the brand's browser, with
+   * the form's own routine, reported back. Only a pending one of the caller's own brand, by the
+   * brand itself; not done (the wallet didn't sign): the card stays open with the reason.
+   */
+  finishInBrowser: protectedProcedure
+    .input(
+      BrandInput.extend({
+        actionId: z.string(),
+        ok: z.boolean(),
+        message: z.string().trim().min(1).max(300),
+        /** What it made (a store item's id), for the card's link. */
+        id: z.string().max(100).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const brand = await resolveActingBrand(ctx, input.creatorId);
+      if (
+        !(await mayUseEngine(ctx.db, { userId: ctx.session.user.id, creatorId: brand.creatorId }))
+      )
+        throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {
+          message: "Only the brand itself can finish this.",
+        });
+      const action = await ctx.db.agentAction.findFirst({
+        where: {
+          id: input.actionId,
+          creatorId: brand.creatorId,
+          conversation: { userId: ctx.session.user.id },
+        },
+        select: { id: true, payload: true },
+      });
+      if (!action)
+        throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Proposal not found" });
+      const proposed = action.payload as unknown as ProposedAction;
+      // The catalogue decides, not the stored proposal.
+      if (proposed.type !== "run_action" || !entry(proposed.action.id)?.wallet)
+        throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+          message: "Only a change your wallet signs is finished in the browser.",
+        });
+      const result = { message: input.message, ...(input.id && { id: input.id }) };
+      const { count } = await ctx.db.agentAction.updateMany({
+        where: { id: action.id, status: "pending" },
+        data: input.ok ? { status: "done", result } : { result },
+      });
+      if (count === 0)
+        throw new AppError(ErrorCodes.RESOURCE_CONFLICT, {
+          message: "This proposal was already handled",
+        });
+      return { status: input.ok ? ("done" as const) : ("pending" as const), ...result };
     }),
 
   cancel: protectedProcedure

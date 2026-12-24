@@ -12,17 +12,17 @@ Design: [`docs/superpowers/specs/2026-12-21-treasure-hunt-design.md`](../superpo
 
 ## Rules
 
-| Rule | Value |
-| --- | --- |
-| Spots | 2 to 25 (the maker suggests 5 to 9), all required |
-| Spot order | **In order** (1 → 2 → 3, the default) or **Any order**, picked on Details; a live hunt can't change it. Each spot's `lockReason` follows it, on the AR site and in the app (`order` on `/hunts` and `/trails`) |
-| Name | 22 characters at most (it is written on the paper map) |
-| Clue | required for every spot, 280 characters at most |
-| Cover | any picture; the middle 4:3 is shown and cut |
-| Reward | optional (**No reward** is the default for a new hunt), one, given once per fan who finishes |
-| Spots are pins | every spot is a new public pin (`LocationGroup`) owned by the hunt; it can't be edited, moved or deleted as a pin |
-| Auto-collect | off: spots are taken in the camera view |
-| Safety line | "Look up as you walk, and only go where it is open and safe." (hunt page) |
+| Rule           | Value                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spots          | 2 to 25 (the maker suggests 5 to 9), all required                                                                                                                                                              |
+| Spot order     | **In order** (1 → 2 → 3, the default) or **Any order**, picked on Details; a live hunt can't change it. Each spot's `lockReason` follows it, on the AR site and in the app (`order` on `/hunts` and `/trails`) |
+| Name           | 22 characters at most (it is written on the paper map)                                                                                                                                                         |
+| Clue           | required for every spot, 280 characters at most                                                                                                                                                                |
+| Cover          | any picture; the middle 4:3 is shown and cut                                                                                                                                                                   |
+| Reward         | optional (**No reward** is the default for a new hunt), one, given once per fan who finishes                                                                                                                   |
+| Spots are pins | every spot is a new public pin (`LocationGroup`) owned by the hunt; it can't be edited, moved or deleted as a pin                                                                                              |
+| Auto-collect   | off: spots are taken in the camera view                                                                                                                                                                        |
+| Safety line    | "Look up as you walk, and only go where it is open and safe." (hunt page)                                                                                                                                      |
 
 **Lifecycle:** Draft → In review → Live → Ended (or sent back to draft with a note). Saving a change
 while in review takes the hunt back to draft. **Live hunts are locked**: only the clues, the
@@ -31,6 +31,19 @@ anything else, duplicate the hunt. Ending hides the spots; fans who joined keep 
 still open the hunt.
 
 ## For the brand (`apps/brand`)
+
+**How many fans can play** (Details step, and on the chat's hunt card): no limit by default, or a
+number (`Hunt.maxPlayers`, null = no limit). Once that many fans have joined (pressed Start or
+collected a spot), a new fan is refused "This hunt is full" (`assertHuntRoom`, checked by Start and
+by every collect through `assertHuntCollectable`); fans already playing carry on. It may change
+while live, but not below the fans already playing. Production needs
+`packages/db/prisma/sql/2026-12-24-hunt-max-players.sql` after the deploy.
+
+Every saved hunt is drawn on the brand's map all the time (`hunts-on-map.ts`,
+`hunts-on-map-layer.tsx`): a blue start flag, the dashed line through its spots, and each spot as
+its numbered puzzle piece (the end marked ✕) showing its part of the cover, else the brand's
+picture, else the platform logo (`piecePicture`); the plain pins under its spots are hidden. Tapping
+one opens that hunt in the maker, which then draws it itself.
 
 Hunts are made on the brand's map (`/pins`), not on pages of their own. **Hunt** (top right of the
 map, beside Hotspot and New pin) opens the **Hunts** card on the left: **New hunt**, then the brand's hunts
@@ -69,8 +82,8 @@ an already saved hunt shows **Save draft** on every step.
     item** makes the item on Stellar the same way the Store's New item does (the wallet signs, about
     1 XLM once); it is made **not for sale**, so it stays out of the market. Then the choice turns
     into "An item from your store" with the new item picked.
-  A reward problem stops **Send for review** but not **Save draft**. While a reward item is being
-  made, the hunt holds still (no switching choice, step or hunt) so the item lands on this hunt.
+    A reward problem stops **Send for review** but not **Save draft**. While a reward item is being
+    made, the hunt holds still (no switching choice, step or hunt) so the item lands on this hunt.
 
 **Send for review** needs 2 to 25 spots, a cover, a clue for every spot, an up-to-date map picture and
 an end date in the future. Admins review at **Admin › Hunt review** (`/admin/hunts`): real map with
@@ -119,10 +132,10 @@ app builds already on phones.
 
 ## API (`packages/api`)
 
-| Where | Procedures |
-| --- | --- |
+| Where                                                                              | Procedures                                                                                                                                       |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Brand `maps.hunt` (`brand/routers/maps/hunt.ts`, logic in `brand/server/hunts.ts`) | `list`, `get`, `save` (whole hunt at once), `submit`, `end`, `duplicate`, `delete`, `assist`, `stats`; admin: `reviewQueue`, `approve`, `reject` |
-| Fan `hunts` (`ar/routers/hunts.ts`) | `nearby`, `inArea` (map view), `get`, `mine`, `start`, `claimReward` |
+| Fan `hunts` (`ar/routers/hunts.ts`)                                                | `nearby`, `inArea` (map view), `get`, `mine`, `start`, `claimReward`                                                                             |
 
 **Mobile** (`/api/mobile/v1`, `ar/mobile/routes.ts`): `/hunts…` answers with the fan shape above, and
 `/trails…` stays for older app builds with the old trail shape (`ar/mobile/trail-shape.ts`). The
@@ -133,18 +146,18 @@ no hunt tools; old chats' `create_trail` / `update_trail` cards only explain tha
 
 ## Code
 
-| Part | Where |
-| --- | --- |
-| Rules and limits | `packages/schemas/src/hunt.ts` |
-| Jigsaw cut | `packages/geo/src/puzzle.ts` |
-| Paper layout, picture key | `packages/geo/src/hunt-paper.ts` |
-| Route lines, bends, distance | `packages/geo/src/hunt-geometry.ts` |
-| Maker, list, reward upload | `apps/brand/src/features/hunts/` |
-| Admin review | `apps/brand/src/features/admin/hunts-page.tsx` |
-| Fan pages | `apps/ar/src/app/(shell)/hunts/` |
-| Paper map, puzzle, map lines, cards | `apps/ar/src/components/hunts/` |
-| AR overlay (clue, corner puzzle) | `apps/ar/src/components/ar/HuntOverlay.tsx` |
-| 3D piece | `apps/ar/src/lib/ar/webgl/puzzlePiece.ts` (an option of `ArPinObject3D`) |
+| Part                                | Where                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| Rules and limits                    | `packages/schemas/src/hunt.ts`                                           |
+| Jigsaw cut                          | `packages/geo/src/puzzle.ts`                                             |
+| Paper layout, picture key           | `packages/geo/src/hunt-paper.ts`                                         |
+| Route lines, bends, distance        | `packages/geo/src/hunt-geometry.ts`                                      |
+| Maker, list, reward upload          | `apps/brand/src/features/hunts/`                                         |
+| Admin review                        | `apps/brand/src/features/admin/hunts-page.tsx`                           |
+| Fan pages                           | `apps/ar/src/app/(shell)/hunts/`                                         |
+| Paper map, puzzle, map lines, cards | `apps/ar/src/components/hunts/`                                          |
+| AR overlay (clue, corner puzzle)    | `apps/ar/src/components/ar/HuntOverlay.tsx`                              |
+| 3D piece                            | `apps/ar/src/lib/ar/webgl/puzzlePiece.ts` (an option of `ArPinObject3D`) |
 
 ## Tests
 

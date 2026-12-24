@@ -31,7 +31,7 @@ describe.skipIf(!local)("hunts on a real database", async () => {
   const { db } = await import("@wadzzo/db/server");
   const { hunts, huntSpotProblem } = await import("../server/hunts");
   const { huntsRouter } = await import("../../ar/routers/hunts");
-  const { assertHuntOrder, hiddenByHunt, onPublicMaps, recordHuntCollect } =
+  const { assertHuntCollectable, hiddenByHunt, onPublicMaps, recordHuntCollect } =
     await import("../../ar/server/hunts");
   const { huntPicture } = await import("@wadzzo/schemas/hunt");
   const { pictureKey } = await import("@wadzzo/geo/hunt-paper");
@@ -85,7 +85,7 @@ describe.skipIf(!local)("hunts on a real database", async () => {
   };
   const collect = async (userId: string, h: { spots: { id: string | null }[] }, i: number) => {
     const group = h.spots[i]!.id!;
-    await assertHuntOrder(db, userId, group);
+    await assertHuntCollectable(db, userId, group);
     const at = await db.location.findFirstOrThrow({ where: { locationGroupId: group } });
     await db.locationConsumer.create({
       data: { userId, locationId: at.id, platformId: "wadzzo", redeemCode: randomUUID() },
@@ -413,6 +413,35 @@ describe.skipIf(!local)("hunts on a real database", async () => {
     expect((await db.locationGroup.findUniqueOrThrow({ where: { id: pin.id } })).hidden).toBe(
       false,
     );
+  });
+
+  describe("how many fans can play", () => {
+    it("has no limit unless the brand sets one", async () => {
+      expect((await service.save(BRAND, input())).maxPlayers).toBeNull();
+      expect((await service.save(BRAND, input({ maxPlayers: 40 }))).maxPlayers).toBe(40);
+    });
+
+    it("keeps new fans out once full; the ones playing carry on", async () => {
+      const h = await live({ maxPlayers: 1 });
+      await collect("fan1", h, 0);
+      await expect(collect("fan2", h, 0)).rejects.toThrow(/This hunt is full/);
+      await expect(fan("fan2").start({ id: h.id })).rejects.toThrow(/This hunt is full/);
+      await collect("fan1", h, 1);
+      expect((await fan("fan1").start({ id: h.id })).progress.done).toBe(2);
+    });
+
+    it("can change while live, but not below the fans already playing", async () => {
+      const h = await live({ maxPlayers: 5 });
+      await fan("fan1").start({ id: h.id });
+      await fan("fan2").start({ id: h.id });
+      const saved = await service.get(h.id);
+      await expect(service.save(BRAND, again(saved, { maxPlayers: 1 }))).rejects.toThrow(
+        /2 fans are already playing/,
+      );
+      expect((await service.save(BRAND, again(saved, { maxPlayers: 2 }))).maxPlayers).toBe(2);
+      const now = await service.get(h.id);
+      expect((await service.save(BRAND, again(now, { maxPlayers: null }))).maxPlayers).toBeNull();
+    });
   });
 
   it("won't delete a hunt fans have started", async () => {

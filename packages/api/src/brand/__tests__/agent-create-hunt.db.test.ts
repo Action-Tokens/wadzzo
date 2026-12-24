@@ -116,6 +116,74 @@ describe.skipIf(!local)("a hunt made in the chat", async () => {
     expect((await db.hunt.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("DRAFT");
   });
 
+  describe("the reward picked on the card", () => {
+    // Fixed ids far from the other suites' (they share the database and run alongside).
+    const item = (id: number, creatorId: string | null) =>
+      db.asset.create({
+        data: {
+          id,
+          name: "Prize",
+          code: `PRIZE${id}`,
+          issuer: "G",
+          mediaType: "IMAGE",
+          thumbnail: "t",
+          mediaUrl: "m",
+          creatorId,
+        } as never,
+      });
+    const withReward = (reward: unknown) =>
+      executeAction(
+        db,
+        brand,
+        { type: "create_hunt", hunt },
+        {
+          draft: {
+            coverImage: "https://bucket/cover.jpg",
+            mapImage: "https://bucket/map.jpg",
+            pictureOf: keyFor("Park walk"),
+            reward,
+          },
+        },
+      );
+
+    it("gives fans the brand's store item for finishing", async () => {
+      const { id } = await item(9201, BRAND);
+      const r = await withReward({ assetId: id, limit: 25 });
+      const saved = await db.hunt.findUniqueOrThrow({
+        where: { id: r.id },
+        select: { rewardGroup: { select: { limit: true, assetId: true } } },
+      });
+      expect(saved.rewardGroup).toEqual({ limit: 25, assetId: id });
+    });
+
+    it("lets as many fans play as the card says, or any number", async () => {
+      const draft = {
+        coverImage: "https://bucket/cover.jpg",
+        mapImage: "https://bucket/map.jpg",
+        pictureOf: keyFor("Park walk"),
+      };
+      const make = (more: object) =>
+        executeAction(db, brand, { type: "create_hunt", hunt }, { draft: { ...draft, ...more } });
+      const limited = await make({ maxPlayers: 12 });
+      const open = await make({});
+      const rows = await db.hunt.findMany({
+        where: { id: { in: [limited.id!, open.id!] } },
+        select: { id: true, maxPlayers: true },
+      });
+      expect(Object.fromEntries(rows.map((r) => [r.id, r.maxPlayers]))).toEqual({
+        [limited.id!]: 12,
+        [open.id!]: null,
+      });
+    });
+
+    it("refuses an item that isn't the brand's", async () => {
+      const { id } = await item(9202, null);
+      await expect(withReward({ assetId: id, limit: 5 })).rejects.toMatchObject({
+        code: "VALIDATION_FAILED",
+      });
+    });
+  });
+
   it("refuses a name too long for the paper map", async () => {
     await expect(
       executeAction(
@@ -127,5 +195,76 @@ describe.skipIf(!local)("a hunt made in the chat", async () => {
         },
       ),
     ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  describe("changing it from the chat", () => {
+    const full = (title: string) => ({
+      draft: {
+        title,
+        coverImage: "https://bucket/cover.jpg",
+        mapImage: "https://bucket/map.jpg",
+        pictureOf: keyFor(title),
+      },
+    });
+    const make = async (title: string) =>
+      (await executeAction(db, brand, { type: "create_hunt", hunt }, full(title))).id!;
+    const update = (id: string, changes: object, draft?: object) =>
+      executeAction(
+        db,
+        brand,
+        { type: "update_hunt", hunt: { id, title: "x" }, changes },
+        draft ? { draft: draft as Record<string, unknown> } : {},
+      );
+    const clues = async (id: string) =>
+      (await db.huntStop.findMany({ where: { huntId: id }, orderBy: { position: "asc" } })).map(
+        (s) => s.clue,
+      );
+
+    it("changes a clue and the end, and sends it for review again", async () => {
+      const id = await make("Lake hunt");
+      const end = new Date(Date.now() + 60 * DAY).toISOString();
+      const r = await update(id, { clues: [{ spot: 2, clue: "Swans too" }], endDate: end });
+      expect(r.message).toBe("Hunt “Lake hunt” changed and sent for review again.");
+      expect(await clues(id)).toEqual(["Where you came in", "Swans too"]);
+      const saved = await db.hunt.findUniqueOrThrow({ where: { id } });
+      expect(saved.status).toBe("PENDING");
+      expect(saved.endDate.toISOString()).toBe(end);
+    });
+
+    it("takes a new name with the map drawn again", async () => {
+      const id = await make("Old name");
+      const r = await update(
+        id,
+        { title: "New name" },
+        { mapImage: "https://bucket/map2.jpg", pictureOf: keyFor("New name") },
+      );
+      expect(r.message).toBe("Hunt “New name” changed and sent for review again.");
+    });
+
+    it("is never another brand's hunt", async () => {
+      const id = await make("Mine");
+      await expect(
+        executeAction(
+          db,
+          { creatorId: "someoneElse", platformId: "wadzzo" },
+          { type: "update_hunt", hunt: { id, title: "x" }, changes: { title: "Theirs" } },
+        ),
+      ).rejects.toThrow("Hunt not found");
+    });
+
+    it("keeps a live hunt's rules, in their words", async () => {
+      const id = await make("Live one");
+      await db.hunt.update({ where: { id }, data: { status: "LIVE" } });
+      await expect(update(id, { title: "Renamed" })).rejects.toThrow(
+        "only its clues, description and end date can change",
+      );
+    });
+
+    it("refuses a spot the hunt doesn't have", async () => {
+      const id = await make("Two spots");
+      await expect(update(id, { clues: [{ spot: 3, clue: "?" }] })).rejects.toMatchObject({
+        code: "VALIDATION_FAILED",
+      });
+    });
   });
 });

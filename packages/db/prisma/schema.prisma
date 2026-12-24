@@ -1942,6 +1942,9 @@ model Hunt {
     rewardGroup    LocationGroup? @relation("HuntReward", fields: [rewardGroupId], references: [id], onDelete: SetNull)
     /// required stops to finish for the reward; null = all of them
     rewardMinStops Int?
+    /// how many fans can play (start or collect a spot); null = no limit. Fans already playing
+    /// carry on when it is full.
+    maxPlayers     Int?
 
     stops HuntStop[]
     runs  HuntRun[]

@@ -5,6 +5,7 @@
 // confirmation card. Nothing is written to the brand's data here — the brand
 // app does that when the person confirms, after checking everything again.
 
+import { autoHuntStart } from "@wadzzo/geo/hunt-geometry";
 import { z } from "zod";
 import { MAX_CLUE, MAX_HUNT_SPOTS, MAX_HUNT_TITLE, MIN_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 import { db } from "../../lib/db";
@@ -13,6 +14,7 @@ import {
   type AnnouncementDraft,
   type EventDraft,
   type HotspotChanges,
+  type HuntChanges,
   type NamedRef,
   type PinChanges,
   type PinDefaults,
@@ -20,11 +22,19 @@ import {
 } from "@wadzzo/agent-contract";
 import { geocode } from "../google";
 import type { Run } from "../run";
+import { endOfDay } from "../../lib/zoned";
 import { defineTool, isoDay, parseDate, plural } from "./define";
-import { findHotspots, ownPins, PIN_TYPES, pinLookFor } from "./scope";
+import { findHotspots, findHunts, ownPins, PIN_TYPES, pinLookFor } from "./scope";
 
 const MAX_PINS_PER_PROPOSAL = 200;
 const DAY = 86_400_000;
+
+/** The last moment of a day ("2027-02-01") in the brand's time zone, as ISO text. */
+function lastMoment(day: string, timeZone?: string): string {
+  const d = parseDate(day, "endDate");
+  if (timeZone && /^\d{4}-\d{2}-\d{2}$/.test(day)) return endOfDay(day, timeZone).toISOString();
+  return new Date(d.getTime() + DAY - 1).toISOString();
+}
 
 const httpUrl = z
   .string()
@@ -311,7 +321,7 @@ export const proposeTools = [
     name: "propose_hunt",
     description:
       "Prepare a NEW treasure hunt for the person to check and create, as a card in the chat. " +
-      "Use the places they tapped (ask_map_tap): the first is the start, the rest are the spots in order. " +
+      "Use the places they tapped (ask_map_tap) as the spots, in order (the start is placed for you just before spot 1). " +
       "Give it a short fun name and each spot a name and a short clue that helps fans find it; they can edit them. " +
       "The card asks them for a cover picture, then sends the hunt for review.",
     schema: z.object({
@@ -322,7 +332,9 @@ export const proposeTools = [
         .max(MAX_HUNT_TITLE)
         .describe(`At most ${MAX_HUNT_TITLE} characters: it is written on the paper map`),
       description: z.string().trim().max(500).optional(),
-      start: point.describe("Where fans begin: the first tapped place"),
+      start: point
+        .optional()
+        .describe("Leave out: fans begin a short walk before spot 1, placed for you"),
       spots: z
         .array(
           point.extend({
@@ -347,7 +359,8 @@ export const proposeTools = [
       const hunt = {
         title: a.title,
         description: a.description,
-        start: { lat: a.start.lat, lng: a.start.lng },
+        // The brand taps only the spots; fans begin just before spot 1.
+        start: a.start ? { lat: a.start.lat, lng: a.start.lng } : autoHuntStart(a.spots),
         spots: a.spots.map((s) => ({ lat: s.lat, lng: s.lng, title: s.title, clue: s.clue })),
         order: a.anyOrder ? ("ANY" as const) : ("ORDERED" as const),
         startDate: start.toISOString(),
@@ -355,6 +368,40 @@ export const proposeTools = [
       };
       const summary = `Create hunt “${hunt.title}” with ${plural(hunt.spots.length, "spot")}`;
       run.propose({ type: "create_hunt", hunt }, summary);
+      return done(run, summary);
+    },
+  }),
+
+  defineTool({
+    name: "propose_hunt_change",
+    description:
+      "Prepare a change to one of the brand's OWN hunts (huntId from find_hunts): its name, the clue of some spots (spot numbers from find_hunts) or its end date. The person checks and edits it on a card. " +
+      "A live hunt may only get new clues and a later end. To send for review, end, copy or delete a hunt, use find_actions and run_action.",
+    schema: z.object({
+      huntId: z.string(),
+      title: z.string().trim().min(1).max(MAX_HUNT_TITLE).optional(),
+      clues: z
+        .array(
+          z.object({ spot: z.number().int().min(1), clue: z.string().trim().min(1).max(MAX_CLUE) }),
+        )
+        .max(MAX_HUNT_SPOTS)
+        .optional(),
+      endDate: z.string().optional().describe("YYYY-MM-DD"),
+    }),
+    label: () => "Preparing the hunt change…",
+    run: async (a, run) => {
+      const [h] = await findHunts(run.brand.creatorId, { ids: [a.huntId], limit: 1 });
+      if (!h)
+        throw new Error("That isn't one of this brand's hunts. Use find_hunts to get its id.");
+      const changes: HuntChanges = {
+        ...(a.title && { title: a.title }),
+        ...(a.clues?.length && { clues: a.clues }),
+        // Through that whole day, where the brand is.
+        ...(a.endDate && { endDate: lastMoment(a.endDate, run.options.timeZone) }),
+      };
+      if (Object.keys(changes).length === 0) throw new Error("No changes given.");
+      const summary = `Change hunt “${h.title}”`;
+      run.propose({ type: "update_hunt", hunt: { id: h.id, title: h.title }, changes }, summary);
       return done(run, summary);
     },
   }),

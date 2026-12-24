@@ -490,11 +490,11 @@ export const FIELD_ROW =
 
 /**
  * Room inside a box for an AI button sitting in it: a single line keeps its text clear of the
- * button on the right (more for the wide "Write with AI" pill), a text area of the row at the
+ * button on the right (more for two of them: undo + AI), a text area of the row at the
  * bottom.
  */
 const AI_ROOM =
-  "relative [&_input]:pr-11 [&:has([data-ai=two])_input]:pr-[4.75rem] [&:has([data-ai=wide])_input]:pr-[8.25rem] [&_textarea]:pb-10";
+  "relative [&_input]:pr-11 [&:has([data-ai=two])_input]:pr-[4.75rem] [&_textarea]:pb-10";
 
 /** An AI text button (marked `inBox`) for plain text goes inside the box, not beside the label. */
 function sitsInBox(action: ReactNode) {

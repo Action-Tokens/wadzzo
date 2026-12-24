@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  ChevronDown,
   Loader2,
   Minimize2,
   PenLine,
   Briefcase,
   PartyPopper,
   Sparkles,
+  WandSparkles,
   Maximize2,
   Undo2,
 } from "lucide-react";
@@ -40,8 +40,8 @@ const REWRITES: { mode: Mode; label: string; icon: typeof PenLine }[] = [
 ];
 
 /**
- * The AI button for one text field. Empty field → "Write with AI" (one click);
- * with text → a menu of rewrites. Uses the rest of the form as context, and
+ * The AI button for one text field, a small icon: empty field → write (one click);
+ * with text → a menu of rewrites. Both show the "enhance" wand. Uses the rest of the form as context, and
  * offers an undo after every change.
  */
 export function AiTextButton({
@@ -124,26 +124,27 @@ export function AiTextButton({
     </DropdownMenuContent>
   );
 
-  // Inside the box: small, so it never covers the text (the box keeps room for it).
+  // Inside the box: one small icon, so it never covers the text (the box keeps room for it).
   if (inBox) {
-    const pill =
-      "bg-primary/10 text-primary hover:bg-primary/20 inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-70";
     const round =
       "bg-primary/10 text-primary hover:bg-primary/20 inline-flex size-7 items-center justify-center rounded-full transition-colors disabled:opacity-70";
     const canUndo = previous !== null && !write.isPending;
     return (
-      <div
-        data-ai={empty || write.isPending ? "wide" : canUndo ? "two" : "one"}
-        className={cn("flex items-center gap-1", className)}
-      >
+      <div data-ai={canUndo ? "two" : "one"} className={cn("flex items-center gap-1", className)}>
         <AiCostNote target={cost.target} done="Written with AI" toastOnly />
         {write.isPending ? (
-          <span className={pill} role="status">
-            <Loader2 className="size-3.5 animate-spin" /> Writing…
+          <span className={round} role="status" aria-label="Writing…" title="Writing…">
+            <Loader2 className="size-3.5 animate-spin" />
           </span>
         ) : empty ? (
-          <button type="button" className={pill} onClick={() => run("write")}>
-            <PenLine className="size-3.5" /> Write with AI
+          <button
+            type="button"
+            className={round}
+            onClick={() => run("write")}
+            aria-label={`Write the ${field} with AI`}
+            title="Write with AI"
+          >
+            <WandSparkles className="size-3.5" />
           </button>
         ) : (
           <>
@@ -166,7 +167,7 @@ export function AiTextButton({
                   aria-label={`Rewrite the ${field} with AI`}
                   title="Rewrite with AI"
                 >
-                  <Sparkles className="size-3.5" />
+                  <WandSparkles className="size-3.5" />
                 </button>
               </DropdownMenuTrigger>
               {menu}
@@ -198,17 +199,18 @@ export function AiTextButton({
         <Button
           type="button"
           variant="outline"
-          size="sm"
-          className="h-7 gap-1.5 px-2.5 text-xs"
+          size="icon"
+          className="size-7"
           disabled={write.isPending}
           onClick={() => run("write")}
+          aria-label={`Write the ${field} with AI`}
+          title="Write with AI"
         >
           {write.isPending ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
-            <PenLine className="text-primary size-3.5" />
+            <WandSparkles className="text-primary size-3.5" />
           )}
-          Write with AI
         </Button>
       ) : (
         <DropdownMenu>
@@ -216,17 +218,17 @@ export function AiTextButton({
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              className="h-7 gap-1.5 px-2.5 text-xs"
+              size="icon"
+              className="size-7"
               disabled={write.isPending}
+              aria-label={`Rewrite the ${field} with AI`}
+              title="Rewrite with AI"
             >
               {write.isPending ? (
                 <Loader2 className="size-3.5 animate-spin" />
               ) : (
-                <Sparkles className="text-primary size-3.5" />
+                <WandSparkles className="text-primary size-3.5" />
               )}
-              AI
-              <ChevronDown className="size-3 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
           {menu}

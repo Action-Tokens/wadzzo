@@ -289,3 +289,50 @@ export async function pinsNear(creatorId: string, box: Box) {
     take: 5000,
   });
 }
+
+// ─── Hunts (docs/hunts) ──────────────────────────────────────────────────────
+
+export type HuntItem = {
+  id: string;
+  title: string;
+  /** DRAFT | PENDING | LIVE | ENDED */
+  status: string;
+  endDate: string;
+  /** In order, counted from 1. */
+  spots: { spot: number; title: string; clue: string | null }[];
+};
+
+/** The brand's own hunts, newest change first. */
+export async function findHunts(
+  creatorId: string,
+  opts: { ids?: string[]; text?: string; status?: string; limit: number },
+): Promise<HuntItem[]> {
+  const rows = await db.hunt.findMany({
+    where: {
+      creatorId,
+      hidden: false,
+      ...(opts.ids && { id: { in: opts.ids } }),
+      ...(opts.status && { status: opts.status }),
+      ...(opts.text && { title: { contains: opts.text, mode: "insensitive" } }),
+    },
+    orderBy: { updatedAt: "desc" },
+    take: opts.limit,
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      endDate: true,
+      stops: {
+        orderBy: { position: "asc" },
+        select: { position: true, clue: true, locationGroup: { select: { title: true } } },
+      },
+    },
+  });
+  return rows.map((h) => ({
+    id: h.id,
+    title: h.title,
+    status: h.status,
+    endDate: h.endDate.toISOString(),
+    spots: h.stops.map((s) => ({ spot: s.position, title: s.locationGroup.title, clue: s.clue })),
+  }));
+}

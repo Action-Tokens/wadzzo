@@ -43,3 +43,40 @@ export function pickTrail(s: {
   if (!s.active?.trail || s.points.length < 2) return null;
   return s.points.map((p) => [p.lng, p.lat]);
 }
+
+/** A hunt card's stops joined in order on the map (`useAgentMap`'s `trail`); null otherwise. */
+export function shownTrail(s: {
+  trail: boolean;
+  markers: { lat: number; lng: number }[];
+}): [number, number][] | null {
+  if (!s.trail || s.markers.length < 2) return null;
+  return s.markers.map((m) => [m.lng, m.lat]);
+}
+
+/**
+ * What the map shows after the chat changed: the newest answer's places; else, in the same chat,
+ * the places already shown; in another chat (a new one, or a past one), none.
+ */
+export function mapAfter(s: {
+  before: string | null;
+  now: string | null;
+  hasPlaces: boolean;
+}): "show" | "keep" | "clear" {
+  if (s.hasPlaces) return "show";
+  return s.before === s.now ? "keep" : "clear";
+}
+
+/**
+ * A hunt card whose hunt was made: the saved hunt is drawn with every hunt on the map, so the
+ * chat no longer draws its own preview of it.
+ */
+export function madeHunt(
+  block: { kind: string; actionId?: string; action?: { type: string } },
+  actions: Record<string, { status: string } | undefined>,
+): boolean {
+  return (
+    block.kind === "proposal" &&
+    block.action?.type === "create_hunt" &&
+    actions[block.actionId ?? ""]?.status === "done"
+  );
+}

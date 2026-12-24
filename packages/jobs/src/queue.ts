@@ -16,7 +16,8 @@ export interface SqlDb {
 }
 
 export type JobType = "agent_run" | "create_pins" | "hotspot_drop" | "map_style" | "event_finder";
-export type JobStatus = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
+/** CANCELLED: stopped by the person waiting on it (the chat's Stop); kept as it is from then on. */
+export type JobStatus = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
 
 export interface Job {
   id: string;
@@ -122,11 +123,36 @@ export async function completeJob(db: SqlDb, id: string, result?: unknown, now =
   await db.$executeRawUnsafe(
     `UPDATE jobs SET status = 'SUCCEEDED', result = $2::jsonb, progress = 100, "lastError" = NULL,
             "lockedAt" = NULL, "lockedBy" = NULL, "updatedAt" = $3::timestamp
-     WHERE id = $1`,
+     WHERE id = $1 AND status <> 'CANCELLED'`,
     id,
     JSON.stringify(result ?? null),
     iso(now),
   );
+}
+
+/**
+ * Stops a job that hasn't finished: a waiting one is never taken; a running one is told to stop
+ * (its worker checks `isJobCancelled`) and finishing or failing it later changes nothing.
+ * Returns whether it stopped one.
+ */
+export async function cancelJob(db: SqlDb, id: string, now = new Date()): Promise<boolean> {
+  const n = await db.$executeRawUnsafe(
+    `UPDATE jobs SET status = 'CANCELLED', "lockedAt" = NULL, "lockedBy" = NULL,
+            "updatedAt" = $2::timestamp
+     WHERE id = $1 AND status IN ('QUEUED', 'RUNNING')`,
+    id,
+    iso(now),
+  );
+  return n > 0;
+}
+
+/** Whether the job was stopped (cancelJob). */
+export async function isJobCancelled(db: SqlDb, id: string): Promise<boolean> {
+  const rows = await db.$queryRawUnsafe<{ status: string }[]>(
+    `SELECT status FROM jobs WHERE id = $1`,
+    id,
+  );
+  return rows[0]?.status === "CANCELLED";
 }
 
 /** When a failed job runs next, or null when it has used its attempts. */
@@ -148,7 +174,7 @@ export async function failJob(
   await db.$executeRawUnsafe(
     `UPDATE jobs SET status = $2, "runAt" = COALESCE($3::timestamp, "runAt"), "lastError" = $4,
             "lockedAt" = NULL, "lockedBy" = NULL, "updatedAt" = $5::timestamp
-     WHERE id = $1`,
+     WHERE id = $1 AND status <> 'CANCELLED'`,
     job.id,
     next ? "QUEUED" : "FAILED",
     next ? iso(next) : null,

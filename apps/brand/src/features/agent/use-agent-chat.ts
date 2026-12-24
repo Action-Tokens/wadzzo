@@ -5,7 +5,8 @@ import toast from "react-hot-toast";
 
 import type { ActionEdits, ActionStatus, AgentStep } from "@wadzzo/agent-contract";
 import type { AgentMessage } from "@wadzzo/api/brand/routers/agent";
-import { api } from "~/utils/api";
+import type { WalletReport } from "./cards/wallet-report";
+import { api, KEEP_PAGE } from "~/utils/api";
 
 import { useSelectedLayer } from "~/features/pins/layers/selected-layer";
 
@@ -20,7 +21,13 @@ const POLL_MS = 600;
 export type ActionState = {
   status: ActionStatus;
   /** `id`: what the change made (a new hunt's id, …). */
-  result: { message?: string; pinJobId?: string; id?: string } | null;
+  result: {
+    message?: string;
+    pinJobId?: string;
+    id?: string;
+    /** What the card held when confirmed: a made card shows that, not the AI's first version. */
+    card?: { draft?: Record<string, unknown> };
+  } | null;
 };
 
 /**
@@ -84,7 +91,12 @@ export function useAgentChat(creatorId?: string) {
           setAnswerJob(jobId);
           setJobId(null);
           setSteps([]);
-        } else if (data.status === "failed" || data.status === "cancelled") {
+        } else if (data.status === "cancelled") {
+          // Stopped (the chat's Stop, maybe in another tab): the portal saved "Stopped.".
+          setJobId(null);
+          setSteps([]);
+          if (activeId) void utils.agent.conversation.invalidate({ creatorId, id: activeId });
+        } else if (data.status === "failed") {
           setJobId(null);
           setSteps([]);
           setFailed(data.error ?? "The assistant couldn't finish. Please try again.");
@@ -106,7 +118,8 @@ export function useAgentChat(creatorId?: string) {
   }, [jobId, activeId, creatorId, utils, setJobId]);
 
   // ── Sending ────────────────────────────────────────────────────────────
-  const sendMutation = api.agent.send.useMutation();
+  // Sending changes nothing on the page; the answer refreshes what it changed (below).
+  const sendMutation = api.agent.send.useMutation({ meta: KEEP_PAGE });
 
   const send = useCallback(
     async (text: string, answer?: { messageId: string; blockId: string; labels: string[] }) => {
@@ -167,6 +180,66 @@ export function useAgentChat(creatorId?: string) {
     [creatorId, activeId, jobId, sendMutation, utils, setConversationId, setJobId],
   );
 
+  // ── Stop and Regenerate (docs/assistant, "Stop, Regenerate, Copy") ─────
+  const stopMutation = api.agent.stop.useMutation({ meta: KEEP_PAGE });
+  const regenerateMutation = api.agent.regenerate.useMutation({ meta: KEEP_PAGE });
+
+  /** Ends the running answer at once; the portal saves "Stopped." in its place. */
+  const stop = useCallback(async () => {
+    const running = jobId;
+    if (!running || !activeId) return;
+    setJobId(null);
+    setSteps([]);
+    try {
+      const res = await stopMutation.mutateAsync({ creatorId, jobId: running });
+      const message = res.message;
+      if (message)
+        utils.agent.conversation.setData({ creatorId, id: activeId }, (old) =>
+          old && !old.messages.some((m) => m.id === message.id)
+            ? { ...old, messages: [...old.messages, message] }
+            : old,
+        );
+      // Finished meanwhile: its answer is saved; fetch it.
+      else void utils.agent.conversation.invalidate({ creatorId, id: activeId });
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : "Couldn't stop. Please try again.");
+      void utils.agent.conversation.invalidate({ creatorId, id: activeId });
+    }
+  }, [jobId, activeId, creatorId, stopMutation, utils, setJobId]);
+
+  /** Asks again for the brand's last message: the newest answer is replaced. */
+  const regenerate = useCallback(async () => {
+    if (!activeId || jobId || regenerateMutation.isPending) return;
+    setFailed(null);
+    setAnswerJob(null);
+    const old = utils.agent.conversation.getData({ creatorId, id: activeId });
+    const last = old?.messages[old.messages.length - 1];
+    if (last?.role !== "assistant") return;
+    utils.agent.conversation.setData({ creatorId, id: activeId }, (o) =>
+      o ? { ...o, messages: o.messages.filter((m) => m.id !== last.id) } : o,
+    );
+    try {
+      const res = await regenerateMutation.mutateAsync({
+        creatorId,
+        conversationId: activeId,
+        messageId: last.id,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        page: window.location.pathname,
+        layerId: useSelectedLayer.getState().id,
+      });
+      setSentLayer(useSelectedLayer.getState().id);
+      setSteps([]);
+      setJobId(res.jobId);
+      // The old answer's waiting changes were cancelled.
+      void utils.agent.conversation.invalidate({ creatorId, id: activeId });
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : "Couldn't ask again. Please try again.");
+      if (isAiLimit(err)) aiErrorToast(err);
+      // Puts the old answer back.
+      void utils.agent.conversation.invalidate({ creatorId, id: activeId });
+    }
+  }, [activeId, jobId, creatorId, regenerateMutation, utils, setJobId]);
+
   // ── Proposals ──────────────────────────────────────────────────────────
   const setActionState = useCallback(
     (actionId: string, state: ActionState) => {
@@ -211,6 +284,28 @@ export function useAgentChat(creatorId?: string) {
     [creatorId, activeId, confirmMutation, setActionState, utils],
   );
 
+  // A wallet change the card ran here (docs/assistant): recorded so the chat shows it done.
+  const finishMutation = api.agent.finishInBrowser.useMutation();
+  const finishInBrowser = useCallback(
+    async (actionId: string, report: WalletReport) => {
+      try {
+        await finishMutation.mutateAsync({ creatorId, actionId, ...report });
+        if (!report.ok) return true;
+        setActionState(actionId, {
+          status: "done",
+          result: { message: report.message, pinJobId: undefined, id: report.id },
+        });
+        toast.success(report.message);
+        void utils.fan.invalidate();
+        return true;
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Couldn't record this change");
+        return false;
+      }
+    },
+    [creatorId, finishMutation, setActionState, utils],
+  );
+
   const cancel = useCallback(
     async (actionId: string) => {
       try {
@@ -235,7 +330,7 @@ export function useAgentChat(creatorId?: string) {
     [activeId, conversation.data],
   );
 
-  const working = Boolean(jobId) || sendMutation.isPending;
+  const working = Boolean(jobId) || sendMutation.isPending || regenerateMutation.isPending;
   const dockedQuestion = waitingQuestion({ messages, working, pendingText });
 
   return {
@@ -260,7 +355,12 @@ export function useAgentChat(creatorId?: string) {
         ? (workingLayer?.name ?? "Regular drops")
         : null,
     send,
+    /** Stop shows while an answer runs; it can stop once the answer has started. */
+    canStop: Boolean(jobId),
+    stop,
+    regenerate,
     confirm,
+    finishInBrowser,
     cancel,
     confirming: confirmMutation.isPending ? confirmMutation.variables.actionId : undefined,
     cancelling: cancelMutation.isPending ? cancelMutation.variables.actionId : undefined,

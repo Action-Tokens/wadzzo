@@ -24,7 +24,7 @@ import {
 import { loadBrandContext, loadLayer } from "./context";
 import { AGENT_MODEL } from "./model";
 import { systemPrompt } from "./prompt";
-import { Run, type ResultSet } from "./run";
+import { Run, StoppedError, type ResultSet } from "./run";
 import { loadHistory, saveAnswer, withoutCardNotes } from "./store";
 import { agentTools } from "./tools";
 import { type AgentTool, toLangChain } from "./tools/define";
@@ -77,6 +77,12 @@ export function validatePayload(p: unknown): AgentRunPayload {
     platformId: o.platformId,
     timeZone: validZone(o.timeZone),
     ai: validRoute(o.ai),
+    ...(typeof o.page === "string" && { page: o.page }),
+    // null: Regular drops; left out: an older job that didn't say.
+    ...((typeof o.layerId === "string" || o.layerId === null) && { layerId: o.layerId }),
+    // The brand's portal functions only on a real yes (docs/assistant).
+    engine: o.engine === true,
+    ...(typeof o.walletType === "string" && { walletType: o.walletType }),
   };
 }
 
@@ -124,6 +130,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
     engine: payload.engine === true,
     page,
     layerId: layer?.id ?? null,
+    timeZone: payload.timeZone,
   });
   // The brand's portal functions only when the brand itself is chatting (docs/assistant).
   const offered = agentTools(run.options.engine);
@@ -169,6 +176,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
   let answer = "";
   try {
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      await run.checkStop();
       const reply = await ai.run((cfg) => withTools(cfg).invoke(messages));
       if (round === 0) reading.done();
       messages.push(reply);
@@ -180,6 +188,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
       }
 
       for (const call of calls) {
+        await run.checkStop();
         messages.push(
           new ToolMessage({
             tool_call_id: call.id ?? "",
@@ -194,6 +203,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
       }
       if (round === MAX_ROUNDS - 1) {
         // Out of rounds: ask for a final answer without more tool calls.
+        await run.checkStop();
         messages.push(
           new HumanMessage("(System: no more tool calls. Answer now with what you have.)"),
         );
@@ -203,6 +213,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
       }
     }
   } catch (err) {
+    if (err instanceof StoppedError) return { stopped: true };
     logger.error(
       `[agent] job=${jobId} failed: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -221,6 +232,8 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
       : run.blocks.length || run.actions.length
         ? "Here's what I found."
         : "Done.";
+  // Stopped while the last step ran: the portal already saved "Stopped.".
+  if (await run.isStopped()) return { stopped: true };
   const messageId = await saveAnswer(run, withoutCardNotes(answer));
   await run.flush();
   return { messageId };

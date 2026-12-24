@@ -8,7 +8,7 @@ import { huntProgress, orderLockReason, readHuntMap } from "@wadzzo/schemas/hunt
 
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../..";
 import { fanVisible, readPath } from "../../brand/server/hunts";
-import { progressStops, recordHuntCollect } from "../server/hunts";
+import { assertHuntRoom, progressStops, recordHuntCollect } from "../server/hunts";
 import { imageOrPlatformUrl } from "@wadzzo/platform/branding";
 import { writeClaimRow } from "./pins";
 
@@ -23,6 +23,7 @@ import { writeClaimRow } from "./pins";
 const SELECT = {
   id: true,
   title: true,
+  maxPlayers: true,
   description: true,
   coverImage: true,
   huntMap: true,
@@ -344,6 +345,7 @@ export const huntsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
       const row = await load(ctx.db, ctx, input.id);
+      await assertHuntRoom(ctx.db, userId, row);
       await ctx.db.huntRun.upsert({
         where: { userId_huntId: { userId, huntId: row.id } },
         create: { userId, huntId: row.id, platformId: ctx.platform.id },

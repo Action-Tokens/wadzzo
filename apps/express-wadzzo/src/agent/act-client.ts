@@ -6,6 +6,8 @@
 
 import { db } from "../lib/db";
 import { env } from "../lib/env";
+import type { CardField } from "@wadzzo/agent-contract";
+
 import type { Run } from "./run";
 
 export type FoundAction = {
@@ -15,7 +17,8 @@ export type FoundAction = {
   danger: boolean;
   page?: string;
 };
-export type ChangeRef = { id: string; title: string; danger: boolean };
+/** A change to confirm on a card; `wallet`: the brand's wallet signs it, in their browser. */
+export type ChangeRef = { id: string; title: string; danger: boolean; wallet?: boolean };
 
 /** A reply that wasn't 200: `status` says why (400 bad input, 403 not allowed, 404 not listed). */
 export class ActError extends Error {
@@ -56,6 +59,10 @@ export function actClient(run: Run) {
     find: (what: string) => post<{ actions: FoundAction[] }>({ op: "find", what }),
     shape: (id: string) => post<{ input: object }>({ op: "shape", id }),
     run: (id: string, input: unknown) =>
-      post<{ data?: unknown; change?: ChangeRef }>({ op: "run", id, input }),
+      post<{ data?: unknown; change?: ChangeRef; fields?: CardField[]; input?: unknown }>({
+        op: "run",
+        id,
+        input,
+      }),
   };
 }

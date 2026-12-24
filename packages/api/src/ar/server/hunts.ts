@@ -94,6 +94,7 @@ const STOPS_FOR_PROGRESS = {
   id: true,
   title: true,
   order: true,
+  maxPlayers: true,
   stops: {
     orderBy: { position: "asc" as const },
     select: { position: true, required: true, locationGroupId: true },
@@ -109,12 +110,35 @@ function huntsWithStop(db: Db, groupId: string) {
 }
 
 /**
- * Throws when a hunt needs an earlier spot first. Runs inside `assertClaimable`, so
- * AR capture, auto-collect and QR (web and mobile) all obey it.
+ * Throws when a fan who isn't playing yet can't join: the hunt already has `maxPlayers` fans
+ * (null = no limit). Fans already playing always carry on.
  */
-export async function assertHuntOrder(db: Db, userId: string, groupId: string) {
+export async function assertHuntRoom(
+  db: Db,
+  userId: string,
+  hunt: { id: string; maxPlayers: number | null },
+) {
+  if (hunt.maxPlayers == null) return;
+  const mine = await db.huntRun.findUnique({
+    where: { userId_huntId: { userId, huntId: hunt.id } },
+    select: { id: true },
+  });
+  if (mine) return;
+  if ((await db.huntRun.count({ where: { huntId: hunt.id } })) >= hunt.maxPlayers)
+    throw new AppError(ErrorCodes.PRECONDITION_NOT_MET, {
+      message: "This hunt is full: no more fans can join it.",
+    });
+}
+
+/**
+ * Throws when a hunt's spot can't be collected now: the hunt is full (for a fan not playing
+ * yet), or it needs an earlier spot first. Runs inside `assertClaimable`, so AR capture,
+ * auto-collect and QR (web and mobile) all obey it.
+ */
+export async function assertHuntCollectable(db: Db, userId: string, groupId: string) {
   const list = await huntsWithStop(db, groupId);
   for (const t of list) {
+    await assertHuntRoom(db, userId, t);
     if (t.order !== "ORDERED") continue;
     const stops = await progressStops(db, userId, t);
     const position = stops.find((s) => s.locationGroupId === groupId)?.position;

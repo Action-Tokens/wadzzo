@@ -27,6 +27,8 @@ export const MAX_HUNT_TITLE = 22;
 export const MAX_CLUE = 280;
 /** Hunts one brand may keep (drafts included). */
 export const MAX_HUNTS_PER_BRAND = 200;
+/** The most fans a hunt's player limit may name. */
+export const MAX_HUNT_PLAYERS = 1_000_000;
 const MAX_DRAWINGS = 60;
 
 export const HUNT_STATUS_LABEL: Record<HuntStatus, string> = {
@@ -128,6 +130,13 @@ export const saveHuntSchema = z
     /** The paper map's picture on S3. */
     mapImage: z.url().nullish(),
     reward: huntRewardSchema.nullish(),
+    /** How many fans can play; null = no limit. */
+    maxPlayers: z
+      .number()
+      .int()
+      .min(1, "Let at least 1 fan play")
+      .max(MAX_HUNT_PLAYERS, `At most ${MAX_HUNT_PLAYERS.toLocaleString("en")} fans`)
+      .nullish(),
   })
   .superRefine((h, ctx) => {
     if (h.endDate <= h.startDate)

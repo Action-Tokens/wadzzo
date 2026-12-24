@@ -9,6 +9,7 @@ import {
   MapPinOff,
   Plus,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -30,12 +31,15 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 
 import { useAgentMap } from "./agent-map";
+import { GuidedDock } from "./cards/guided-dock";
+import { useGuided } from "./cards/guided-store";
 import { PickBar } from "./cards/pick-on-map-card";
 import { useHuntHandoff } from "./hunt-handoff";
 import { useMapPick } from "./map-pick";
-import { MessageList, QuestionDock } from "./message-list";
+import { MessageList, QuestionDock, useChatOnMap } from "./message-list";
 import { useAgentChat } from "./use-agent-chat";
 import { useStored } from "./use-stored";
+import { guidedProposal } from "./waiting-question";
 import { WorkingIn } from "./working-in";
 
 /** The three big starts (docs/assistant): each sends its sentence and the assistant leads. */
@@ -79,6 +83,7 @@ export function AgentChat({
   const setOpen = (o: boolean) => setOpenSaved(o ? "1" : "0");
 
   const chat = useAgentChat(creatorId);
+  useChatOnMap(chat);
   const overview = api.agent.overview.useQuery(
     { creatorId, page: pathname },
     { refetchOnWindowFocus: false, retry: false },
@@ -96,6 +101,11 @@ export function AgentChat({
   const typing = typingFor !== null && chat.dockedQuestion?.block.id === typingFor;
   const setTyping = (on: boolean) =>
     setTypingFor(on ? (chat.dockedQuestion?.block.id ?? null) : null);
+  // A portal change being asked as questions: its question takes the typing box's place.
+  const guidedDone = useGuided((s) => s.byAction);
+  const guided = guidedProposal(chat, (id) => guidedDone[id]?.done === true);
+  const [askingFor, setAskingFor] = useState<string | null>(null);
+  const askingInstead = guided !== null && askingFor === guided.block.actionId;
   // Places tapped in the chat go into a new hunt when its maker opens.
   useHuntHandoff();
 
@@ -222,7 +232,15 @@ export function AgentChat({
         )}
       </div>
 
-      {chat.dockedQuestion && !typing ? (
+      {guided && !askingInstead ? (
+        <div className="border-t p-2.5">
+          <GuidedDock
+            proposal={guided}
+            onCancel={() => void chat.cancel(guided.block.actionId)}
+            onAskInstead={() => setAskingFor(guided.block.actionId)}
+          />
+        </div>
+      ) : chat.dockedQuestion && !typing ? (
         <div className="space-y-1 border-t p-2.5">
           <QuestionDock chat={chat} />
           {/* A choices card with its own "Something else…" box needs no second one. */}
@@ -239,7 +257,23 @@ export function AgentChat({
           )}
         </div>
       ) : (
-        <Composer onSend={(t) => void chat.send(t)} busy={chat.working} />
+        <>
+          {askingInstead && (
+            <button
+              type="button"
+              onClick={() => setAskingFor(null)}
+              className="text-muted-foreground hover:text-foreground w-full border-t pt-2 text-center text-xs underline-offset-2 hover:underline"
+            >
+              Back to the questions about “{guided.block.summary}”
+            </button>
+          )}
+          <Composer
+            onSend={(t) => void chat.send(t)}
+            busy={chat.working}
+            onStop={() => void chat.stop()}
+            canStop={chat.canStop}
+          />
+        </>
       )}
     </section>
   );
@@ -302,7 +336,18 @@ function Welcome({
   );
 }
 
-function Composer({ onSend, busy }: { onSend: (text: string) => void; busy: boolean }) {
+function Composer({
+  onSend,
+  busy,
+  onStop,
+  canStop,
+}: {
+  onSend: (text: string) => void;
+  busy: boolean;
+  /** While an answer runs, the send button is a Stop button. */
+  onStop: () => void;
+  canStop: boolean;
+}) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -345,15 +390,29 @@ function Composer({ onSend, busy }: { onSend: (text: string) => void; busy: bool
           className="placeholder:text-faint max-h-36 min-h-6 flex-1 resize-none bg-transparent text-sm outline-none"
           aria-label="Message the assistant"
         />
-        <Button
-          type="submit"
-          size="icon-sm"
-          className="shrink-0 rounded-lg"
-          disabled={busy || !text.trim()}
-          aria-label="Send"
-        >
-          <ArrowUp />
-        </Button>
+        {busy ? (
+          <Button
+            type="button"
+            size="icon-sm"
+            className="shrink-0 rounded-lg"
+            disabled={!canStop}
+            onClick={onStop}
+            aria-label="Stop"
+            title="Stop"
+          >
+            <Square className="fill-current" />
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            size="icon-sm"
+            className="shrink-0 rounded-lg"
+            disabled={!text.trim()}
+            aria-label="Send"
+          >
+            <ArrowUp />
+          </Button>
+        )}
       </div>
       <p className="text-faint mt-1 px-1 text-[10px]">Enter to send · Shift+Enter for a new line</p>
     </form>

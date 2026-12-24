@@ -51,6 +51,8 @@ import { aiErrorToast } from "~/ui/ai/ai-errors";
 import { AiImageButton } from "~/ui/ai/ai-image";
 import { AiTextButton } from "~/ui/ai/ai-text";
 import { Field, StepFooter, StepProgress } from "~/ui/form-page";
+
+import { PlayerLimit } from "./player-limit";
 import { canOpenStep, justOpened, stepNav } from "~/ui/steps";
 import { AiCostNote, useAiCost } from "~/ui/ai/shared";
 import { Dropzone } from "~/ui/upload/dropzone";
@@ -684,6 +686,11 @@ function DetailsTab({
           />
         </Field>
       </div>
+      <PlayerLimit
+        value={draft.maxPlayers}
+        onChange={(maxPlayers) => edit({ maxPlayers })}
+        disabled={ended}
+      />
     </>
   );
 }

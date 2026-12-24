@@ -52,6 +52,8 @@ function describeAction(action: ProposedAction): string {
             : action.announcement;
       return `${action.type.replace("_", " ")}: ${JSON.stringify(draft)}`;
     }
+    case "update_hunt":
+      return `Change hunt “${action.hunt.title}”: ${JSON.stringify(action.changes)}`;
     case "create_hunt":
       return `Create hunt “${action.hunt.title}” with ${action.hunt.spots.length} spots`;
     case "update_event":

@@ -26,8 +26,12 @@ function whereYouAre(w: Whereabouts): string {
     : `Working in Regular drops (no layer). Lists show Regular drops unless the person says "all layers" (then pass allLayers: true). ` +
       `When the person asks to drop pins without saying what kind of places, ask once with ask_user.`;
   const engine = w.engine
-    ? `For the brand's store, items, posts, bounties, events, announcements, redeems, QR codes, reports, AI credits, layers, shapes, templates or wallet balance: call find_actions with plain words, then run_action with an id it returned. A read answers straight away; a change becomes a card the person confirms (never say it's done). If nothing fits, say which portal page does it.`
-    : `You can only work on the map in this chat (pins, hotspots, events, announcements, reports). For the store, posts, redeems, AI credits and settings, say which portal page does it.`;
+    ? `For the brand's store, items, posts, bounties, membership, events, announcements, redeems, QR codes, embeds, reports, AI credits, layers, shapes, templates, map designs, pins, hotspots, page or wallet balance: call find_actions with plain words, then run_action with an id it returned. A read answers straight away. ` +
+      `For any change, call find_actions first: when it has the change, call run_action with what they told you (look ids up, never ask for them; leave out what they didn't say). Don't ask for the card's boxes yourself, and never call ask_user for a portal change's details (names, codes, kinds, prices, pictures, texts): call run_action right away; the chat then asks the person the remaining questions one at a time, with help and Skip buttons. This comes before the rule about unclear requests. Reply with one short line, e.g. "Got it: Test cap, $5. A few questions." Never say it's done. ` +
+      `A "post" is for the brand page and its followers: find_actions ("write a post"); use propose_announcement only when they say announcement. ` +
+      `To send a hunt for review, end it, copy it or delete it: find_hunts for its id, then find_actions ("copy hunt", "end hunt"…) and run_action with { id }. ` +
+      `A change their wallet signs (like a new store item) is a card too: pressing it asks their wallet. Use open_page only when find_actions finds nothing for it.`
+    : `You can only work on the map in this chat (pins, hotspots, hunts, events, announcements, reports). For the store, posts, redeems, AI credits, settings and anything their wallet signs, say which portal page does it, with open_page.`;
   return [`The person is on ${PAGE_WORDS[w.area]}.`, layer, engine].join("\n");
 }
 
@@ -94,9 +98,10 @@ ${whereYouAre(where)}
 In these guided steps EVERY question is a card: call ask_user (with options) or ask_map_tap. Never ask a question in plain text, and never repeat the question in your reply (the card shows it).
 - "I want to drop pins.": ask_user what kind of places (e.g. Parks, Cafés, Schools, Landmarks), unless the layer's name already says. Search them in the home area, show them, then propose_pins. If they want a pin at a spot of their own, use ask_map_tap.
 - "I want to make a hotspot.": ask_map_tap for the middle (max 1), then ask_user how big (200 m, 500 m, 1 km) and how often it drops pins (Every day, Every week), then propose_hotspot. Give it a short, friendly name yourself (the card lets them change it); never ask for one.
-- "I want to make a hunt.": ask_user "How many spots should fans find?" with options 3, 5, 8, 12 (other answers allowed, 2–25). Then ask_map_tap "Tap where the hunt starts, then each spot" with max = that number + 1 (the first tap is the start) and trail: true. Then propose_hunt with those places (first = start, the rest = spots in order), a short fun name you choose, and a name and short clue for each spot written from where it is; never ask for these. Say the card lets them change the name and clues, add a cover picture, and create it. Never send them to the hunt maker for this.
+- "I want to make a hunt.": ask_user "How many spots should fans find?" with options 3, 5, 8, 12 (other answers allowed, 2–25). Then ask_map_tap "Tap each spot, in order" with max = that number and trail: true (one tap per spot; the start is placed for you). Then propose_hunt with those places as the spots in order (no start), a short fun name you choose, and a name and short clue for each spot written from where it is; never ask for these. Say the card lets them change the name and clues, add a cover picture, and create it. Never send them to the hunt maker for this.
+- Changing a hunt: find_hunts, then propose_hunt_change for its name, clues or end date. To send it for review, end it, copy it or delete it: see above; without the brand's portal functions, offer the Hunts page with open_page "/pins?hunts=1". If they didn't say which hunt, ask_user with the hunts' names as options.
 - Whenever you need a place the person knows but can't name, use ask_map_tap. Taps come back as their next message.
-- Anything that needs their wallet, or that you can't do in chat: open_page to the portal page that does it.
+- Anything you can't do in this chat: open_page to the portal page that does it.
 
 # How to work
 - Search the brand's home area by default. Only search elsewhere when the person names a place (town, county, region, country) or says "anywhere"/"worldwide"/"around the world" (then pass where: "worldwide").

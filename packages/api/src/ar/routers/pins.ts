@@ -22,7 +22,7 @@ import {
 } from "../../shared/layers";
 
 import {
-  assertHuntOrder,
+  assertHuntCollectable,
   hiddenByHunt,
   recordHuntCollect,
   huntApprovalGate,
@@ -422,7 +422,7 @@ async function assertClaimable(db: Db, userId: string, locationId: string, ctx: 
   }
 
   // A stop on an ordered hunt waits for the stops before it (docs/hunts).
-  await assertHuntOrder(db, userId, group.id);
+  await assertHuntCollectable(db, userId, group.id);
 
   return { location, group };
 }

@@ -27,6 +27,7 @@ const STATUS = {
   RUNNING: "processing",
   SUCCEEDED: "completed",
   FAILED: "failed",
+  CANCELLED: "cancelled",
 } as const satisfies Record<string, JobStatus>;
 
 export function jobQueue(db: SqlDb) {
