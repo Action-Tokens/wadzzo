@@ -24,8 +24,10 @@ Design: [`docs/superpowers/specs/2026-12-21-treasure-hunt-design.md`](../superpo
 | Auto-collect   | off: spots are taken in the camera view                                                                                                                                                                        |
 | Safety line    | "Look up as you walk, and only go where it is open and safe." (hunt page)                                                                                                                                      |
 
-**Lifecycle:** Draft → In review → Live → Ended (or sent back to draft with a note). Saving a change
-while in review takes the hunt back to draft. **Live hunts are locked**: only the clues, the
+**Lifecycle:** Draft → Live → Ended. **No review:** Publish makes a hunt live straight away (fans
+see it from its start date); since 2026-12-24 nothing is sent to admins. Hunts still In review from
+before stay in the admin queue (approve or send back with a note); saving one takes it back to
+draft, and publishing it makes it live. **Live hunts are locked**: only the clues, the
 description and a later end date can change, because anything else would re-cut fans' puzzles. For
 anything else, duplicate the hunt. Ending hides the spots; fans who joined keep their pieces and can
 still open the hunt.
@@ -57,14 +59,14 @@ are unsaved changes. The address follows the card (`/pins?hunts=1`, `/pins?hunt=
 reload opens it again; the old `/pins/hunts` links redirect there. The maker has four **steps**,
 like every other map panel (see "Step panels" below): Map, Details, Spots, Reward. **Next** checks
 the step first and lists what is missing in red (a box with its own error, like the name, shows it
-under the box instead). The last step holds **Save draft** and **Create map** / **Send for review**;
+under the box instead). The last step holds **Save draft** and **Create map** / **Publish**;
 an already saved hunt shows **Save draft** on every step.
 
 - **Map:** drag the start, spots and the end; drag the dot on a line to bend it; add drawings
   (tree, house, hills, water, ship, puzzle piece); undo/redo. The paper preview redraws as you work.
   **Create map** draws the picture and uploads it. If the map changes later, it has to be created
-  again before review.
-- **Details:** name (required), description, cover (required), **Spot order** (In order / Any
+  again before publishing.
+- **Details:** title (required), description, cover (required), **Spot order** (In order / Any
   order), start and end dates. Name and description have **Write with AI** inside their box (once
   there is text: ✦ to rewrite it, and undo); the cover has **Generate** (AI image). After upload the
   cover box shows the cover cut into the hunt's puzzle, with **Replace** and remove on top. Hunts
@@ -82,12 +84,13 @@ an already saved hunt shows **Save draft** on every step.
     item** makes the item on Stellar the same way the Store's New item does (the wallet signs, about
     1 XLM once); it is made **not for sale**, so it stays out of the market. Then the choice turns
     into "An item from your store" with the new item picked.
-    A reward problem stops **Send for review** but not **Save draft**. While a reward item is being
+    A reward problem stops **Publish** but not **Save draft**. While a reward item is being
     made, the hunt holds still (no switching choice, step or hunt) so the item lands on this hunt.
 
-**Send for review** needs 2 to 25 spots, a cover, a clue for every spot, an up-to-date map picture and
-an end date in the future. Admins review at **Admin › Hunt review** (`/admin/hunts`): real map with
-exact spots, clues, cover and paper map; approve or send back with a note.
+**Publish** (`submit`) needs 2 to 25 spots, a cover, a clue for every spot, an up-to-date map
+picture and an end date in the future, then runs the same steps as an approval (`goLive`: Live,
+`publishedAt`, the reward approved). The admin page `/admin/hunts` is out of the admin menu (open it by
+address); it only holds hunts sent for review before then: real map with exact spots, clues, cover and paper map; approve or send back.
 
 ## For the fan (`apps/ar`)
 

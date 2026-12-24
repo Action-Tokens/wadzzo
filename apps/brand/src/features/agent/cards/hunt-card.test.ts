@@ -50,9 +50,9 @@ describe("the hunt card in the chat", () => {
         reward: null,
         maxPlayers: null,
       }),
-    ).toEqual(["Keep the name to 22 characters", "Write a clue for spot 2"]);
+    ).toEqual(["Keep the title to 22 characters", "Write a clue for spot 2"]);
     expect(huntCardMissing({ ...d, title: " ", coverImage: "https://bucket/c.jpg" })).toEqual([
-      "Give the hunt a name",
+      "Give the hunt a title",
     ]);
   });
 

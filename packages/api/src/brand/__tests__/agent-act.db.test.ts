@@ -76,6 +76,9 @@ describe.skipIf(!local)("the assistant's private doorway", async () => {
       } as never,
     });
     await db.admin.create({ data: { id: "actAdmin" } });
+    // An admin of another (non-root) platform: never acts for a Wadzzo brand.
+    await db.user.create({ data: { id: "actOtherAdmin" } });
+    await db.admin.create({ data: { id: "actOtherAdmin", platformId: "other" } });
     layerId = (
       await db.pinLayer.create({
         data: {
@@ -105,6 +108,7 @@ describe.skipIf(!local)("the assistant's private doorway", async () => {
     await make("done", "actBrand", "wadzzo", "SUCCEEDED");
     await make("otherPlatform", "actBrand", "other", "RUNNING");
     await make("admin", "actAdmin", "wadzzo", "RUNNING");
+    await make("otherAdmin", "actOtherAdmin", "wadzzo", "RUNNING");
   });
   afterAll(() => db.$disconnect());
 
@@ -129,8 +133,15 @@ describe.skipIf(!local)("the assistant's private doorway", async () => {
     expect((await call({ jobId: jobs.otherPlatform, op: "find", what: "store" })).status).toBe(403);
   });
 
-  it("never serves an admin's chat", async () => {
-    expect((await call({ jobId: jobs.admin, op: "find", what: "store" })).status).toBe(403);
+  it("serves an admin acting for the brand, as the brand", async () => {
+    // No brand named: the session's own. Run as the admin it would list the admin's (none).
+    const res = await call({ jobId: jobs.admin, op: "run", id: "maps.layer.list", input: {} });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).toContain("Food");
+  });
+
+  it("never serves an admin of another platform", async () => {
+    expect((await call({ jobId: jobs.otherAdmin, op: "find", what: "store" })).status).toBe(403);
   });
 
   it("finds the brand's functions by plain words", async () => {

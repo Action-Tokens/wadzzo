@@ -32,7 +32,13 @@ import { checkLayer } from "../../../shared/layers";
 import type { TrpcContext } from "../../../context";
 import { entry } from "../../assistant/catalogue";
 import { cardFields, isBare, VALUE_KEY, withEdits } from "../../assistant/fields";
-import { checkInput, inputShape, mayUseEngine, runCatalogue } from "../../assistant/run";
+import {
+  checkInput,
+  engineSession,
+  inputShape,
+  mayUseEngine,
+  runCatalogue,
+} from "../../assistant/run";
 
 export type ActingBrand = { creatorId: string; platformId: string };
 export type ActionResult = { message: string; pinJobId?: string; id?: string };
@@ -410,7 +416,7 @@ async function createHotspot(
   return { message: `Hotspot “${h.title}” created.`, id: hotspotId };
 }
 
-// ─── Hunts (docs/hunts): saved and sent for review, like the hunt maker ───────
+// ─── Hunts (docs/hunts): saved and published, like the hunt maker ───────
 
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 
@@ -458,13 +464,13 @@ async function createHunt(
       id: saved.id,
     };
   await service.submit(saved.id);
-  return { message: `Hunt “${saved.title}” sent for review.`, id: saved.id };
+  return { message: `Hunt “${saved.title}” published.`, id: saved.id };
 }
 
 /**
  * A hunt's name, clues or end changed from the chat (the card may edit them, and adds the paper
  * map drawn again when the name changed). Saved with the hunt rules (a live hunt keeps its
- * limits); one that was in review goes back to review when nothing is missing.
+ * limits); one still in review from before is published when nothing is missing.
  */
 async function updateHunt(
   db: Db,
@@ -507,7 +513,7 @@ async function updateHunt(
       id: saved.id,
     };
   await service.submit(saved.id);
-  return { message: `Hunt “${saved.title}” changed and sent for review again.`, id: saved.id };
+  return { message: `Hunt “${saved.title}” changed and published.`, id: saved.id };
 }
 
 // ─── Events & announcements (same rules as the Events pages) ─────────────────
@@ -625,9 +631,21 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
   return r.data as z.infer<T>;
 }
 
+/** Wallet changes an admin may make for a brand, the platform paying (docs/assistant). */
+const PLATFORM_PAID: Record<
+  string,
+  (ctx: TrpcContext, input: unknown, by: { actorId: string }) => Promise<{ assetId: number }>
+> = {
+  // Loaded when used: it brings in the wallet's server code.
+  "fan.item.create": async (ctx, input, by) => {
+    const { createItemForBrand } = await import("../stellar/item-for-brand");
+    return createItemForBrand(ctx as Parameters<typeof createItemForBrand>[0], input, by);
+  },
+};
+
 /**
  * A brand portal change the assistant proposed (docs/assistant), confirmed in the chat: checked
- * again (still a listed change, and the brand itself confirming, never an admin), then run as
+ * again (still a listed change, confirmed by the brand or an admin of its platform), then run as
  * the brand with the portal's own checks.
  */
 async function runAction(
@@ -640,14 +658,24 @@ async function runAction(
 ): Promise<ActionResult> {
   const e = entry(id);
   if (e?.kind !== "change") throw badRequest("This action isn't available any more.");
-  // Only the brand's browser runs it, where their wallet signs (agent.finishInBrowser).
-  if (e.wallet)
-    throw badRequest("This one needs your wallet: press Create on the card to sign it.");
   const userId = trpc?.session?.user.id;
-  if (!trpc || !userId || !(await mayUseEngine(db, { userId, creatorId: brand.creatorId })))
+  // The brand's own wallet change: only its browser runs it, where its wallet signs
+  // (agent.finishInBrowser). An admin's for the brand: made here, the platform paying.
+  const paid = e.wallet ? PLATFORM_PAID[e.id] : undefined;
+  if (e.wallet && (!userId || userId === brand.creatorId || !paid))
+    throw badRequest("This one needs your wallet: press Create on the card to sign it.");
+  const who = { userId: userId ?? "", creatorId: brand.creatorId };
+  if (!trpc || !userId || !(await mayUseEngine(db, who)))
     throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {
-      message: "Only the brand itself can confirm this.",
+      message: "Only the brand, or an admin of its platform, can confirm this.",
     });
+  // Always as the brand, also when an admin confirms for it: the functions act on their session.
+  const session =
+    userId === brand.creatorId
+      ? trpc.session
+      : await engineSession(db, who, trpc.session?.user.walletType);
+  if (!session) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Brand not found" });
+  const asBrand = { ...trpc, session } as TrpcContext;
   // Only the boxes the card shows may change: never which thing it is, or whose.
   const shape = await inputShape(e.id);
   const editable = new Set(
@@ -664,6 +692,11 @@ async function runAction(
     : withEdits(shape, proposed, Object.fromEntries(edits));
   const problem = await checkInput(e.id, input);
   if (problem) throw badRequest(problem);
-  await runCatalogue(trpc, e.id, input, { allowChange: true });
+  if (paid) {
+    const made = await paid(asBrand, input, { actorId: userId });
+    const title = e.title.replace(/ \(your wallet signs it\)$/, "");
+    return { message: `Done: ${title} (the platform paid)`, id: String(made.assetId) };
+  }
+  await runCatalogue(asBrand, e.id, input, { allowChange: true });
   return { message: `Done: ${e.title}` };
 }

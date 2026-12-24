@@ -20,7 +20,7 @@ export const engineTools = [
   defineTool({
     name: "find_actions",
     description:
-      "Find the brand's own portal functions by plain words: everything the portal's forms do — store items (list, make, change), posts, bounties, membership tiers, page and profile, events and announcements, redeems, QR items, website embeds, reports, AI credits, layers, templates, pin shapes, map designs, pins and hotspots, hunts (send for review, end, copy, delete), home area, wallet balance. " +
+      "Find the brand's own portal functions by plain words: everything the portal's forms do — store items (list, make, change), posts, bounties, membership tiers, page and profile, events and announcements, redeems, QR items, website embeds, reports, AI credits, layers, templates, pin shapes, map designs, pins and hotspots, hunts (publish, end, copy, delete), home area, wallet balance. " +
       "Returns ids, whether each reads or changes, and the input the top ones take. Use it for anything no other tool does, before saying something can't be done here and before any open_page. Then run_action. Only ever the brand's own things.",
     schema: z.object({ what: z.string().min(1).max(200) }),
     label: (a) => `Looking for how to ${a.what}…`,

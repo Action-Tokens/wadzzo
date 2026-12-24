@@ -37,6 +37,7 @@ import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { Tabs, TabsList, TabsTrigger } from "@wadzzo/ui/poster/tabs";
 
+import { useHuntBrand } from "./hunt-brand";
 import { api } from "~/utils/api";
 
 import { HUNT_CARD } from "./hunt-maker";
@@ -58,7 +59,8 @@ export function HuntsCard({
   onClose: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>("ALL");
-  const list = api.maps.hunt.list.useQuery();
+  const brand = useHuntBrand();
+  const list = api.maps.hunt.list.useQuery(brand ? { creatorId: brand.id } : undefined);
   const rows = list.data ?? [];
   const shown = filter === "ALL" ? rows : rows.filter((h) => h.status === filter);
   const newHunt = (

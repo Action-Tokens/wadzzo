@@ -73,7 +73,7 @@ describe.skipIf(!local)("a hunt made in the chat", async () => {
     });
   });
 
-  it("goes to review with the brand's name, clues, cover and the drawn map", async () => {
+  it("is published with the brand's name, clues, cover and the drawn map", async () => {
     const r = await executeAction(
       db,
       brand,
@@ -88,9 +88,9 @@ describe.skipIf(!local)("a hunt made in the chat", async () => {
         },
       },
     );
-    expect(r.message).toBe("Hunt “Duck hunt” sent for review.");
+    expect(r.message).toBe("Hunt “Duck hunt” published.");
     const saved = await db.hunt.findUniqueOrThrow({ where: { id: r.id } });
-    expect(saved).toMatchObject({ title: "Duck hunt", status: "PENDING", creatorId: BRAND });
+    expect(saved).toMatchObject({ title: "Duck hunt", status: "LIVE", creatorId: BRAND });
     const stops = await db.huntStop.findMany({
       where: { huntId: r.id },
       orderBy: { position: "asc" },
@@ -220,25 +220,35 @@ describe.skipIf(!local)("a hunt made in the chat", async () => {
         (s) => s.clue,
       );
 
-    it("changes a clue and the end, and sends it for review again", async () => {
+    it("changes a clue and the end, and the hunt stays live", async () => {
       const id = await make("Lake hunt");
       const end = new Date(Date.now() + 60 * DAY).toISOString();
       const r = await update(id, { clues: [{ spot: 2, clue: "Swans too" }], endDate: end });
-      expect(r.message).toBe("Hunt “Lake hunt” changed and sent for review again.");
+      expect(r.message).toBe("Hunt “Lake hunt” changed.");
       expect(await clues(id)).toEqual(["Where you came in", "Swans too"]);
       const saved = await db.hunt.findUniqueOrThrow({ where: { id } });
-      expect(saved.status).toBe("PENDING");
+      expect(saved.status).toBe("LIVE");
       expect(saved.endDate.toISOString()).toBe(end);
     });
 
-    it("takes a new name with the map drawn again", async () => {
+    it("publishes a hunt still in review (from before) once changed", async () => {
+      const id = await make("Old review");
+      await db.hunt.update({ where: { id }, data: { status: "PENDING" } });
+      const r = await update(id, { clues: [{ spot: 2, clue: "Geese" }] });
+      expect(r.message).toBe("Hunt “Old review” changed and published.");
+      expect((await db.hunt.findUniqueOrThrow({ where: { id } })).status).toBe("LIVE");
+    });
+
+    it("takes a new name for a draft, with the map drawn again", async () => {
+      // A live hunt keeps its name: it is printed on the paper map fans have.
       const id = await make("Old name");
+      await db.hunt.update({ where: { id }, data: { status: "DRAFT" } });
       const r = await update(
         id,
         { title: "New name" },
         { mapImage: "https://bucket/map2.jpg", pictureOf: keyFor("New name") },
       );
-      expect(r.message).toBe("Hunt “New name” changed and sent for review again.");
+      expect(r.message).toBe("Hunt “New name” changed.");
     });
 
     it("is never another brand's hunt", async () => {

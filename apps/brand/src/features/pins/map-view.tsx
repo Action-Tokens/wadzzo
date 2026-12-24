@@ -54,6 +54,7 @@ import EditPinPage from "./edit-pin-page";
 import { HuntMaker } from "~/features/hunts/hunt-maker";
 import { HuntsCard } from "~/features/hunts/hunts-card";
 import { huntsOnMap } from "~/features/hunts/hunts-on-map";
+import { HuntBrandContext } from "~/features/hunts/hunt-brand";
 import { HuntsOnMapLayer } from "~/features/hunts/hunts-on-map-layer";
 import {
   fitHunt,
@@ -500,192 +501,192 @@ export default function MapView({
   );
 
   return (
-    <div className="relative size-full">
-      <BaseMap
-        ref={map}
-        controlsPosition="bottom-left"
-        locate
-        // The toolbar's Map menu replaces the Layers button: no map types or Terrain switch here.
-        typePicker={false}
-        styleReady={!designs.loading}
-        customMap={designs.look}
-        overlays={designs.overlays}
-        initialViewState={savedView ?? WORLD_VIEW}
-        onClick={(e) => {
-          // A click on a hotspot area opens that hotspot (HotspotLayer handles
-          // it) — it must not also start a new pin underneath.
-          const m = map.current;
-          if (huntOpen) {
-            // A spot, line dot or drawing sits on the map: a click on one is not on the ground.
-            const target = e.originalEvent.target as Element | null;
-            if (!target?.closest?.(".mapboxgl-marker")) onMapClick(e.lngLat.lat, e.lngLat.lng);
-            return;
+    <HuntBrandContext.Provider value={brand}>
+      <div className="relative size-full">
+        <BaseMap
+          ref={map}
+          controlsPosition="bottom-left"
+          locate
+          // The toolbar's Map menu replaces the Layers button: no map types or Terrain switch here.
+          typePicker={false}
+          styleReady={!designs.loading}
+          customMap={designs.look}
+          overlays={designs.overlays}
+          initialViewState={savedView ?? WORLD_VIEW}
+          onClick={(e) => {
+            // A click on a hotspot area opens that hotspot (HotspotLayer handles
+            // it) — it must not also start a new pin underneath.
+            const m = map.current;
+            if (huntOpen) {
+              // A spot, line dot or drawing sits on the map: a click on one is not on the ground.
+              const target = e.originalEvent.target as Element | null;
+              if (!target?.closest?.(".mapboxgl-marker")) onMapClick(e.lngLat.lat, e.lngLat.lng);
+              return;
+            }
+            if (
+              !drawing &&
+              !placing &&
+              m?.getLayer("hotspot-fill") &&
+              m.queryRenderedFeatures(e.point, { layers: ["hotspot-fill"] }).length
+            )
+              return;
+            // A drawing with a note on a custom map shows the note (DrawNotes handles it).
+            if (!drawing && !placing && m && drawNoteAt(m.getMap(), e.point)) return;
+            onMapClick(e.lngLat.lat, e.lngLat.lng);
+          }}
+          onMoveStart={(e) => {
+            // A drag, scroll or pinch by the brand.
+            if ((e as { originalEvent?: unknown }).originalEvent) moved.current = true;
+          }}
+          onMoveEnd={(e) => {
+            refreshInView();
+            const v = e.viewState;
+            // The brand's own map remembers where it was; an admin's view of a brand doesn't.
+            if (!brand)
+              saveView({
+                longitude: v.longitude,
+                latitude: v.latitude,
+                zoom: v.zoom,
+                pitch: v.pitch,
+                bearing: v.bearing,
+              });
+          }}
+          onLoad={() => {
+            refreshInView();
+            setMapLoaded(true);
+          }}
+          cursor={
+            drawing || (huntReady && !huntLocked && huntTool !== "move")
+              ? "crosshair"
+              : placing || isPinCopied || isPinCut
+                ? "copy"
+                : "pointer"
           }
-          if (
-            !drawing &&
-            !placing &&
-            m?.getLayer("hotspot-fill") &&
-            m.queryRenderedFeatures(e.point, { layers: ["hotspot-fill"] }).length
-          )
-            return;
-          // A drawing with a note on a custom map shows the note (DrawNotes handles it).
-          if (!drawing && !placing && m && drawNoteAt(m.getMap(), e.point)) return;
-          onMapClick(e.lngLat.lat, e.lngLat.lng);
-        }}
-        onMoveStart={(e) => {
-          // A drag, scroll or pinch by the brand.
-          if ((e as { originalEvent?: unknown }).originalEvent) moved.current = true;
-        }}
-        onMoveEnd={(e) => {
-          refreshInView();
-          const v = e.viewState;
-          // The brand's own map remembers where it was; an admin's view of a brand doesn't.
-          if (!brand)
-            saveView({
-              longitude: v.longitude,
-              latitude: v.latitude,
-              zoom: v.zoom,
-              pitch: v.pitch,
-              bearing: v.bearing,
-            });
-        }}
-        onLoad={() => {
-          refreshInView();
-          setMapLoaded(true);
-        }}
-        cursor={
-          drawing || (huntReady && !huntLocked && huntTool !== "move")
-            ? "crosshair"
-            : placing || isPinCopied || isPinCut
-              ? "copy"
-              : "pointer"
-        }
-      >
-        {shownHotspots && (
-          <HotspotLayer
-            hotspots={shownHotspots}
-            onSelect={drawing || placing || huntOpen ? undefined : setHotspotId}
-          />
-        )}
-        {placingArea && (
-          <Source
-            id="template-area"
-            type="geojson"
-            data={
-              toMapboxFeature(placingArea.feature) ?? { type: "FeatureCollection", features: [] }
-            }
-          >
-            <Layer
-              id="template-area-fill"
-              type="fill"
-              paint={{ "fill-color": "#22c55e", "fill-opacity": 0.12 }}
-            />
-            <Layer
-              id="template-area-line"
-              type="line"
-              paint={{ "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 1] }}
-            />
-          </Source>
-        )}
-        {!drawing && (
-          <PinLayer
-            pins={shownPins}
-            // Making a hunt: a pin is a place to put a spot, not a pin to open.
-            onSelect={
-              huntOpen ? (p) => tapHuntMap({ lat: p.latitude, lng: p.longitude }) : selectPin
-            }
-          />
-        )}
-        {!drawing && <HuntsOnMapLayer shown={shownHunts} tappable={!huntOpen} />}
-        {huntReady && <HuntMakerLayers locked={huntLocked} />}
-        {/* Where the pin in the card goes (the spot last clicked). */}
-        {!drawing && formCard && cardAt && (
-          <Marker latitude={cardAt.lat} longitude={cardAt.lng} anchor="bottom">
-            <span
-              aria-hidden
-              className="bg-primary border-background block size-5 rounded-full border-[3px] shadow-lg ring-2 ring-black/20"
-            />
-          </Marker>
-        )}
-        {!drawing && place && (
-          <SearchedPlaceMarker
-            place={place}
-            onClear={() => setPlace(null)}
-            // Making a hunt: the place can take the start or the next spot, never a new pin
-            // (that would close the hunt).
-            onDrop={
-              !huntOpen
-                ? (p) =>
-                    useMapFormCard.getState().open({ kind: "newPin" }, { lat: p.lat, lng: p.lng })
-                : huntReady && !huntLocked && huntTool === "spot"
-                  ? (p) => tapHuntMap({ lat: p.lat, lng: p.lng })
-                  : undefined
-            }
-            dropLabel={huntOpen ? "Spot here" : undefined}
-          />
-        )}
-        {!drawing && <AgentMapLayer />}
-        {drawing && (
-          <DrawTool
-            initialShape={drawShape}
-            onDone={onDrawn}
-            onCancel={() => {
-              setDrawing(false);
-              setDrawTemplateId(null);
-            }}
-          />
-        )}
-      </BaseMap>
-
-      {/* Toolbar */}
-      {!drawing && !placing && (
-        <div
-          className={cn(
-            // One row on a desktop (the search box gives up width first), so the "In view"
-            // panel below always clears it.
-            "pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-nowrap",
-            // A form card takes the left side: the toolbar moves over.
-            formCard && "lg:left-[calc(380px+2rem)]",
-          )}
         >
-          {toolbarStart}
-          {/* Search shows open on first load, then folds into its button; "Expired" lives at the end of the box. */}
-          <MapSearch
-            className="pointer-events-auto"
-            initialQuery={place?.name}
-            onSelect={(p) => {
-              setPlace(p);
-              flyTo(p, 14);
-            }}
-            onClear={() => setPlace(null)}
-            showExpired={showExpired}
-            onShowExpired={setShowExpired}
-          />
-          <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
-            {toolbarEnd}
-            <MapsLayersButton
-              creatorId={brand?.id}
-              open={mapsPanel.open}
-              onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
-              className={TOOLBAR_BUTTON}
+          {shownHotspots && (
+            <HotspotLayer
+              hotspots={shownHotspots}
+              onSelect={drawing || placing || huntOpen ? undefined : setHotspotId}
             />
-            {/* With a form card open the create buttons step aside: only search and Layers
+          )}
+          {placingArea && (
+            <Source
+              id="template-area"
+              type="geojson"
+              data={
+                toMapboxFeature(placingArea.feature) ?? { type: "FeatureCollection", features: [] }
+              }
+            >
+              <Layer
+                id="template-area-fill"
+                type="fill"
+                paint={{ "fill-color": "#22c55e", "fill-opacity": 0.12 }}
+              />
+              <Layer
+                id="template-area-line"
+                type="line"
+                paint={{ "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 1] }}
+              />
+            </Source>
+          )}
+          {!drawing && (
+            <PinLayer
+              pins={shownPins}
+              // Making a hunt: a pin is a place to put a spot, not a pin to open.
+              onSelect={
+                huntOpen ? (p) => tapHuntMap({ lat: p.latitude, lng: p.longitude }) : selectPin
+              }
+            />
+          )}
+          {!drawing && <HuntsOnMapLayer shown={shownHunts} tappable={!huntOpen} />}
+          {huntReady && <HuntMakerLayers locked={huntLocked} />}
+          {/* Where the pin in the card goes (the spot last clicked). */}
+          {!drawing && formCard && cardAt && (
+            <Marker latitude={cardAt.lat} longitude={cardAt.lng} anchor="bottom">
+              <span
+                aria-hidden
+                className="bg-primary border-background block size-5 rounded-full border-[3px] shadow-lg ring-2 ring-black/20"
+              />
+            </Marker>
+          )}
+          {!drawing && place && (
+            <SearchedPlaceMarker
+              place={place}
+              onClear={() => setPlace(null)}
+              // Making a hunt: the place can take the start or the next spot, never a new pin
+              // (that would close the hunt).
+              onDrop={
+                !huntOpen
+                  ? (p) =>
+                      useMapFormCard.getState().open({ kind: "newPin" }, { lat: p.lat, lng: p.lng })
+                  : huntReady && !huntLocked && huntTool === "spot"
+                    ? (p) => tapHuntMap({ lat: p.lat, lng: p.lng })
+                    : undefined
+              }
+              dropLabel={huntOpen ? "Spot here" : undefined}
+            />
+          )}
+          {!drawing && <AgentMapLayer />}
+          {drawing && (
+            <DrawTool
+              initialShape={drawShape}
+              onDone={onDrawn}
+              onCancel={() => {
+                setDrawing(false);
+                setDrawTemplateId(null);
+              }}
+            />
+          )}
+        </BaseMap>
+
+        {/* Toolbar */}
+        {!drawing && !placing && (
+          <div
+            className={cn(
+              // One row on a desktop (the search box gives up width first), so the "In view"
+              // panel below always clears it.
+              "pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-nowrap",
+              // A form card takes the left side: the toolbar moves over.
+              formCard && "lg:left-[calc(380px+2rem)]",
+            )}
+          >
+            {toolbarStart}
+            {/* Search shows open on first load, then folds into its button; "Expired" lives at the end of the box. */}
+            <MapSearch
+              className="pointer-events-auto"
+              initialQuery={place?.name}
+              onSelect={(p) => {
+                setPlace(p);
+                flyTo(p, 14);
+              }}
+              onClear={() => setPlace(null)}
+              showExpired={showExpired}
+              onShowExpired={setShowExpired}
+            />
+            <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
+              {toolbarEnd}
+              <MapsLayersButton
+                creatorId={brand?.id}
+                open={mapsPanel.open}
+                onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
+                className={TOOLBAR_BUTTON}
+              />
+              {/* With a form card open the create buttons step aside: only search and Layers
                 stay beside the card. */}
-            {!formCard && (
-              <>
-                <Button
-                  variant="outline"
-                  className={TOOLBAR_BUTTON}
-                  title="Draw a hotspot area on the map"
-                  onClick={() => {
-                    setDrawTemplateId(null);
-                    setDrawing(true);
-                  }}
-                >
-                  <Hexagon /> Hotspot
-                </Button>
-                {/* Hunts are the signed-in brand's own: not offered when acting for a brand. */}
-                {!brand && (
+              {!formCard && (
+                <>
+                  <Button
+                    variant="outline"
+                    className={TOOLBAR_BUTTON}
+                    title="Draw a hotspot area on the map"
+                    onClick={() => {
+                      setDrawTemplateId(null);
+                      setDrawing(true);
+                    }}
+                  >
+                    <Hexagon /> Hotspot
+                  </Button>
+                  {/* The brand's hunts: an admin acting for a brand makes them for it. */}
                   <Button
                     variant="outline"
                     className={TOOLBAR_BUTTON}
@@ -694,132 +695,132 @@ export default function MapView({
                   >
                     <Puzzle /> Hunt
                   </Button>
-                )}
-                {/* New pin, and its ▾ for starting from a template (the signed-in brand's own:
+                  {/* New pin, and its ▾ for starting from a template (the signed-in brand's own:
                     not offered when acting for a brand). */}
-                <div className="flex shadow-sm">
-                  <Button
-                    className={cn(!brand && "rounded-r-none")}
-                    onClick={() => useMapFormCard.getState().open({ kind: "newPin" })}
-                  >
-                    <Plus /> New pin
-                  </Button>
-                  {!brand && (
-                    <TemplatePicker
-                      align="end"
-                      onPick={pickTemplate}
-                      trigger={
-                        <Button
-                          className="border-primary-foreground/30 rounded-l-none border-l px-2.5"
-                          aria-label="Pin templates"
-                          title="Start from a template"
-                        >
-                          <ChevronDown />
-                        </Button>
-                      }
-                    />
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Placing a template */}
-      {placing && !drawing && (
-        <div className="absolute inset-x-3 top-3 z-20 flex justify-center lg:top-4">
-          <div className="bg-card border-foreground/10 flex w-full max-w-lg flex-wrap items-center gap-2 rounded-[1.2rem] border-2 p-3 shadow-lg">
-            <p className="min-w-0 flex-1 text-sm">
-              <span className="font-hud font-semibold">{placing.name}</span>
-              <span className="text-muted-foreground block text-xs">
-                {placing.formType === "PIN"
-                  ? "Click the map to drop it there"
-                  : "Click the map to move the area there (same size and shape)"}
-              </span>
-            </p>
-            {(placing.formType === "PIN" ? placing.data.location : placingArea) && (
-              <Button size="sm" onClick={() => dropTemplate(placing, null)}>
-                {placing.formType === "PIN" ? "Drop at saved spot" : "Use saved area"}
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => setPlacing(null)}>
-              <X /> Cancel
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Maps & layers: docked on the left; a form card or drawing takes its place */}
-      {(!mapsPanel.wide || (!drawing && !formCard && !placing)) && (
-        <div
-          className={cn(
-            mapsPanel.wide &&
-              "pointer-events-none absolute top-20 left-4 z-10 flex max-h-[calc(100%-13rem)]",
-          )}
-        >
-          <MapsLayersPanel
-            counts={dropCounts}
-            wide={mapsPanel.wide}
-            open={mapsPanel.open}
-            creatorId={brand?.id}
-            onClose={() => mapsPanel.setOpen(false)}
-          />
-        </div>
-      )}
-
-      {/* A pin or hotspot form as a floating card (left) */}
-      {formCard && !drawing && (
-        <>
-          {(formCard.kind === "newPin" || formCard.kind === "editPin") && (
-            <div className="bg-primary font-hud text-primary-foreground pointer-events-none absolute bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg lg:block">
-              {formCard.kind === "newPin" && !cardAt
-                ? "Click the map where the pin goes"
-                : "Click the map to move the pin"}
+                  <div className="flex shadow-sm">
+                    <Button
+                      className={cn(!brand && "rounded-r-none")}
+                      onClick={() => useMapFormCard.getState().open({ kind: "newPin" })}
+                    >
+                      <Plus /> New pin
+                    </Button>
+                    {!brand && (
+                      <TemplatePicker
+                        align="end"
+                        onPick={pickTemplate}
+                        trigger={
+                          <Button
+                            className="border-primary-foreground/30 rounded-l-none border-l px-2.5"
+                            aria-label="Pin templates"
+                            title="Start from a template"
+                          >
+                            <ChevronDown />
+                          </Button>
+                        }
+                      />
+                    )}
+                  </div>
+                </>
+              )}
             </div>
-          )}
-          <div className="absolute inset-x-3 bottom-3 z-20 flex max-h-[62%] lg:inset-x-auto lg:top-4 lg:bottom-4 lg:left-4 lg:max-h-none">
-            <MapFormCardHost card={formCard} at={cardAt} layerId={selectedLayer} brand={brand} />
           </div>
-        </>
-      )}
-      {/* The hunt's tools (top) and what to do next (bottom), beside its card */}
-      {huntReady && !huntLocked && (
-        <div className="pointer-events-none absolute inset-x-3 top-16 z-10 hidden sm:flex lg:top-[4.5rem] lg:right-4 lg:left-[calc(380px+2rem)]">
-          <HuntMakerToolbar className="pointer-events-auto" />
-        </div>
-      )}
-      {huntReady && (
-        <HuntPickedBar
-          locked={huntLocked}
-          onFit={() => fitHunt(map.current, HUNT_ROOM)}
-          className="absolute right-40 bottom-8 left-[calc(380px+2rem)] z-10 hidden lg:flex"
-        />
-      )}
-      {/* Paste mode banner */}
-      {(isPinCopied || isPinCut) && !drawing && !placing && (
-        <div className="bg-primary font-hud text-primary-foreground absolute top-28 left-1/2 z-10 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg sm:top-20">
-          Click the map to {isPinCut ? "move" : "paste"} the pin
-        </div>
-      )}
+        )}
 
-      {!drawing && !formCard && (
-        <NearbyLocationsPanel
-          className="absolute top-20 right-4 z-10"
-          onSelectPlace={(c) => flyTo(c)}
-          showLayer={showLayer}
-        />
-      )}
+        {/* Placing a template */}
+        {placing && !drawing && (
+          <div className="absolute inset-x-3 top-3 z-20 flex justify-center lg:top-4">
+            <div className="bg-card border-foreground/10 flex w-full max-w-lg flex-wrap items-center gap-2 rounded-[1.2rem] border-2 p-3 shadow-lg">
+              <p className="min-w-0 flex-1 text-sm">
+                <span className="font-hud font-semibold">{placing.name}</span>
+                <span className="text-muted-foreground block text-xs">
+                  {placing.formType === "PIN"
+                    ? "Click the map to drop it there"
+                    : "Click the map to move the area there (same size and shape)"}
+                </span>
+              </p>
+              {(placing.formType === "PIN" ? placing.data.location : placingArea) && (
+                <Button size="sm" onClick={() => dropTemplate(placing, null)}>
+                  {placing.formType === "PIN" ? "Drop at saved spot" : "Use saved area"}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setPlacing(null)}>
+                <X /> Cancel
+              </Button>
+            </div>
+          </div>
+        )}
 
-      <PinDetailAndActionsModal />
-      <CopyCutPinModal />
-      <HotspotDetailModal
-        isOpen={Boolean(hotspotId)}
-        setIsOpen={(o: boolean) => !o && setHotspotId(null)}
-        hotspotId={hotspotId}
-      />
-      <AgentChat creatorId={brand?.id} />
-    </div>
+        {/* Maps & layers: docked on the left; a form card or drawing takes its place */}
+        {(!mapsPanel.wide || (!drawing && !formCard && !placing)) && (
+          <div
+            className={cn(
+              mapsPanel.wide &&
+                "pointer-events-none absolute top-20 left-4 z-10 flex max-h-[calc(100%-13rem)]",
+            )}
+          >
+            <MapsLayersPanel
+              counts={dropCounts}
+              wide={mapsPanel.wide}
+              open={mapsPanel.open}
+              creatorId={brand?.id}
+              onClose={() => mapsPanel.setOpen(false)}
+            />
+          </div>
+        )}
+
+        {/* A pin or hotspot form as a floating card (left) */}
+        {formCard && !drawing && (
+          <>
+            {(formCard.kind === "newPin" || formCard.kind === "editPin") && (
+              <div className="bg-primary font-hud text-primary-foreground pointer-events-none absolute bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg lg:block">
+                {formCard.kind === "newPin" && !cardAt
+                  ? "Click the map where the pin goes"
+                  : "Click the map to move the pin"}
+              </div>
+            )}
+            <div className="absolute inset-x-3 bottom-3 z-20 flex max-h-[62%] lg:inset-x-auto lg:top-4 lg:bottom-4 lg:left-4 lg:max-h-none">
+              <MapFormCardHost card={formCard} at={cardAt} layerId={selectedLayer} brand={brand} />
+            </div>
+          </>
+        )}
+        {/* The hunt's tools (top) and what to do next (bottom), beside its card */}
+        {huntReady && !huntLocked && (
+          <div className="pointer-events-none absolute inset-x-3 top-16 z-10 hidden sm:flex lg:top-[4.5rem] lg:right-4 lg:left-[calc(380px+2rem)]">
+            <HuntMakerToolbar className="pointer-events-auto" />
+          </div>
+        )}
+        {huntReady && (
+          <HuntPickedBar
+            locked={huntLocked}
+            onFit={() => fitHunt(map.current, HUNT_ROOM)}
+            className="absolute right-40 bottom-8 left-[calc(380px+2rem)] z-10 hidden lg:flex"
+          />
+        )}
+        {/* Paste mode banner */}
+        {(isPinCopied || isPinCut) && !drawing && !placing && (
+          <div className="bg-primary font-hud text-primary-foreground absolute top-28 left-1/2 z-10 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg sm:top-20">
+            Click the map to {isPinCut ? "move" : "paste"} the pin
+          </div>
+        )}
+
+        {!drawing && !formCard && (
+          <NearbyLocationsPanel
+            className="absolute top-20 right-4 z-10"
+            onSelectPlace={(c) => flyTo(c)}
+            showLayer={showLayer}
+          />
+        )}
+
+        <PinDetailAndActionsModal />
+        <CopyCutPinModal />
+        <HotspotDetailModal
+          isOpen={Boolean(hotspotId)}
+          setIsOpen={(o: boolean) => !o && setHotspotId(null)}
+          hotspotId={hotspotId}
+        />
+        <AgentChat creatorId={brand?.id} />
+      </div>
+    </HuntBrandContext.Provider>
   );
 }
 

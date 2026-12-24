@@ -39,7 +39,14 @@ import {
   type HuntCardDraft,
 } from "./hunt-card";
 import { HuntChangeFields, HuntFields } from "./hunt-proposal";
-import { afterSigning, signedKey, walletStepLabel, type WalletReport } from "./wallet-report";
+import {
+  afterSigning,
+  signedKey,
+  walletFor,
+  walletStepLabel,
+  walletTitle,
+  type WalletReport,
+} from "./wallet-report";
 import { useWalletRunners } from "./wallet-runners";
 import { LookChip, PinLookRow } from "./pin-look-row";
 import {
@@ -171,11 +178,11 @@ export function ProposalCard({
   const utils = api.useUtils();
   const [drawing, setDrawing] = useState(false);
 
+  // The brand's wallet signs here; an admin's for a brand is paid by the platform on the server.
+  const payer = walletFor(action.type === "run_action" && action.action.wallet, creatorId);
   const confirmLabel =
     action.type === "run_action"
-      ? action.action.wallet
-        ? "Create and sign"
-        : "Confirm"
+      ? (payer.label ?? "Confirm")
       : action.type === "create_hunt"
         ? "Create hunt"
         : action.type === "create_pins"
@@ -197,7 +204,7 @@ export function ProposalCard({
                   : "Save changes";
 
   const confirm = async () => {
-    if (action.type === "run_action" && action.action.wallet) {
+    if (action.type === "run_action" && payer.signs) {
       if (signing) return;
       const run = wallet.runners[action.action.id];
       if (!run) {
@@ -293,7 +300,7 @@ export function ProposalCard({
       {transcript}
       <Card
         icon={ClipboardCheck}
-        title={block.summary}
+        title={walletTitle(block.summary, creatorId)}
         className={cn(open && "border-primary/40 ring-primary/15 ring-1")}
       >
         <Body

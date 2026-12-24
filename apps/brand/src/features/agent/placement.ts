@@ -11,3 +11,15 @@ export function chatPlacement(pathname: string): "page" | null {
   if (isFullScreenRoute(pathname)) return null;
   return "page";
 }
+
+/** The pages whose map mounts the assistant: the brand's own, and an admin's acting for a brand. */
+const CHAT_MAPS = ["/pins", "/admin/maps"];
+
+/**
+ * Where a chat card that needs the map goes (tap the map, a new hunt): nowhere when this page
+ * is already a chat's map, so an admin acting for a brand stays on that brand's map; else the
+ * brand's own map.
+ */
+export function mapPageFor(pathname: string): string | null {
+  return CHAT_MAPS.includes(pathname) ? null : "/pins";
+}

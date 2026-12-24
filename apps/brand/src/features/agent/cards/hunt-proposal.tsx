@@ -23,6 +23,7 @@ import { paperJpeg } from "~/features/hunts/paper-canvas";
 import { PlayerLimit } from "~/features/hunts/player-limit";
 import { PuzzlePreview } from "~/features/hunts/puzzle-preview";
 import { Dropzone } from "~/ui/upload/dropzone";
+import { useHuntBrand } from "~/features/hunts/hunt-brand";
 import { api } from "~/utils/api";
 
 import { useAgentMap } from "../agent-map";
@@ -58,7 +59,7 @@ export function HuntFields({
   return (
     <div className="space-y-3 px-3 pt-2">
       <label className="block space-y-1">
-        <span className="text-muted-foreground text-xs">Hunt name (on the map)</span>
+        <span className="text-muted-foreground text-xs">Hunt title (on the map)</span>
         <Input
           value={value.title}
           maxLength={MAX_HUNT_TITLE}
@@ -162,8 +163,10 @@ function HuntRewardField({
   onChange: (r: HuntCardDraft["reward"]) => void;
   disabled: boolean;
 }) {
-  const assets = api.fan.asset.myAssets.useQuery();
-  const items = assets.data?.shopAsset ?? [];
+  // The acting brand's items when an admin chats for a brand on Admin › All maps.
+  const brand = useHuntBrand();
+  const assets = api.maps.hunt.rewardItems.useQuery(brand ? { creatorId: brand.id } : undefined);
+  const items = assets.data ?? [];
   // Copies the item may ever have (null = no cap): no more fans than that can claim it.
   const copies = (value && items.find((a) => a.id === value.assetId)?.limit) ?? null;
   const most = Math.min(100_000, copies ?? 100_000);
@@ -304,7 +307,7 @@ export function HuntChangeFields({
     <div className="space-y-3 px-3 pt-2">
       {value.title !== undefined && (
         <label className="block space-y-1">
-          <span className="text-muted-foreground text-xs">New name (on the map)</span>
+          <span className="text-muted-foreground text-xs">New title (on the map)</span>
           <Input
             value={value.title}
             maxLength={MAX_HUNT_TITLE}

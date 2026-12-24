@@ -12,7 +12,6 @@ import {
   Map,
   MapPin,
   Plus,
-  Puzzle,
   Shield,
   Store,
   Target,
@@ -130,7 +129,7 @@ export const ADMIN_NAV: NavGroup = {
       shortLabel: "Review",
       icon: MapPin,
     },
-    { href: "/admin/hunts", label: "Hunt review", shortLabel: "Hunts", icon: Puzzle },
+    // No "Hunt review": hunts go live without review (docs/hunts). The page is still at /admin/hunts.
     {
       href: "/admin/event-finder",
       label: "Event finder",

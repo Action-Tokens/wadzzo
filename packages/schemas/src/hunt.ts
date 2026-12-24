@@ -116,8 +116,8 @@ export const saveHuntSchema = z
     title: z
       .string()
       .trim()
-      .min(1, "Give the hunt a name")
-      .max(MAX_HUNT_TITLE, `Keep the name to ${MAX_HUNT_TITLE} characters: it goes on the map`)
+      .min(1, "Give the hunt a title")
+      .max(MAX_HUNT_TITLE, `Keep the title to ${MAX_HUNT_TITLE} characters: it goes on the map`)
       .refine(clean, BANNED),
     description: z.string().trim().max(2000).nullish(),
     coverImage: z.url().nullish(),

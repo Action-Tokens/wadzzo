@@ -34,7 +34,8 @@ The task server can't load the portal's API, so it asks the brand app:
 `POST /api/agent/act` (`packages/api/src/brand/rest/agent-act.ts`) with
 `Authorization: Bearer AGENT_ACTION_SECRET` and the running job's id. The route checks, in order:
 the secret; the job is a running `agent_run`; its conversation is on this app's platform; the
-person chatting is the brand itself and not an admin (`mayUseEngine`). Then:
+person chatting is the brand itself, or an admin of the brand's platform (`mayUseEngine`, see
+"Admins acting for a brand"). Functions always run as the brand (`engineSession`). Then:
 
 - `find` — functions matching plain words (`assistant/find.ts`), best first, the page's area
   breaking ties;
@@ -147,13 +148,42 @@ Opening a new or another chat clears the last chat's places from the map (`mapAf
 Besides the hunt card, the AI has `find_hunts` and `propose_hunt_change`
 (`update_hunt` card: name, clues by spot number, end date). A renamed hunt's paper map is drawn
 again in the browser from the saved hunt (`renamedHuntPicture`). A live hunt may only get new
-clues and a later end; the hunt rules' words come back otherwise. A hunt that was in review goes
-back to review after the change when nothing is missing. Send for review, end, copy and delete
-are catalogue entries (`maps.hunt.*`).
+clues and a later end; the hunt rules' words come back otherwise. A hunt made in chat is published
+straight away (no review). One still in review from before is published after the change when
+nothing is missing. Publish, end, copy and delete are catalogue entries (`maps.hunt.*`).
 
 The AI gets two tools for this, `find_actions` and `run_action`
 (`apps/express-wadzzo/src/agent/tools/engine.ts`), only when the job's payload says `engine: true`.
-Admins acting for a brand never get them: admins pass every brand's ownership checks.
+Admins acting for a brand get them too, run as the brand (below).
+
+### Admins acting for a brand
+
+An admin picks a brand on Admin › All maps (`/admin/maps?brand=…`); the map, its cards and the
+chat act for that brand.
+
+- **Who:** the brand itself, or an admin whose platform covers the brand's (`canAdminPlatform`;
+  root admins: every platform). Never a brand account that is itself an admin, and never the
+  admin's own brand: running as an admin account would carry admin powers past every ownership
+  check.
+- **As the brand:** reads (`/api/agent/act`) and confirmed changes (`agent.confirm` →
+  `runAction`) run with the brand's own session (`engineSession`), so they act on the brand only.
+- **Audit Log:** every change an admin confirms for a brand from the chat is an `AuditLog` row,
+  `action: "assistant.<catalogue id or card type>"`, `entityType: "Creator"`, the admin as actor,
+  `meta: { actionId, madeId? }`.
+- **Store items: the platform pays.** An admin's `fan.item.create` card (and "Upload new" in a
+  hunt's reward step, `maps.hunt.createRewardItem`) is made on the server by
+  `createItemPaidByPlatform` (`server/stellar/creator-items.ts`): the brand's own item, issuer
+  and copies, with the platform's main account (`MOTHER_SECRET`) as the transaction source,
+  paying the issuer account, the storage reserve and the fee. The brand's wallet is never used.
+  The `AssetTransaction` row has `method: NONE` (the brand paid nothing); the Audit Log row
+  `item.paidByPlatform` has the transaction hash and the XLM the platform paid. A brand making its
+  own item signs with its wallet as before (`agent.finishInBrowser` is the brand's only).
+- **Hunts:** the Hunt button shows on the admin map; new hunts save for the brand, and the reward
+  list is the brand's items (`maps.hunt.rewardItems`). `HuntBrandContext`
+  (`apps/brand/src/features/hunts/hunt-brand.ts`) carries the brand to the hunt screens and the
+  chat's hunt card.
+- **The chat:** the job says `admin: true`; the AI is told it acts for the brand, isn't offered
+  `open_page` (portal pages are the admin's own), and hears that the platform pays for new items.
 
 ### The catalogue (`packages/api/src/brand/assistant/catalogue.ts`)
 

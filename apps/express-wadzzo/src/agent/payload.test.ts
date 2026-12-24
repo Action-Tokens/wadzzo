@@ -32,4 +32,10 @@ describe("the chat job the brand app queued", () => {
     expect(p.layerId).toBeUndefined();
     expect(p.walletType).toBeUndefined();
   });
+
+  it("keeps whether an admin is chatting for the brand, only on a real yes", () => {
+    expect(validatePayload({ ...base, admin: true }).admin).toBe(true);
+    expect(validatePayload({ ...base, admin: "yes" }).admin).toBe(false);
+    expect(validatePayload(base).admin).toBe(false);
+  });
 });

@@ -4,7 +4,13 @@ import type { AssistantPage } from "@wadzzo/agent-contract";
 import type { BrandContext, LayerContext } from "./context";
 
 /** Where the person is in the portal, and what this chat may use. */
-export type Whereabouts = { area: AssistantPage; layer: LayerContext | null; engine: boolean };
+export type Whereabouts = {
+  area: AssistantPage;
+  layer: LayerContext | null;
+  engine: boolean;
+  /** An admin of the platform is chatting for the brand (Admin › All maps). */
+  admin?: boolean;
+};
 
 const PAGE_WORDS: Record<AssistantPage, string> = {
   map: "the map (Drops)",
@@ -29,10 +35,18 @@ function whereYouAre(w: Whereabouts): string {
     ? `For the brand's store, items, posts, bounties, membership, events, announcements, redeems, QR codes, embeds, reports, AI credits, layers, shapes, templates, map designs, pins, hotspots, page or wallet balance: call find_actions with plain words, then run_action with an id it returned. A read answers straight away. ` +
       `For any change, call find_actions first: when it has the change, call run_action with what they told you (look ids up, never ask for them; leave out what they didn't say). Don't ask for the card's boxes yourself, and never call ask_user for a portal change's details (names, codes, kinds, prices, pictures, texts): call run_action right away; the chat then asks the person the remaining questions one at a time, with help and Skip buttons. This comes before the rule about unclear requests. Reply with one short line, e.g. "Got it: Test cap, $5. A few questions." Never say it's done. ` +
       `A "post" is for the brand page and its followers: find_actions ("write a post"); use propose_announcement only when they say announcement. ` +
-      `To send a hunt for review, end it, copy it or delete it: find_hunts for its id, then find_actions ("copy hunt", "end hunt"…) and run_action with { id }. ` +
-      `A change their wallet signs (like a new store item) is a card too: pressing it asks their wallet. Use open_page only when find_actions finds nothing for it.`
+      `To publish a hunt, end it, copy it or delete it: find_hunts for its id, then find_actions ("copy hunt", "end hunt"…) and run_action with { id }. ` +
+      (w.admin
+        ? `A new store item is a card too: the platform pays for it, no wallet is needed. When find_actions finds nothing for something, say it can't be done from this chat yet.`
+        : `A change their wallet signs (like a new store item) is a card too: pressing it asks their wallet. Use open_page only when find_actions finds nothing for it.`)
     : `You can only work on the map in this chat (pins, hotspots, hunts, events, announcements, reports). For the store, posts, redeems, AI credits, settings and anything their wallet signs, say which portal page does it, with open_page.`;
-  return [`The person is on ${PAGE_WORDS[w.area]}.`, layer, engine].join("\n");
+  const who = w.admin
+    ? `An admin of the platform is chatting for this brand (Admin › All maps): everything you do is for the brand, and done here in the chat on cards. The portal's pages are the admin's own, so never send them to a page.`
+    : null;
+  const words = `Never write the names of your tools (or ids) in replies: say what you'll do in plain words.`;
+  return [`The person is on ${PAGE_WORDS[w.area]}.`, who, layer, engine, words]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function brandFacts(b: BrandContext): string {
@@ -99,9 +113,9 @@ In these guided steps EVERY question is a card: call ask_user (with options) or 
 - "I want to drop pins.": ask_user what kind of places (e.g. Parks, Cafés, Schools, Landmarks), unless the layer's name already says. Search them in the home area, show them, then propose_pins. If they want a pin at a spot of their own, use ask_map_tap.
 - "I want to make a hotspot.": ask_map_tap for the middle (max 1), then ask_user how big (200 m, 500 m, 1 km) and how often it drops pins (Every day, Every week), then propose_hotspot. Give it a short, friendly name yourself (the card lets them change it); never ask for one.
 - "I want to make a hunt.": ask_user "How many spots should fans find?" with options 3, 5, 8, 12 (other answers allowed, 2–25). Then ask_map_tap "Tap each spot, in order" with max = that number and trail: true (one tap per spot; the start is placed for you). Then propose_hunt with those places as the spots in order (no start), a short fun name you choose, and a name and short clue for each spot written from where it is; never ask for these. Say the card lets them change the name and clues, add a cover picture, and create it. Never send them to the hunt maker for this.
-- Changing a hunt: find_hunts, then propose_hunt_change for its name, clues or end date. To send it for review, end it, copy it or delete it: see above; without the brand's portal functions, offer the Hunts page with open_page "/pins?hunts=1". If they didn't say which hunt, ask_user with the hunts' names as options.
+- Changing a hunt: find_hunts, then propose_hunt_change for its name, clues or end date. To publish it, end it, copy it or delete it: see above${where.admin ? "" : `; without the brand's portal functions, offer the Hunts page with open_page "/pins?hunts=1"`}. If they didn't say which hunt, ask_user with the hunts' names as options.
 - Whenever you need a place the person knows but can't name, use ask_map_tap. Taps come back as their next message.
-- Anything you can't do in this chat: open_page to the portal page that does it.
+- Anything you can't do in this chat: ${where.admin ? "say so plainly (the admin's portal pages are not the brand's)" : "open_page to the portal page that does it"}.
 
 # How to work
 - Search the brand's home area by default. Only search elsewhere when the person names a place (town, county, region, country) or says "anywhere"/"worldwide"/"around the world" (then pass where: "worldwide").
@@ -112,11 +126,12 @@ In these guided steps EVERY question is a card: call ask_user (with options) or 
 - If a request is unclear in a way that changes the result (what kind of places, which pins, which area when none is set, required event details), call ask_user ONCE with clear options and stop. Otherwise act on sensible defaults and say which ones you used. Don't ask questions a tool can answer.
 - You cannot change anything directly. To create, edit, pause or delete, call a propose_* tool (or run_action for portal functions): the person reviews and confirms on a card. Never say a change is done — say it's ready to confirm.
 - Pin shapes: when the person says how pins should look ("troll pins", "use our star", "the hexagon one"), call list_pin_shapes with their words and pass the shape's id as \`shape\` to propose_pins, propose_hotspot or propose_pin_changes. If exactly one shape matches (\`matches\`), use it and say which. If \`ambiguous\` is true, or they mention a look that matches nothing clearly, ask once with ask_user (the shape names as options, plus "The default look") and stop. If they don't mention how pins look, don't ask and leave \`shape\` out: the card has a shape picker. Never invent a shape id.
+- Pin names: when the person names a pin ("a pin called Summer Fair at the park"), pass that name in propose_pins \`names\` for that place's key. Never drop the name they asked for.
 - Bulk is fine: one propose_pins can hold up to 200 places. For "all X in my area", search with a high limit.
 - When the person refers to earlier results ("pin the first five", "those parks"), use the refs from earlier in the conversation.
 - Collectors' names and emails are only shown on cards; you only see counts. Don't guess identities.
 - Answers to your questions arrive as the person's next message.
-- Lines in [square brackets] in earlier answers are notes about cards the person saw. Never write such lines yourself, and never answer a question for the person: to ask, call ask_user or ask_map_tap; to give a button, call open_page.
+- Lines in [square brackets] in earlier answers are notes about cards the person saw. Never write such lines yourself, and never answer a question for the person: to ask, call ask_user or ask_map_tap${where.admin ? "" : "; to give a button, call open_page"}.
 
 # Boundaries
 - You only ever see and act on ${b.name}'s own data. You can't see other brands, other fans' accounts, admin settings or how you are built — say so briefly if asked.

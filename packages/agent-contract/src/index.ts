@@ -427,6 +427,8 @@ export type AgentRunPayload = {
   layerId?: string | null;
   /** May use the brand's portal functions (find_actions / run_action): the brand itself, not an admin. */
   engine?: boolean;
+  /** An admin of the platform is chatting for the brand (Admin › All maps): no portal pages. */
+  admin?: boolean;
   /** The person's wallet type, for the session portal functions run with. No secrets. */
   walletType?: string;
   ai?: JobAiRoutePayload;

@@ -18,6 +18,8 @@ import { Dropzone } from "~/ui/upload/dropzone";
 import { uploadToIpfs } from "~/ui/upload/ipfs";
 import { api } from "~/utils/api";
 
+import { useHuntBrand } from "./hunt-brand";
+
 import { rewardItemCode, rewardItemInput } from "./reward-item";
 
 type Errors = Partial<Record<"file" | "thumb" | "name" | "code", string>>;
@@ -59,7 +61,13 @@ export function RewardUpload({
   const [limit, setLimit] = useState(100);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
-  const { create, step } = useCreateItem();
+  const { create, step: walletStep } = useCreateItem();
+  // An admin acting for a brand: the brand's item, made on the server with the platform paying.
+  const brand = useHuntBrand();
+  const forBrand = api.maps.hunt.createRewardItem.useMutation({
+    onError: (e) => toast.error(e.message),
+  });
+  const step = forBrand.isPending ? "creating" : walletStep;
   const utils = api.useUtils();
 
   const k = MEDIA_KINDS.find((m) => m.type === kind) ?? MEDIA_KINDS[0]!;
@@ -67,7 +75,8 @@ export function RewardUpload({
   const codeOk = /^[A-Za-z]{4,12}$/.test(shownCode);
   const quoteInput = useDeferredValue({ code: shownCode, mintNow: 0, limit });
   const quote = api.fan.item.quote.useQuery(quoteInput, {
-    enabled: codeOk,
+    // The signed-in brand's own wallet and items: not the acting brand's.
+    enabled: codeOk && !brand,
     placeholderData: keepPreviousData,
   });
   const q = quote.data;
@@ -86,14 +95,19 @@ export function RewardUpload({
     setErrors(e);
     if (Object.keys(e).length) return;
     if (otherProblem) return void toast.error(otherProblem);
-    const id = await create(
-      rewardItemInput(
-        { name, code: shownCode, mediaType: kind, mediaUrl: file, thumbnail: thumb },
-        limit,
-      ),
+    const item = rewardItemInput(
+      { name, code: shownCode, mediaType: kind, mediaUrl: file, thumbnail: thumb },
+      limit,
     );
+    const id = brand
+      ? await forBrand
+          .mutateAsync({ creatorId: brand.id, item })
+          .then((r) => r.assetId)
+          .catch(() => null)
+      : await create(item);
     if (id == null) return;
     void utils.fan.asset.myAssets.invalidate();
+    void utils.maps.hunt.rewardItems.invalidate();
     toast.success("Reward item created");
     if (mounted.current) onCreated(id, limit);
   };
@@ -206,6 +220,11 @@ export function RewardUpload({
         <p className="text-muted-foreground text-xs">
           Creating it costs {q.totalXlm} XLM, once:{" "}
           {q.lines.map((l) => l.label.toLowerCase()).join(" and ")}. Your wallet asks you to sign.
+        </p>
+      )}
+      {brand && (
+        <p className="text-muted-foreground text-xs">
+          Made for {brand.name}, in its store. The platform pays the cost.
         </p>
       )}
       {otherProblem && <p className="text-destructive text-xs">{otherProblem}</p>}

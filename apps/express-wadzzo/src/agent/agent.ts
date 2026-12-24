@@ -82,6 +82,7 @@ export function validatePayload(p: unknown): AgentRunPayload {
     ...((typeof o.layerId === "string" || o.layerId === null) && { layerId: o.layerId }),
     // The brand's portal functions only on a real yes (docs/assistant).
     engine: o.engine === true,
+    admin: o.admin === true,
     ...(typeof o.walletType === "string" && { walletType: o.walletType }),
   };
 }
@@ -128,12 +129,13 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
   const page = typeof payload.page === "string" ? payload.page.slice(0, 200) : undefined;
   const run = new Run(jobId, brand, payload.conversationId, {
     engine: payload.engine === true,
+    admin: payload.admin === true,
     page,
     layerId: layer?.id ?? null,
     timeZone: payload.timeZone,
   });
   // The brand's portal functions only when the brand itself is chatting (docs/assistant).
-  const offered = agentTools(run.options.engine);
+  const offered = agentTools(run.options.engine, { admin: run.options.admin });
   const byName = new Map(offered.map((t) => [t.name, t]));
   const reading = run.step("Understanding your request…");
 
@@ -146,6 +148,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
         area: page ? pageArea(page) : "map",
         layer,
         engine: run.options.engine,
+        admin: run.options.admin,
       }),
     ),
     ...turns.map((t) => (t.role === "user" ? new HumanMessage(t.text) : new AIMessage(t.text))),

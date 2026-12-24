@@ -57,6 +57,7 @@ import { canOpenStep, justOpened, stepNav } from "~/ui/steps";
 import { AiCostNote, useAiCost } from "~/ui/ai/shared";
 import { Dropzone } from "~/ui/upload/dropzone";
 import { useS3Upload } from "~/ui/upload/use-s3-upload";
+import { useHuntBrand } from "~/features/hunts/hunt-brand";
 import { api } from "~/utils/api";
 
 import { STATUS_TONE } from "./hunt-status";
@@ -99,14 +100,16 @@ export function HuntMaker({ id, ...actions }: { id?: string } & HuntCardActions)
   const page = useId();
   const ready = useHuntMaker((s) => s.page === page);
   const { data } = hunt;
+  // A new hunt is the acting brand's (an admin on Admin › All maps), else the signed-in brand's.
+  const brandId = useHuntBrand()?.id;
   useEffect(() => {
     if (ready || (id && !data)) return;
     const { open } = useHuntMaker.getState();
     const draft = data ? toDraft(data) : newDraft();
-    const meta = data ? metaOf(data) : ({ status: "DRAFT" } as const);
+    const meta = data ? metaOf(data) : ({ status: "DRAFT", creatorId: brandId } as const);
     open(draft, meta, page);
     useMakerTool.getState().setTool(firstTool(draft, meta.status));
-  }, [ready, id, data, page]);
+  }, [ready, id, data, page, brandId]);
   // The map stops showing the hunt when the card goes.
   useEffect(() => () => useHuntMaker.setState({ page: null }), []);
 
@@ -165,7 +168,7 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
   // Problems a box shows under itself aren't repeated in the list at the top.
   // ("Create the item first": the upload form right below says what to do.)
   const SHOWN_IN_THEIR_BOX = [
-    "Add a name",
+    "Add a title",
     "The end must be after the start",
     "Pick an item",
     "Create the item first",
@@ -220,7 +223,7 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
   const picture = useMemo(() => huntPicture(input), [input]);
   const datesWrong = draft.endDate <= draft.startDate;
   const problems = [
-    ...(draft.title.trim() ? [] : ["Give the hunt a name"]),
+    ...(draft.title.trim() ? [] : ["Give the hunt a title"]),
     ...(datesWrong ? ["Pick an end after the start"] : []),
     ...submitProblems(input),
   ];
@@ -288,7 +291,7 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
       const h = await submit.mutateAsync({ id });
       useHuntMaker.setState((s) => ({ meta: { ...s.meta, ...metaOf(h) } }));
       void utils.maps.hunt.list.invalidate();
-    }, "Sent for review. Fans see the hunt once it's approved.");
+    }, "Published. Fans see the hunt from its start date.");
 
   return (
     <section aria-label="Hunt" className={HUNT_CARD}>
@@ -367,7 +370,7 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
             locked={locked}
             ended={ended}
             datesWrong={datesWrong}
-            nameError={showProblems && !draft.title.trim() ? "Add a name" : undefined}
+            nameError={showProblems && !draft.title.trim() ? "Add a title" : undefined}
           />
         </div>
         <div className={cn("space-y-3", tab !== "spots" && "hidden")}>
@@ -416,7 +419,7 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
             )}
             {meta.status === "PENDING" && (
               <p className="text-muted-foreground text-xs">
-                In review. Saving a change takes it back to a draft.
+                Waiting for review. Publish it to make it live now.
               </p>
             )}
           </div>
@@ -461,15 +464,10 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
                     </Button>
                   ) : mapReady ? (
                     <Button
-                      disabled={
-                        busy ||
-                        problems.length > 0 ||
-                        rewardProblems.length > 0 ||
-                        (meta.status === "PENDING" && clean)
-                      }
+                      disabled={busy || problems.length > 0 || rewardProblems.length > 0}
                       onClick={() => settled() && void send()}
                     >
-                      {submit.isPending && <Loader2 className="animate-spin" />} Send for review
+                      {submit.isPending && <Loader2 className="animate-spin" />} Publish
                     </Button>
                   ) : (
                     <Button
@@ -524,7 +522,7 @@ function DetailsTab({
   return (
     <>
       <Field
-        label="Name"
+        label="Title"
         htmlFor="hunt-title"
         required
         error={nameError}
@@ -533,7 +531,7 @@ function DetailsTab({
           !locked && (
             <AiTextButton
               form="hunt"
-              field="name"
+              field="title"
               maxChars={MAX_HUNT_TITLE}
               value={draft.title}
               context={aiContext}
@@ -842,8 +840,9 @@ function RewardTab({
   const r = useHuntMaker((s) => s.draft.reward);
   const title = useHuntMaker((s) => s.draft.title);
   const { edit } = useHuntMaker.getState();
-  const assets = api.fan.asset.myAssets.useQuery();
-  const items = assets.data?.shopAsset ?? [];
+  const brand = useHuntBrand();
+  const assets = api.maps.hunt.rewardItems.useQuery(brand ? { creatorId: brand.id } : undefined);
+  const items = assets.data ?? [];
   // Copies the picked item may ever have (null = no cap): no more fans than that can claim it.
   const copies = (r && items.find((a) => a.id === r.assetId)?.limit) ?? null;
   const maxClaims = Math.min(100_000, copies ?? 100_000);

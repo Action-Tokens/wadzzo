@@ -4,7 +4,11 @@ import { assertInPlatformScope, logAudit, platformScope } from "@wadzzo/platform
 import { saveHuntSchema, HUNT_STATUSES, MAX_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 
 import { assertOwnerOrAdmin, resolveActingBrand } from "../../access";
+import { AppError, ErrorCodes } from "@wadzzo/errors";
+
+import { engineSession, mayUseEngine } from "../../assistant/run";
 import { assistHunt } from "../../server/ai/hunt-assist";
+import { createItemForBrand } from "../../server/stellar/item-for-brand";
 import { hunts } from "../../server/hunts";
 import { adminProcedure, createTRPCRouter, protectedProcedure } from "../../trpc";
 
@@ -24,6 +28,41 @@ async function owned(ctx: Ctx, id: string) {
  * the whole hunt at once (`save`); review is admin-only.
  */
 export const huntRouter = createTRPCRouter({
+  /**
+   * The brand's store items a hunt can give as its reward: the signed-in brand's own, or (an
+   * admin acting for a brand, Admin › All maps) that brand's.
+   */
+  rewardItems: protectedProcedure
+    .input(z.object({ creatorId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const { creatorId } = await resolveActingBrand(ctx, input?.creatorId);
+      return ctx.db.asset.findMany({
+        where: { creatorId },
+        orderBy: { id: "desc" },
+        select: { id: true, code: true, issuer: true, thumbnail: true, limit: true },
+      });
+    }),
+
+  /**
+   * A new store item to give as a hunt's reward, made by an admin acting for a brand: the
+   * brand's own item, the platform paying (docs/assistant). A brand makes its own with its wallet
+   * (fan.item.create).
+   */
+  createRewardItem: protectedProcedure
+    .input(z.object({ creatorId: z.string(), item: z.unknown() }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id;
+      const { creatorId } = await resolveActingBrand(ctx, input.creatorId);
+      const who = { userId, creatorId };
+      if (creatorId === userId || !(await mayUseEngine(ctx.db, who)))
+        throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {
+          message: "Only an admin acting for a brand makes its items this way.",
+        });
+      const session = await engineSession(ctx.db, who);
+      if (!session) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND);
+      return createItemForBrand({ ...ctx, session }, input.item, { actorId: userId });
+    }),
+
   /** The brand's hunts, newest change first. */
   list: protectedProcedure
     .input(

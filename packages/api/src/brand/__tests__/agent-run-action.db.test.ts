@@ -177,13 +177,11 @@ describe.skipIf(!local)("confirming an assistant change", async () => {
     expect(brand?.coverUrl).toBe("https://bucket/mine.png");
   });
 
-  it("refuses an admin acting for the brand, and changes nothing", async () => {
-    const before = await layerName();
+  it("runs an admin's change for the brand (admin-engine.db.test has the rules)", async () => {
     const actionId = await propose(ADMIN, "maps.layer.update", rename("Taken"));
-    await expect((await as(ADMIN)).agent.confirm({ creatorId: BRAND, actionId })).rejects.toThrow(
-      "Only the brand itself can confirm this.",
-    );
-    expect(await layerName()).toBe(before);
+    const res = await (await as(ADMIN)).agent.confirm({ creatorId: BRAND, actionId });
+    expect(res.status).toBe("done");
+    expect(await layerName()).toBe("Taken");
   });
 
   it("refuses something no longer on the list", async () => {

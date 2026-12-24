@@ -12,6 +12,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import { useMapFormCard } from "~/features/pins/map-form-card";
 
 import { handHuntSpots } from "../hunt-handoff";
+import { mapPageFor } from "../placement";
 
 type OpenPage = Extract<AgentBlock, { kind: "open_page" }>;
 
@@ -34,7 +35,7 @@ export function OpenPageCard({ block, spots }: { block: OpenPage; spots?: LatLng
           if (!newHunt) return;
           handHuntSpots(spots ?? null);
           // Already on the map: it read its address when it opened, so open the maker here.
-          if (pathname === "/pins") {
+          if (!mapPageFor(pathname ?? "")) {
             e.preventDefault();
             useMapFormCard.getState().open({ kind: "hunt", id: null });
           }

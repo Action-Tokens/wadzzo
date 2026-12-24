@@ -100,6 +100,36 @@ describe("the layer the brand is working in", () => {
   });
 });
 
+describe("an admin chatting for a brand", () => {
+  const admin = () =>
+    systemPrompt(brand, undefined, { area: "map", layer: null, engine: true, admin: true });
+
+  it("is told it acts for the brand, with no portal pages to send anyone to", () => {
+    const p = admin();
+    expect(p).toMatch(/admin[^\n]*for this brand/i);
+    expect(p).not.toContain("open_page");
+  });
+
+  it("is told the platform pays for a new store item, with no wallet", () => {
+    expect(admin()).toMatch(/platform pays/i);
+    expect(admin()).not.toMatch(/asks their wallet/);
+  });
+});
+
+describe("every chat's replies", () => {
+  it("keep a pin's name the person asked for", () => {
+    const p = systemPrompt(brand, undefined, { area: "map", layer: null, engine: false });
+    expect(p).toMatch(/names a pin[^\n]*propose_pins `names`/);
+  });
+
+  it("never show the names of its tools", () => {
+    for (const engine of [true, false])
+      expect(systemPrompt(brand, undefined, { area: "map", layer: null, engine })).toMatch(
+        /never (write|mention) (the )?names of (your )?tools/i,
+      );
+  });
+});
+
 describe("lists stay in the layer", () => {
   const whereOf = (fn: { mock: { calls: unknown[][] } }) =>
     (fn.mock.calls[0]?.[0] as { where: Record<string, unknown> }).where;

@@ -112,6 +112,12 @@ export const proposeTools = [
         .optional()
         .describe("Only these places (keys from the ref); omit for all"),
       includeAlreadyPinned: z.boolean().default(false),
+      names: z
+        .record(z.string(), z.string().trim().min(3).max(120))
+        .optional()
+        .describe(
+          "The person's own name for a pin, by place key (\"a pin called X at …\"); others keep the place's name",
+        ),
       type: z.enum(PIN_TYPES).optional(),
       startDate: z.string().optional().describe("YYYY-MM-DD; default today"),
       endDate: z.string().optional().describe("YYYY-MM-DD; or use durationDays"),
@@ -145,7 +151,8 @@ export const proposeTools = [
       const keyed = a.keys?.length ? set.items.filter((i) => a.keys!.includes(i.key)) : set.items;
       const items = keyed
         .filter((i) => a.includeAlreadyPinned || a.keys?.length || !i.alreadyPinned)
-        .slice(0, MAX_PINS_PER_PROPOSAL);
+        .slice(0, MAX_PINS_PER_PROPOSAL)
+        .map((i) => (a.names?.[i.key] ? { ...i, title: a.names[i.key]! } : i));
       if (items.length === 0)
         throw new Error(
           "No places left to pin (they may all be pinned already). Tell the person, or use includeAlreadyPinned.",
@@ -376,7 +383,7 @@ export const proposeTools = [
     name: "propose_hunt_change",
     description:
       "Prepare a change to one of the brand's OWN hunts (huntId from find_hunts): its name, the clue of some spots (spot numbers from find_hunts) or its end date. The person checks and edits it on a card. " +
-      "A live hunt may only get new clues and a later end. To send for review, end, copy or delete a hunt, use find_actions and run_action.",
+      "A live hunt may only get new clues and a later end. To publish, end, copy or delete a hunt, use find_actions and run_action.",
     schema: z.object({
       huntId: z.string(),
       title: z.string().trim().min(1).max(MAX_HUNT_TITLE).optional(),

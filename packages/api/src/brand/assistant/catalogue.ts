@@ -290,7 +290,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = [
   change(
     "maps.hunt.submit",
     "map",
-    "Send a hunt for review",
+    "Publish a hunt (it goes live, no review)",
     ["send", "submit", "review", "hunt", "publish"],
     { takesIds: true, page: "/pins?hunts=1" },
   ),

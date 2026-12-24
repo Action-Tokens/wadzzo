@@ -7,6 +7,7 @@ import { Button } from "@wadzzo/ui/poster/button";
 import type { AgentBlock } from "@wadzzo/agent-contract";
 
 import { useMapPick } from "../map-pick";
+import { mapPageFor } from "../placement";
 
 type PickOnMap = Extract<AgentBlock, { kind: "pick_on_map" }>;
 
@@ -34,7 +35,8 @@ export function PickOnMapCard({
       question: block.question,
       trail: block.trail,
     });
-    if (pathname !== "/pins") router.push("/pins");
+    const map = mapPageFor(pathname ?? "");
+    if (map) router.push(map);
   };
 
   return (

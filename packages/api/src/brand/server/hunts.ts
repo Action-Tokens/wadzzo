@@ -529,6 +529,20 @@ export function hunts(db: Db) {
     return get(id);
   }
 
+  /** Live: its spots show on the map (from its start date) and its reward can be claimed. */
+  async function goLive(h: Awaited<ReturnType<typeof find>>) {
+    await db.$transaction([
+      db.hunt.update({
+        where: { id: h.id },
+        data: { status: "LIVE", reviewNote: null, publishedAt: h.publishedAt ?? new Date() },
+      }),
+      ...(h.rewardGroup
+        ? [db.locationGroup.update({ where: { id: h.rewardGroup.id }, data: { approved: true } })]
+        : []),
+    ]);
+    return get(h.id);
+  }
+
   return {
     find,
     get,
@@ -544,30 +558,24 @@ export function hunts(db: Db) {
       return rows.map(toHunt);
     },
 
-    /** Sends a draft to review, once nothing is missing. */
+    /**
+     * Publishes a draft once nothing is missing: it goes live straight away, with no review
+     * (fans see it from its start date). A hunt still in review from before is approved here.
+     */
     async submit(id: string) {
       const h = await get(id);
-      if (h.status !== "DRAFT") throw invalid("Only a draft can be sent for review");
+      if (h.status !== "DRAFT") throw invalid("Only a draft can be published");
       const problems = submitProblems(h);
       if (problems.length) throw invalid(problems.join(". "));
-      await db.hunt.update({ where: { id }, data: { status: "PENDING", reviewNote: null } });
-      return get(id);
+      return goLive(await find(id));
     },
 
+    /** An admin's yes for a hunt still in review (sent before publishing needed no review). */
     async approve(id: string) {
       const h = await find(id);
       if (h.status !== "PENDING") throw invalid("This hunt isn't in review");
       if (h.endDate < new Date()) throw invalid("Its end date has passed: send it back");
-      await db.$transaction([
-        db.hunt.update({
-          where: { id },
-          data: { status: "LIVE", reviewNote: null, publishedAt: h.publishedAt ?? new Date() },
-        }),
-        ...(h.rewardGroup
-          ? [db.locationGroup.update({ where: { id: h.rewardGroup.id }, data: { approved: true } })]
-          : []),
-      ]);
-      return get(id);
+      return goLive(h);
     },
 
     /** Back to the brand as a draft, with a note saying what to fix. */

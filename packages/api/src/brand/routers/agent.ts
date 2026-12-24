@@ -13,6 +13,8 @@ import type { Prisma } from "@wadzzo/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { layerIdInput } from "@wadzzo/schemas/layer";
+import { logAudit } from "@wadzzo/platform/server";
+
 import { mayUseEngine } from "../assistant/run";
 import { entry } from "../assistant/catalogue";
 import { answerBlock } from "../assistant/answer";
@@ -66,11 +68,35 @@ async function runPayload(
     timeZone: input.timeZone,
     page: input.page,
     layerId: input.layerId ?? null,
-    // The brand's portal functions only when the brand itself chats, never an admin.
+    // The brand's portal functions: the brand itself, or an admin of its platform (run as it).
     engine: await mayUseEngine(ctx.db, { userId: ctx.session.user.id, creatorId: brand.creatorId }),
+    // An admin acting for the brand: no portal pages to send them to (docs/assistant).
+    admin: ctx.session.user.id !== brand.creatorId,
     walletType: ctx.session.user.walletType ?? undefined,
     ai,
   };
+}
+
+/**
+ * A change an admin made for a brand from the chat goes in the Audit Log, with the admin's id
+ * (docs/assistant, "Admins acting for a brand"). The brand's own changes aren't logged here.
+ */
+async function logForBrand(
+  ctx: Ctx & { platform: Parameters<typeof logAudit>[0]["platform"] },
+  brand: { creatorId: string; platformId: string },
+  actionId: string,
+  proposed: ProposedAction,
+  result: { id?: string },
+) {
+  if (ctx.session.user.id === brand.creatorId) return;
+  const what = proposed.type === "run_action" ? proposed.action.id : proposed.type;
+  await logAudit(ctx, {
+    action: `assistant.${what}`,
+    entityType: "Creator",
+    entityId: brand.creatorId,
+    targetPlatformId: brand.platformId,
+    meta: { actionId, ...(result.id && { madeId: result.id }) },
+  });
 }
 
 const MESSAGES_PER_CONVERSATION = 200;
@@ -473,6 +499,13 @@ export const agentRouter = createTRPCRouter({
             } as Prisma.InputJsonValue,
           },
         });
+        await logForBrand(
+          ctx,
+          brand,
+          action.id,
+          action.payload as unknown as ProposedAction,
+          result,
+        );
         return { status: "done" as const, ...result };
       } catch (err) {
         const message = isKnownError(err)
@@ -512,7 +545,9 @@ export const agentRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const brand = await resolveActingBrand(ctx, input.creatorId);
+      // The brand's own wallet only: an admin's is made on the server, the platform paying.
       if (
+        ctx.session.user.id !== brand.creatorId ||
         !(await mayUseEngine(ctx.db, { userId: ctx.session.user.id, creatorId: brand.creatorId }))
       )
         throw new AppError(ErrorCodes.AUTH_FORBIDDEN, {

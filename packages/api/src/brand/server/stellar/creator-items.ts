@@ -13,6 +13,7 @@ import { signXdrForCustodialUser } from "@wadzzo/wallet/server";
 import type { Db } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { horizonServer } from "@wadzzo/wallet/stellar";
+import { logAudit } from "@wadzzo/platform/server";
 
 /*
  * Creator items under the lazy-mint model. Every creator has ONE issuer
@@ -144,11 +145,14 @@ export async function quoteCreateItem(
   db: DbClient,
   creatorId: string,
   { code, mintNow, limit }: { code: string; mintNow: number; limit: number | null },
+  /** Who pays: the brand's own wallet, or the platform's main account (an admin for a brand). */
+  payer: string = creatorId,
 ): Promise<CreateItemQuote> {
   const problems: string[] = [];
+  const platformPays = payer !== creatorId;
   const issuer = await issuerFor(db, creatorId);
   const [creatorAcc, creator, taken] = await Promise.all([
-    loadAccount(creatorId),
+    loadAccount(payer),
     db.creator.findUnique({
       where: { id: creatorId },
       select: { storagePub: true },
@@ -200,10 +204,18 @@ export async function quoteCreateItem(
   const totalXlm = lines.reduce((s, l) => s + l.amount, 0);
 
   const spendable = creatorAcc ? spendableXlm(creatorAcc) : 0;
-  if (totalXlm > 0 && !creatorAcc) problems.push("Your wallet isn't active on Stellar yet.");
+  const has = Math.floor(spendable * 1e7) / 1e7;
+  if (totalXlm > 0 && !creatorAcc)
+    problems.push(
+      platformPays
+        ? "The platform's main account isn't active on Stellar."
+        : "Your wallet isn't active on Stellar yet.",
+    );
   else if (totalXlm > spendable)
     problems.push(
-      `You need ${totalXlm} XLM available; you have ${Math.floor(spendable * 1e7) / 1e7} XLM.`,
+      platformPays
+        ? `The platform's main account needs ${totalXlm} XLM available; it has ${has} XLM.`
+        : `You need ${totalXlm} XLM available; you have ${has} XLM.`,
     );
 
   return {
@@ -242,13 +254,71 @@ export type CreateItemInput = {
  * settles it (and removes the item if it failed).
  */
 export async function createItem(ctx: Ctx, input: CreateItemInput) {
+  const made = await prepareItem(ctx, input);
+  if (!made.built) return { assetId: made.assetId, txId: null, xdr: null };
+  const xdr = await signXdrForCustodialUser({
+    xdr: made.built.toXDR(),
+    signWith: signerFor(ctx.session),
+  });
+  return { assetId: made.assetId, txId: made.txId, xdr };
+}
+
+/**
+ * A new item for the brand in `ctx` (its session is the brand's), made by an admin acting for it
+ * (docs/assistant, "Admins acting for a brand"): the same item, issuer and copies as
+ * `createItem`, but the platform's main account (MOTHER_SECRET) pays every cost, the brand's
+ * wallet is never used, and the server submits and confirms it. The Audit Log records who made
+ * it and what the platform paid.
+ */
+export async function createItemPaidByPlatform(
+  ctx: Ctx,
+  input: CreateItemInput,
+  { actorId }: { actorId: string },
+) {
+  const mother = Keypair.fromSecret(env.MOTHER_SECRET);
+  const made = await prepareItem(ctx, input, mother);
+  if (!made.built) return { assetId: made.assetId, status: "SUCCESS" as const };
+  try {
+    await horizonServer().submitTransaction(made.built);
+  } catch {
+    // Not accepted: confirm removes the item unless it landed after all.
+  }
+  const { status } = await confirmCreateItem(ctx.db, ctx.session.user.id, made.txId);
+  if (status === "FAILED")
+    throw new AppError(ErrorCodes.INTERNAL, {
+      message: "Stellar didn't accept the new item, so nothing was made. Please try again.",
+    });
+  await logAudit(
+    { db: ctx.db, platform: ctx.platform as Platform },
+    {
+      action: "item.paidByPlatform",
+      entityType: "Asset",
+      entityId: made.assetId,
+      actorId,
+      meta: {
+        creatorId: ctx.session.user.id,
+        txHash: getTransactionHashHex(made.built),
+        totalXlm: made.totalXlm,
+      },
+    },
+  );
+  return { assetId: made.assetId, status };
+}
+
+/**
+ * Saves the item and its listing, and builds (signed by the server's keys) the transaction that
+ * opens the issuer and mints copies, when one is needed. `payer`: the platform's main account
+ * pays (and signs) instead of the brand's wallet.
+ */
+async function prepareItem(ctx: Ctx, input: CreateItemInput, payer?: Keypair) {
   const creatorId = ctx.session.user.id;
   const code = input.code.toUpperCase();
-  const q = await quoteCreateItem(ctx.db, creatorId, {
-    code,
-    mintNow: input.mintNow,
-    limit: input.limit,
-  });
+  const q = await quoteCreateItem(
+    ctx.db,
+    creatorId,
+    { code, mintNow: input.mintNow, limit: input.limit },
+    payer?.publicKey(),
+  );
   if (!q.ok)
     throw new AppError(ErrorCodes.ITEM_NOT_AVAILABLE, {
       message: q.problems[0] ?? "This item can't be created.",
@@ -283,18 +353,18 @@ export async function createItem(ctx: Ctx, input: CreateItemInput) {
     select: { id: true },
   });
 
-  if (q.totalXlm === 0) return { assetId: asset.id, txId: null, xdr: null };
+  if (q.totalXlm === 0) return { assetId: asset.id, txId: null, built: null, totalXlm: 0 };
 
   const issuerRow = await ctx.db.creatorIssuer.findUniqueOrThrow({
     where: { creatorId },
   });
   const issuerKp = Keypair.fromSecret(decryptSecret(issuerRow.secretEncrypted));
-  const creatorAcc = await horizonServer().loadAccount(creatorId);
-  const tx = new TransactionBuilder(creatorAcc, {
+  const payerAcc = await horizonServer().loadAccount(payer?.publicKey() ?? creatorId);
+  const tx = new TransactionBuilder(payerAcc, {
     fee: TrxBaseFee,
     networkPassphrase,
   }).setTimeout(TX_TIMEOUT_SECONDS);
-  const signers: Keypair[] = [];
+  const signers: Keypair[] = payer ? [payer] : [];
 
   if (q.needsIssuer) {
     tx.addOperation(
@@ -352,7 +422,8 @@ export async function createItem(ctx: Ctx, input: CreateItemInput) {
       creatorId,
       quantity: Math.max(1, input.mintNow),
       minted: input.mintNow,
-      method: "XLM",
+      // The brand paid nothing when the platform did (the Audit Log has what it paid).
+      method: payer ? "NONE" : "XLM",
       currency: "XLM",
       reserveCost:
         (q.needsIssuer ? ISSUER_STARTING_XLM : 0) + (input.mintNow > 0 ? BASE_RESERVE : 0),
@@ -363,11 +434,7 @@ export async function createItem(ctx: Ctx, input: CreateItemInput) {
       platformId: ctx.platform.id,
     },
   });
-  const xdr = await signXdrForCustodialUser({
-    xdr: built.toXDR(),
-    signWith: signerFor(ctx.session),
-  });
-  return { assetId: asset.id, txId: row.id, xdr };
+  return { assetId: asset.id, txId: row.id, built, totalXlm: q.totalXlm };
 }
 
 async function txSucceeded(hash: string): Promise<boolean | null> {

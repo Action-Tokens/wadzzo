@@ -343,8 +343,8 @@ describe("an admin", () => {
     expect(taskClient.enqueue).toHaveBeenCalledWith(
       "agent_run",
       "CLINTON_BRAND",
-      // Admins pass every brand's ownership checks, so never the brand's portal functions.
-      expect.objectContaining({ conversationId: "conv_admin", engine: false }),
+      // The brand's portal functions, run as the brand (docs/assistant), and no portal pages.
+      expect.objectContaining({ conversationId: "conv_admin", engine: true, admin: true }),
       1,
     );
     // …but not in the brand's own chats.

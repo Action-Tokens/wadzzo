@@ -26,6 +26,7 @@ import {
   type HuntDraft,
   type Picked,
 } from "./maker-store";
+import { useHuntBrand } from "~/features/hunts/hunt-brand";
 import { api } from "~/utils/api";
 
 import { useMakerTool, type MakerTool } from "./maker-tool";
@@ -100,7 +101,13 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
   );
   const pickedLine = picked?.kind === "line" ? picked.index : -1;
   // Each spot is its piece of the puzzle: cut from the cover, or the brand's picture before one.
-  const me = api.fan.creator.meCreator.useQuery(undefined, { staleTime: 5 * 60_000 });
+  // The acting brand's picture when an admin works for a brand, else the signed-in brand's.
+  const brand = useHuntBrand();
+  const mine = api.fan.creator.meCreator.useQuery(undefined, {
+    staleTime: 5 * 60_000,
+    enabled: !brand,
+  });
+  const me = brand ? { data: { profileUrl: brand.profileUrl } } : mine;
   const puzzle = useMemo(() => cutPuzzle(Math.max(draft.spots.length, 1)), [draft.spots.length]);
   const picture = draft.coverImage ?? me.data?.profileUrl ?? null;
 

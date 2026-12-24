@@ -440,9 +440,10 @@ describe.skipIf(!local)("the assistant and other brands' things", async () => {
     ).rejects.toThrow();
   });
 
-  it("is only for the brand itself, never an admin or another brand", async () => {
+  it("is for the brand itself or an admin acting for it, never another brand", async () => {
     expect(await mayUseEngine(db, { userId: A, creatorId: A })).toBe(true);
-    expect(await mayUseEngine(db, { userId: "crossAdmin", creatorId: A })).toBe(false);
+    // An admin of the brand's platform acts for it (as the brand: docs/assistant).
+    expect(await mayUseEngine(db, { userId: "crossAdmin", creatorId: A })).toBe(true);
     expect(await mayUseEngine(db, { userId: A, creatorId: B })).toBe(false);
   });
 

@@ -9,6 +9,7 @@ import { platformBranding } from "@wadzzo/platform/branding";
 import { PuzzlePieceMark } from "@wadzzo/ui/patterns/puzzle-piece";
 
 import { useMapFormCard } from "~/features/pins/map-form-card";
+import { useHuntBrand } from "~/features/hunts/hunt-brand";
 import { api } from "~/utils/api";
 
 import { piecePicture, type huntsOnMap } from "./hunts-on-map";
@@ -26,7 +27,13 @@ export function HuntsOnMapLayer({
   /** Off while a hunt is being made: taps there place its spots. */
   tappable: boolean;
 }) {
-  const me = api.fan.creator.meCreator.useQuery(undefined, { staleTime: 5 * 60_000 });
+  // The acting brand's picture when an admin works for a brand, else the signed-in brand's.
+  const brand = useHuntBrand();
+  const mine = api.fan.creator.meCreator.useQuery(undefined, {
+    staleTime: 5 * 60_000,
+    enabled: !brand,
+  });
+  const me = brand ? { data: { profileUrl: brand.profileUrl } } : mine;
   const puzzles = useMemo(() => {
     const cut = new Map<number, ReturnType<typeof cutPuzzle>>();
     for (const s of shown.spots) if (!cut.has(s.count)) cut.set(s.count, cutPuzzle(s.count));

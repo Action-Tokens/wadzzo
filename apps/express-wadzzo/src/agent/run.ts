@@ -45,6 +45,8 @@ export type PendingAction = { id: string; action: ProposedAction; summary: strin
 export type RunOptions = {
   /** May use the brand's portal functions (find_actions / run_action): the brand itself chatting. */
   engine: boolean;
+  /** An admin of the platform is chatting for the brand: no portal pages to send them to. */
+  admin?: boolean;
   /** The portal page the person is on (pathname). */
   page?: string;
   /** The map layer new things go in; null = Regular. */

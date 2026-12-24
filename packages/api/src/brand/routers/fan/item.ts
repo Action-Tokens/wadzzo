@@ -1,4 +1,3 @@
-import { MediaType } from "@wadzzo/db";
 import { z } from "zod";
 
 import { createTRPCRouter, creatorProcedure } from "../../trpc";
@@ -8,63 +7,9 @@ import {
   createItem,
   quoteCreateItem,
 } from "../../server/stellar/creator-items";
-import { BADWORDS } from "@wadzzo/schemas/banned-word";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
-const MAX_ROYALTY = 50;
-
-const code = z
-  .string()
-  .trim()
-  .min(4, { message: "4–12 letters" })
-  .max(12, { message: "4–12 letters" })
-  .regex(/^[a-zA-Z]+$/, { message: "Letters only (A–Z)" });
-
-const name = z
-  .string()
-  .trim()
-  .min(1, { message: "Give it a name" })
-  .max(60)
-  .refine((v) => !BADWORDS.some((w) => v.toLowerCase().includes(w)), {
-    message: "That name isn't allowed",
-  });
-
-/**
- * Who can see / buy it in the store: everyone, followers, or a membership tier. "notForSale" is a
- * hunt reward made in the hunt's reward step: only finishing the hunt gives it.
- */
-const access = z.union([
-  z.literal("public"),
-  z.literal("private"),
-  z.literal("notForSale"),
-  z.string().regex(/^\d+$/),
-]);
-
-const createInput = z.object({
-  name,
-  description: z.string().trim().max(2000).default(""),
-  code,
-  mediaType: z.enum(MediaType),
-  mediaUrl: z.url({ message: "Upload the content" }),
-  thumbnail: z.url({ message: "Upload a thumbnail" }),
-  price: z.number().nonnegative(),
-  priceUSD: z.number().nonnegative(),
-  /** null = open edition */
-  limit: z.number().int().positive().nullable(),
-  royaltyPercent: z.number().min(0).max(MAX_ROYALTY),
-  /** copies minted into the creator's storage now; 0 = all minted on demand */
-  mintNow: z.number().int().nonnegative(),
-  access,
-});
-
-const privacyOf = (a: z.infer<typeof access>) =>
-  a === "public"
-    ? { privacy: "PUBLIC" as const }
-    : a === "private"
-      ? { privacy: "PRIVATE" as const }
-      : a === "notForSale"
-        ? { privacy: "NOT_FOR_SALE" as const }
-        : { privacy: "TIER" as const, tierId: Number(a) };
+import { MAX_ROYALTY, checkedItem, createInput, name } from "../../server/stellar/item-for-brand";
 
 /** A brand's own items: create (lazy mint), confirm the creation transaction, edit. */
 export const itemRouter = createTRPCRouter({
@@ -78,24 +23,9 @@ export const itemRouter = createTRPCRouter({
     )
     .query(({ ctx, input }) => quoteCreateItem(ctx.db, ctx.session.user.id, input)),
 
-  create: creatorProcedure.input(createInput).mutation(async ({ ctx, input }) => {
-    if (input.limit != null && input.mintNow > input.limit)
-      throw new AppError(ErrorCodes.VALIDATION_FAILED, {
-        message: "You can't mint more than the supply.",
-      });
-    if (input.access !== "public" && input.access !== "private" && input.access !== "notForSale") {
-      const tier = await ctx.db.subscription.findFirst({
-        where: { id: Number(input.access), creatorId: ctx.session.user.id },
-        select: { id: true },
-      });
-      if (!tier)
-        throw new AppError(ErrorCodes.VALIDATION_FAILED, {
-          message: "Pick one of your own tiers.",
-        });
-    }
-    const { access: a, ...rest } = input;
-    return createItem(ctx, { ...rest, ...privacyOf(a) });
-  }),
+  create: creatorProcedure
+    .input(createInput)
+    .mutation(async ({ ctx, input }) => createItem(ctx, await checkedItem(ctx, input))),
 
   confirm: creatorProcedure
     .input(z.object({ txId: z.string() }))

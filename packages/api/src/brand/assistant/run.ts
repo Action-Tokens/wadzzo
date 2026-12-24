@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import type { Db } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
+import { canAdminPlatform } from "@wadzzo/platform/scope";
 import { WalletType } from "@wadzzo/wallet/shared";
 
 import type { TrpcContext } from "../../context";
@@ -43,16 +44,40 @@ export async function assistantSession(
 }
 
 /**
- * Whether this chat may use the brand's portal functions: only the brand itself, never an admin
- * (admins pass every brand's ownership checks) and never someone acting for another brand.
+ * Whether this chat may use the brand's portal functions: the brand itself, or an admin of the
+ * brand's platform acting for it (root admins: every platform). They always run as the brand
+ * (`engineSession`), so never on a brand that is an admin account: that session would carry admin
+ * powers, which pass every brand's ownership checks (an admin's own brand included).
  */
 export async function mayUseEngine(
   db: Db,
   who: { userId: string; creatorId: string },
 ): Promise<boolean> {
-  if (who.userId !== who.creatorId) return false;
-  const admin = await db.admin.findUnique({ where: { id: who.userId }, select: { id: true } });
-  return !admin;
+  const [brandIsAdmin, brand, admin] = await Promise.all([
+    db.admin.findUnique({ where: { id: who.creatorId }, select: { id: true } }),
+    db.creator.findUnique({ where: { id: who.creatorId }, select: { platformId: true } }),
+    who.userId === who.creatorId
+      ? null
+      : db.admin.findUnique({
+          where: { id: who.userId },
+          select: { platformId: true, platform: { select: { isRoot: true } } },
+        }),
+  ]);
+  if (brandIsAdmin || !brand) return false;
+  if (who.userId === who.creatorId) return true;
+  return Boolean(admin && canAdminPlatform(admin, { id: brand.platformId, isRoot: false }));
+}
+
+/**
+ * The session the brand's functions run with: always the brand's own, so they act only on it,
+ * also when an admin is the one chatting. The wallet type only when the brand itself chats.
+ */
+export function engineSession(
+  db: Db,
+  who: { userId: string; creatorId: string },
+  walletType?: string,
+): Promise<Session | null> {
+  return assistantSession(db, who.creatorId, who.userId === who.creatorId ? walletType : undefined);
 }
 
 type Procedure = { _def: { type: string; inputs?: z.ZodType[] } };

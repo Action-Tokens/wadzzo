@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { afterSigning, itemReport, walletStepLabel } from "./wallet-report";
+import { afterSigning, itemReport, walletFor, walletStepLabel, walletTitle } from "./wallet-report";
 
 describe("a store item made from the chat", () => {
   it("says it's in the store, with its id for the card's link", () => {
@@ -41,5 +41,35 @@ describe("after the wallet has signed", () => {
       step: "sign",
       label: null,
     });
+  });
+});
+
+describe("who pays for a wallet change from the chat", () => {
+  it("is the brand's own wallet when the brand chats", () => {
+    expect(walletFor(true, undefined)).toEqual({ signs: true, label: "Create and sign" });
+  });
+
+  it("is the platform when an admin acts for a brand: confirmed like any other card", () => {
+    expect(walletFor(true, "brandId")).toEqual({
+      signs: false,
+      label: "Create (the platform pays)",
+    });
+  });
+
+  it("is nobody's for a change without a wallet", () => {
+    expect(walletFor(false, "brandId")).toEqual({ signs: false, label: null });
+  });
+});
+
+describe("a wallet card's title for an admin acting for a brand", () => {
+  it("says the platform pays, never the admin's wallet", () => {
+    expect(walletTitle("Make a new store item (your wallet signs it)", "brandId")).toBe(
+      "Make a new store item (the platform pays)",
+    );
+  });
+
+  it("is unchanged for the brand itself", () => {
+    const t = "Make a new store item (your wallet signs it)";
+    expect(walletTitle(t, undefined)).toBe(t);
   });
 });

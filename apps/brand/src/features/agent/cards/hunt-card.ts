@@ -27,9 +27,9 @@ export const huntCardStart = (hunt: HuntDraft): HuntCardDraft => ({
 export function huntCardMissing(d: HuntCardDraft): string[] {
   const missing: string[] = [];
   const title = d.title.trim();
-  if (!title) missing.push("Give the hunt a name");
+  if (!title) missing.push("Give the hunt a title");
   else if (title.length > MAX_HUNT_TITLE)
-    missing.push(`Keep the name to ${MAX_HUNT_TITLE} characters`);
+    missing.push(`Keep the title to ${MAX_HUNT_TITLE} characters`);
   const noClue = d.spots.flatMap((s, i) => (s.clue.trim() ? [] : [i + 1]));
   if (noClue.length)
     missing.push(`Write a clue for spot${noClue.length > 1 ? "s" : ""} ${noClue.join(", ")}`);

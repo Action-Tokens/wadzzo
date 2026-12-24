@@ -26,9 +26,9 @@ describe("the hunt panel's steps", () => {
     expect(huntStepProblems(placed(2), "map", "none")).toEqual([]);
   });
 
-  it("asks for a name on Details", () => {
+  it("asks for a title on Details", () => {
     expect(huntStepProblems({ ...placed(2), title: "  " }, "details", "none")).toEqual([
-      "Add a name",
+      "Add a title",
     ]);
     expect(huntStepProblems({ ...placed(2), title: "Silver Key" }, "details", "none")).toEqual([]);
   });

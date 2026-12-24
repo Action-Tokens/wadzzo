@@ -18,9 +18,9 @@ import {
 import { isOwnS3Url } from "@wadzzo/storage";
 import { findActions } from "../assistant/find";
 import {
-  assistantSession,
   checkInput,
   inputShape,
+  engineSession,
   mayUseEngine,
   runCatalogue,
 } from "../assistant/run";
@@ -71,7 +71,7 @@ export async function agentAct(req: Request, platform: Platform): Promise<Respon
   if (!body.success) return fail(400, "Bad request.");
   const ask = body.data;
 
-  // The chat run must be live, belong to this platform, and be the brand's own (never an admin's).
+  // The chat run must be live, belong to this platform, and be the brand's or its admin's.
   const job = await db.job.findUnique({
     where: { id: ask.jobId },
     select: { type: true, status: true, payload: true },
@@ -85,7 +85,7 @@ export async function agentAct(req: Request, platform: Platform): Promise<Respon
   });
   if (conversation?.platformId !== platform.id) return fail(403, "Not this platform's chat.");
   if (!(await mayUseEngine(db, conversation)))
-    return fail(403, "Only the brand itself can use this.");
+    return fail(403, "Only the brand, or an admin of its platform, can use this.");
 
   try {
     if (ask.op === "find") {
@@ -144,7 +144,8 @@ export async function agentAct(req: Request, platform: Platform): Promise<Respon
       });
     }
 
-    const session = await assistantSession(db, conversation.userId, payload.data.walletType);
+    // As the brand, also when an admin is chatting for it (docs/assistant).
+    const session = await engineSession(db, conversation, payload.data.walletType);
     if (!session) return fail(403, "Only the brand itself can use this.");
     const problem = await checkInput(e.id, ask.input);
     if (problem) return fail(400, problem);

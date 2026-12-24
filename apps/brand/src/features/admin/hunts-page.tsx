@@ -51,7 +51,7 @@ export default function HuntReviewPage() {
           <EmptyState
             icon={Puzzle}
             title="Nothing to review"
-            description="Hunts brands send for review show up here."
+            description="Hunts still waiting from before show up here. New hunts go live without review."
           />
         ) : (
           rows.map((t) => <ReviewItem key={t.id} hunt={t} />)

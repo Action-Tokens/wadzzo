@@ -80,8 +80,7 @@ describe.skipIf(!local)("hunts on a real database", async () => {
     }) satisfies SaveHuntInput;
   const live = async (over: Partial<SaveHuntInput> = {}) => {
     const h = await service.save(BRAND, input(over));
-    await service.submit(h.id);
-    return service.approve(h.id);
+    return service.submit(h.id);
   };
   const collect = async (userId: string, h: { spots: { id: string | null }[] }, i: number) => {
     const group = h.spots[i]!.id!;
@@ -237,21 +236,37 @@ describe.skipIf(!local)("hunts on a real database", async () => {
     await expect(service.submit(h.id)).rejects.toThrow(/Create the map again/);
   });
 
-  it("takes a hunt back out of review when it is changed", async () => {
+  // Hunts still in review from before publishing needed no approval.
+  const inReview = async () => {
     const h = await service.save(BRAND, input());
-    await service.submit(h.id);
+    await db.hunt.update({ where: { id: h.id }, data: { status: "PENDING" } });
+    return h;
+  };
+
+  it("takes a hunt still in review back to a draft when it is changed", async () => {
+    const h = await inReview();
     const saved = await service.save(BRAND, again(h, { description: "New" }));
     expect(saved.status).toBe("DRAFT");
     await expect(service.approve(h.id)).rejects.toThrow(/isn't in review/);
   });
 
-  it("keeps spots off the map until the hunt is approved", async () => {
+  it("lets an admin still approve a hunt that was in review", async () => {
+    const h = await inReview();
+    await expect(service.approve(h.id)).resolves.toMatchObject({ status: "LIVE" });
+  });
+
+  it("goes live when published, with no review, and only then shows its spots", async () => {
     const h = await service.save(BRAND, input());
     expect(await hiddenByHunt(db, h.spots[0]!.id!)).toBe(true);
-    await service.submit(h.id);
-    expect(await hiddenByHunt(db, h.spots[0]!.id!)).toBe(true);
-    await service.approve(h.id);
+    const published = await service.submit(h.id);
+    expect(published.status).toBe("LIVE");
+    expect(published.publishedAt).toBeTruthy();
     expect(await hiddenByHunt(db, h.spots[0]!.id!)).toBe(false);
+    const reward = await db.hunt.findUniqueOrThrow({
+      where: { id: h.id },
+      select: { rewardGroup: { select: { approved: true } } },
+    });
+    expect(reward.rewardGroup?.approved).toBe(true);
   });
 
   it("public lists leave out draft spots, taken-down spots and the reward", async () => {
@@ -357,7 +372,7 @@ describe.skipIf(!local)("hunts on a real database", async () => {
     expect(copy.spots.map((s) => s.title)).toEqual(h.spots.map((s) => s.title));
     expect(copy.spots.some((s) => h.spots.some((o) => o.id === s.id))).toBe(false);
     expect(copy.reward?.asset.id).toBe(1);
-    await expect(service.submit(copy.id)).resolves.toMatchObject({ status: "PENDING" });
+    await expect(service.submit(copy.id)).resolves.toMatchObject({ status: "LIVE" });
   });
 
   it("says why a hunt's pins can't be changed on their own", async () => {

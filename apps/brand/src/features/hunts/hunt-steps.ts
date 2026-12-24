@@ -22,7 +22,7 @@ export function huntStepProblems(
     if (!draft.start) problems.push("Place the start on the map");
     if (draft.spots.length < 2) problems.push("Add at least 2 spots");
   } else if (step === "details") {
-    if (!draft.title.trim()) problems.push("Add a name");
+    if (!draft.title.trim()) problems.push("Add a title");
     if (draft.endDate <= draft.startDate) problems.push("The end must be after the start");
   } else if (step === "reward" && !draft.reward) {
     if (rewardChoice === "store") problems.push("Pick an item");

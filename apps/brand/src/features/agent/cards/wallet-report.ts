@@ -37,3 +37,23 @@ export function afterSigning(signed: WalletReport | null): {
 
 /** Where a signed result waits until the chat has saved it (it survives a reload). */
 export const signedKey = (actionId: string) => `wadzzo:agent-signed:${actionId}`;
+
+/**
+ * A wallet change on a chat card: the brand's own wallet signs it here, but for an admin acting
+ * for a brand (`creatorId`) the server makes it with the platform paying (docs/assistant), so
+ * the card confirms like any other.
+ */
+export function walletFor(
+  wallet: boolean | undefined,
+  creatorId: string | undefined,
+): { signs: boolean; label: string | null } {
+  if (!wallet) return { signs: false, label: null };
+  return creatorId
+    ? { signs: false, label: "Create (the platform pays)" }
+    : { signs: true, label: "Create and sign" };
+}
+
+/** A wallet card's title: for an admin acting for a brand, the platform pays (walletFor). */
+export function walletTitle(summary: string, creatorId: string | undefined): string {
+  return creatorId ? summary.replace(/\(your wallet signs it\)/, "(the platform pays)") : summary;
+}

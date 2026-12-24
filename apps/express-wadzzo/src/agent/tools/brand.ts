@@ -203,7 +203,7 @@ export const brandTools = [
   defineTool({
     name: "find_hunts",
     description:
-      "List the brand's OWN treasure hunts, with each spot's number, name and clue. Use before propose_hunt_change or a hunt function (send for review, end, copy, delete).",
+      "List the brand's OWN treasure hunts, with each spot's number, name and clue. Use before propose_hunt_change or a hunt function (publish, end, copy, delete).",
     schema: z.object({
       text: z.string().optional().describe("Words in the hunt's name"),
       status: z
@@ -227,7 +227,7 @@ export const brandTools = [
         model: {
           ...(note && { note }),
           ...(run.options.engine && {
-            next: 'To send one for review, end it, copy it or delete it: find_actions (e.g. "copy hunt"), then run_action with { id } — the person confirms on a card. To change its name, clues or end date: propose_hunt_change.',
+            next: 'To publish one, end it, copy it or delete it: find_actions (e.g. "copy hunt"), then run_action with { id } — the person confirms on a card. To change its name, clues or end date: propose_hunt_change.',
           }),
           hunts: items.map(
             (h) =>
