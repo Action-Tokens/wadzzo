@@ -7,7 +7,7 @@ import { isLocked, tapHuntMap, useMakerTool } from "~/features/hunts/maker-tool"
 
 /**
  * The places the brand tapped for the assistant, waiting for the hunt maker (docs/assistant):
- * "Open the hunt maker" hands them over, and the new hunt gets them as its start and spots.
+ * "Open the hunt maker" hands them over, and the new hunt gets them as its spots.
  */
 let handed: LatLng[] | null = null;
 
@@ -16,15 +16,15 @@ export function handHuntSpots(points: LatLng[] | null) {
 }
 
 /**
- * Puts the handed places into the open hunt maker, once: the first is the start, the rest are
- * spots, as if tapped. Only into a hunt with no places yet that can change. True when placed.
+ * Puts the handed places into the open hunt maker, once: each is a spot, in order, as if tapped
+ * (spot 1 is where fans begin). Only into a hunt with no places yet that can change. True when placed.
  */
 export function placeHandedSpots(): boolean {
   const { page, draft, meta } = useHuntMaker.getState();
   if (!handed || !page) return false;
   const points = handed;
   handed = null;
-  if (draft.start || draft.spots.length || isLocked(meta.status)) return false;
+  if (draft.spots.length || isLocked(meta.status)) return false;
   useMakerTool.getState().setTool("spot");
   for (const p of points) tapHuntMap(p);
   useMakerTool.getState().setTool("move");

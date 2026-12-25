@@ -178,7 +178,8 @@ export function useCollectByQr() {
 
 function invalidateAfterClaim(qc: ReturnType<typeof useQueryClient>) {
   return Promise.all(
-    ["pins", "pin", "collection", "brandPins", "profile", "brands", "brand"].map((k) =>
+    // A collect can move a hunt on (docs/hunts): progress is read from collects.
+    ["pins", "pin", "collection", "brandPins", "profile", "brands", "brand", "hunts", "hunt"].map((k) =>
       qc.invalidateQueries({ queryKey: [k] }),
     ),
   );

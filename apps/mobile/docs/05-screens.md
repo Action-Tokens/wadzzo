@@ -72,6 +72,12 @@ Approve in wallet → Confirming); stats on one line (followers · live · you
 hold); the bio in two lines with more / less; Live drops / Your cards grids
 (24 per page).
 
+## Hunts — `/hunts`, `/hunts/[id]` (web `/hunts`, `/hunts/[id]`)
+- Treasure hunts (repo `docs/hunts`). **Hunts** shortcut under Events on the map. List: Near you / Mine (sign-in).
+- Hunt page: paper map with progress, distance and time, the puzzle, the reward, the spots with clues; one action: Start hunt, Open camera / Directions, Claim your reward, then "See it in my collection" (the app has no wallet-claim flow).
+- Map: each hunt's dashed way, a puzzle piece per spot and a flag at the start (from zoom 11). A spot is never a coin; only the fan's next spot is offered.
+- Camera: the next spot is a 3D puzzle piece with the spot's picture; the clue at the top, the puzzle in the corner (tap to enlarge); a taken piece flies in; the finish sheet shows once.
+
 ## Directions — `/directions/[id]`
 Mapbox route line (walking default; driving/cycling toggle) using Mapbox
 Directions API, ETA per mode, "Open in Maps" (Apple/Google) as a fallback.

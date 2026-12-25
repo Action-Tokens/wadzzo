@@ -1,7 +1,7 @@
 "use client";
 
-import { Flag, Maximize2, MousePointer2, Plus, Redo2, Undo2, X } from "lucide-react";
-import { useMemo, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+import { Maximize2, MousePointer2, Plus, Redo2, Undo2, X } from "lucide-react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Layer, Marker, Source, useMap, type MapRef } from "react-map-gl/mapbox";
 
 import { huntBounds } from "@wadzzo/geo/hunt-geometry";
@@ -18,7 +18,7 @@ import {
   moveSpot,
   placeDrawing,
   placeSpot,
-  placeStart,
+  huntStart,
   removeDrawing,
   removeSpot,
   straighten,
@@ -52,13 +52,11 @@ const DRAWING_LABEL: Record<DrawingKind, string> = {
 };
 
 const move = (d: HuntDraft, p: NonNullable<Picked>, at: LatLng): HuntDraft =>
-  p.kind === "start"
-    ? placeStart(d, at)
-    : p.kind === "spot"
-      ? placeSpot(d, p.index, at)
-      : p.kind === "line"
-        ? bendLine(d, p.index, at)
-        : placeDrawing(d, p.index, at);
+  p.kind === "spot"
+    ? placeSpot(d, p.index, at)
+    : p.kind === "line"
+      ? bendLine(d, p.index, at)
+      : placeDrawing(d, p.index, at);
 
 /** Room around the hunt when it is framed, in screen pixels. */
 export type Padding = { top: number; bottom: number; left: number; right: number };
@@ -66,9 +64,10 @@ export type Padding = { top: number; bottom: number; left: number; right: number
 /** Everything the hunt has on the map, as bounds to frame (null: nothing placed yet). */
 export function huntDraftBounds() {
   const d = useHuntMaker.getState().draft;
+  const start = huntStart(d);
   return huntBounds(
-    [...(d.start ? [d.start] : []), ...d.spots, ...d.drawings.map((x) => x.at)],
-    d.start ? huntSections(d.start, d.spots, d.bends) : [],
+    [...d.spots, ...d.drawings.map((x) => x.at)],
+    start ? huntSections(start, d.spots, d.bends) : [],
   );
 }
 
@@ -95,10 +94,11 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
   const picked = useHuntMaker((s) => s.picked);
   const { change, drag, startDrag, pick } = useHuntMaker.getState();
 
-  const sections = useMemo(
-    () => (draft.start ? huntSections(draft.start, draft.spots, draft.bends) : []),
-    [draft.start, draft.spots, draft.bends],
-  );
+  // Spot 1 is the start, so line 0 (to spot 1) has no length; the lines run spot to spot.
+  const sections = useMemo(() => {
+    const start = huntStart(draft);
+    return start ? huntSections(start, draft.spots, draft.bends) : [];
+  }, [draft]);
   const pickedLine = picked?.kind === "line" ? picked.index : -1;
   // Each spot is its piece of the puzzle: cut from the cover, or the brand's picture before one.
   // The acting brand's picture when an admin works for a brand, else the signed-in brand's.
@@ -135,7 +135,7 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
             ? () => change((d) => removeDrawing(d, p.index), null)
             : undefined
       }
-      raised={p.kind === "start" || p.kind === "spot"}
+      raised={p.kind === "spot"}
       shape={p.kind === "spot" ? "piece" : "round"}
     >
       {children}
@@ -158,6 +158,8 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
       )}
       {!locked &&
         sections.map((s, i) => {
+          // Nothing comes before spot 1: it has no line to bend.
+          if (i === 0) return null;
           // The middle of a bent line is its middle point; a straight one has only two.
           const [a, b] = [s[Math.floor((s.length - 1) / 2)]!, s[Math.ceil((s.length - 1) / 2)]!];
           return dot(
@@ -170,20 +172,11 @@ export function HuntMakerLayers({ locked }: { locked: boolean }) {
             </span>,
           );
         })}
-      {draft.start &&
-        dot(
-          { kind: "start" },
-          draft.start,
-          "Start",
-          <Round className="bg-[#1d64c8] text-white">
-            <Flag className="size-4" />
-          </Round>,
-        )}
       {draft.spots.map((s, i) =>
         dot(
           { kind: "spot", index: i },
           s,
-          i === end ? `Spot ${i + 1}, the end` : `Spot ${i + 1}`,
+          i === end && i > 0 ? `Spot ${i + 1}, the end` : i === 0 ? "Spot 1, the start" : `Spot ${i + 1}`,
           <PuzzlePieceMark
             piece={puzzle.pieces[i] ?? puzzle.pieces[0]!}
             image={picture}
@@ -372,16 +365,6 @@ function Dot({
   );
 }
 
-const Round = ({ className, ...props }: ComponentProps<"span">) => (
-  <span
-    className={cn(
-      "font-hud flex size-9 items-center justify-center rounded-full border-2 border-white text-sm font-bold shadow-md",
-      className,
-    )}
-    {...props}
-  />
-);
-
 function ToolButton({
   on,
   label,
@@ -435,7 +418,12 @@ export function HuntPickedBar({
   if (locked) text = "This map can't change any more.";
   else if (picked?.kind === "spot") {
     const i = picked.index;
-    text = i === n - 1 ? `Spot ${i + 1} of ${n}, the end` : `Spot ${i + 1} of ${n}`;
+    text =
+      i === 0
+        ? `Spot 1 of ${n}, where fans begin`
+        : i === n - 1
+          ? `Spot ${i + 1} of ${n}, the end`
+          : `Spot ${i + 1} of ${n}`;
     const reorder = (to: number) => change((d) => moveSpot(d, i, to), { kind: "spot", index: to });
     actions = [
       button("Earlier", () => reorder(i - 1), i === 0),
@@ -450,8 +438,7 @@ export function HuntPickedBar({
     const i = picked.index;
     text = "Drawing";
     actions = button("Delete", () => change((d) => removeDrawing(d, i), null));
-  } else if (!draft.start) text = "Tap the map where fans begin.";
-  else if (picked?.kind === "start" && n) text = "Start. Drag it to where fans begin.";
+  } else if (!n && tool === "spot") text = "Tap the map to place spot 1, where fans begin.";
   else if (tool === "move") text = "Drag a spot, a line's dot or a drawing. Tap one to change it.";
   else if (tool !== "spot") text = "Tap the map to place the drawing.";
   else if (n >= MAX_HUNT_SPOTS) text = `${MAX_HUNT_SPOTS} spots is the most a hunt can have.`;
@@ -490,7 +477,7 @@ export function HuntPickedBar({
           size="sm"
           variant="ghost"
           onClick={onFit}
-          disabled={!draft.start}
+          disabled={!n}
           aria-label="Show the whole hunt"
           title="Show the whole hunt"
         >

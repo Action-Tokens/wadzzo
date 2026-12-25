@@ -34,7 +34,11 @@ describe("every hunt on the brand map", () => {
         [2, 2],
       ],
     ]);
-    expect(shown.starts).toEqual([{ huntId: "a", title: "Hunt a", lat: 0, lng: 0 }]);
+    // The title is on every line between two spots, in its middle, along it; the line from an
+    // older hunt's separate start to spot 1 gets no name.
+    expect(shown.labels).toMatchObject([{ huntId: "a", title: "Hunt a", lat: 1.5, lng: 1.5 }]);
+    expect(shown.labels[0]!.metres).toBeGreaterThan(0);
+    expect(shown.labels[0]!.angle).toBeLessThan(0);
     expect(shown.spots.map((s) => [s.huntId, s.index, s.end, s.count, s.cover])).toEqual([
       ["a", 0, false, 2, "https://bucket/c.jpg"],
       ["a", 1, true, 2, "https://bucket/c.jpg"],
@@ -47,14 +51,15 @@ describe("every hunt on the brand map", () => {
 
   it("leaves out the hunt open in the hunt maker (it draws that one)", () => {
     const shown = huntsOnMap([hunt("a"), hunt("b")], "a");
-    expect(shown.starts.map((s) => s.huntId)).toEqual(["b"]);
+    expect(new Set(shown.labels.map((s) => s.huntId))).toEqual(new Set(["b"]));
     expect([...shown.spotPins]).toEqual(["b-1", "b-2"]);
   });
 
   it("draws no line for a hunt with no start yet, only its pieces", () => {
     const shown = huntsOnMap([hunt("a", { map: map(null) })], null);
     expect(shown.sections).toEqual([]);
-    expect(shown.starts).toEqual([]);
+    // Still named, on spot 1.
+    expect(shown.labels).toEqual([{ huntId: "a", title: "Hunt a", lat: 1, lng: 1, metres: 0, angle: 0 }]);
     expect(shown.spots).toHaveLength(2);
   });
 });

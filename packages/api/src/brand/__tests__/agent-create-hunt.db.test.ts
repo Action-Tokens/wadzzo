@@ -52,7 +52,7 @@ describe.skipIf(!local)("a hunt made in the chat", async () => {
   };
   /** What the card's browser draws: the paper map's key for this name and these spots. */
   const keyFor = (title: string) =>
-    pictureKey(huntPicture({ title, spots: hunt.spots, map: plainHuntMap(hunt.start, 2) })!);
+    pictureKey(huntPicture({ title, spots: hunt.spots, map: plainHuntMap(hunt.spots[0]!, 2) })!);
 
   beforeAll(async () => {
     await db.platform.createMany({

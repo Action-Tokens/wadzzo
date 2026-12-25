@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { newDraft, useHuntMaker } from "~/features/hunts/maker-store";
+import { addSpot, newDraft, useHuntMaker } from "~/features/hunts/maker-store";
 import { useMakerTool } from "~/features/hunts/maker-tool";
 
 import { handHuntSpots, placeHandedSpots } from "./hunt-handoff";
@@ -16,26 +16,25 @@ beforeEach(() => {
 });
 
 describe("the places tapped for the assistant go into a new hunt", () => {
-  it("the first is the start, the rest are spots", () => {
+  it("every place is a spot, in order: 3 places are 3 spots, spot 1 the start", () => {
     handHuntSpots([a, b, c]);
     expect(placeHandedSpots()).toBe(true);
     const d = useHuntMaker.getState().draft;
-    expect(d.start).toEqual(a);
-    expect(d.spots.map((s) => ({ lat: s.lat, lng: s.lng }))).toEqual([b, c]);
+    expect(d.spots.map((s) => ({ lat: s.lat, lng: s.lng }))).toEqual([a, b, c]);
   });
 
   it("only once", () => {
     handHuntSpots([a, b]);
     placeHandedSpots();
     expect(placeHandedSpots()).toBe(false);
-    expect(useHuntMaker.getState().draft.spots).toHaveLength(1);
+    expect(useHuntMaker.getState().draft.spots).toHaveLength(2);
   });
 
   it("never into a hunt that already has places", () => {
-    useHuntMaker.getState().change((d) => ({ ...d, start: c }));
+    useHuntMaker.getState().change((d) => addSpot(d, c));
     handHuntSpots([a, b]);
     expect(placeHandedSpots()).toBe(false);
-    expect(useHuntMaker.getState().draft.start).toEqual(c);
+    expect(useHuntMaker.getState().draft.spots.map((s) => ({ lat: s.lat, lng: s.lng }))).toEqual([c]);
   });
 
   it("waits until the hunt maker is open", () => {

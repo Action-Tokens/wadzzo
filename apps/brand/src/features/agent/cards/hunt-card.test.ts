@@ -66,10 +66,11 @@ describe("the hunt card in the chat", () => {
 
   it("draws the same paper map the server checks, with the name as saved", () => {
     const picture = huntCardPicture(hunt, { ...huntCardStart(hunt), title: " Ducks " });
+    // Spot 1 is the start: the AI's own start point (if it sent one) isn't used.
     const asSaved = huntPicture({
       title: "Ducks",
       spots: hunt.spots,
-      map: plainHuntMap(hunt.start, 2),
+      map: plainHuntMap(hunt.spots[0]!, 2),
     })!;
     expect(pictureKey(picture)).toBe(pictureKey(asSaved));
   });
@@ -105,14 +106,13 @@ describe("the day a hunt ends, on the card", () => {
 });
 
 describe("the hunt card on the map", () => {
-  it("puts the start and each spot on the map, in order", () => {
+  it("puts only the spots on the map, in order: spot 1 is the start, no extra point", () => {
     expect(huntMarkers(hunt)).toEqual([
-      { id: "hunt-start", lat: 23.8, lng: 90.4, title: "Start", kind: "place", start: true },
       {
         id: "hunt-spot-1",
         lat: 23.81,
         lng: 90.41,
-        title: "1. The gate",
+        title: "1. The gate, the start",
         kind: "pin",
         piece: { index: 0, count: 2, end: false },
       },

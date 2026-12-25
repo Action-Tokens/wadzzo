@@ -108,6 +108,20 @@ export interface ArPin {
    * pins by default and a layer's pins only while its chip is picked (docs/layers).
    */
   layer?: ArPinLayer | null;
+  /**
+   * The treasure hunt this pin is a spot of (docs/hunts), or null. Optional: older servers don't
+   * send it. A hunt spot is collected in the camera, in the hunt's order, and is never a coin.
+   */
+  hunt?: ArPinHunt | null;
+}
+
+/** Which hunt a pin is a spot of, and which spot. */
+export interface ArPinHunt {
+  id: string;
+  title: string;
+  /** 1-based, of `total`. */
+  position: number;
+  total: number;
 }
 
 /** A map layer as the app draws it: a chip with a lucide icon name and a colour. */

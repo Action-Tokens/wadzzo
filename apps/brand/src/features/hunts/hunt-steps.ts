@@ -19,7 +19,6 @@ export function huntStepProblems(
 ): string[] {
   const problems: string[] = [];
   if (step === "map") {
-    if (!draft.start) problems.push("Place the start on the map");
     if (draft.spots.length < 2) problems.push("Add at least 2 spots");
   } else if (step === "details") {
     if (!draft.title.trim()) problems.push("Add a title");

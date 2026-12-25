@@ -23,6 +23,7 @@ import { ClusterBillboard } from "./ClusterBillboard";
 import { MuralMarker } from "./MuralMarker";
 import { PinMarker } from "./PinMarker";
 import { metersPerPixel, UserAccuracy, UserPuck } from "./UserPuck";
+import { useHeading } from "~/lib/ar/location";
 
 export type MapCanvasHandle = {
   recenter: (coords: Coords, opts?: { zoom?: number }) => void;
@@ -75,9 +76,10 @@ export const MapCanvas = forwardRef<
     /** The user touched the map while compass mode was on — the parent turns compass mode off. */
     onCompassGesture?: () => void;
     headingUp: number | null;
-    heading: number | null;
+    /** Whether the compass may run for your location arrow (the arrow reads it itself). */
+    headingOn: boolean;
     /** Where the camera settled (centre + zoom) — drives which pins get loaded. */
-    onViewportIdle?: (center: Coords, zoom: number) => void;
+    onViewportIdle?: (center: Coords, zoom: number, bearing: number) => void;
     /** Murals layer (wadzzoAR docs/murals/plan.md §7). */
     murals?: AreaMural[];
     muralDailyLimit?: number;
@@ -99,7 +101,7 @@ export const MapCanvas = forwardRef<
     onRefollow,
     onCompassGesture,
     headingUp,
-    heading,
+    headingOn,
     onViewportIdle,
     murals,
     muralDailyLimit = 3,
@@ -464,7 +466,7 @@ export const MapCanvas = forwardRef<
             ? prev
             : { lat, lng },
         );
-        onViewportIdle?.({ lat, lng }, z);
+        onViewportIdle?.({ lat, lng }, z, s.properties.heading ?? 0);
         const b = s.properties.bounds as { ne: [number, number]; sw: [number, number] } | undefined;
         if (b) onBoundsIdle?.({ n: b.ne[1], e: b.ne[0], s: b.sw[1], w: b.sw[0] });
       }}
@@ -569,9 +571,19 @@ export const MapCanvas = forwardRef<
           isSelected
         >
           {/* Heading-up: the map already faces your heading, so the cone points straight up. */}
-          <UserPuck fix={fix} heading={headingUp != null && following ? 0 : heading} />
+          <LivePuck fix={fix} enabled={headingOn} faceUp={headingUp != null && following} />
         </MarkerView>
       )}
     </MapView>
   );
 });
+
+/**
+ * Your location arrow, the only part of the map that follows the compass. It reads the compass
+ * itself, so a compass tick (up to 10 a second) redraws this arrow, not the whole map screen.
+ */
+function LivePuck({ fix, enabled, faceUp }: { fix: GeoFix; enabled: boolean; faceUp: boolean }) {
+  const { heading } = useHeading(enabled);
+  // Heading-up: the map already faces your heading, so the cone points straight up.
+  return <UserPuck fix={fix} heading={faceUp ? 0 : heading} />;
+}

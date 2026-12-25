@@ -164,7 +164,9 @@ full"). Add-to-calendar is plain HTTP outside `/api/mobile/v1`:
 Treasure hunts (`docs/hunts` at the repo root): a brand's spots, collected in
 order, each giving a piece of a puzzle cut from the hunt's cover. Public to
 browse; starting and claiming need sign-in. Router:
-`packages/api/src/ar/routers/hunts.ts`. The app has no hunt screens yet.
+`packages/api/src/ar/routers/hunts.ts`. The app's hunt screens: `src/app/hunts/`, the
+map (`HuntMapLines`) and the camera (`HuntOverlay`, the piece in `ArWorld`); rules in
+`src/lib/hunts/` (copied from the web, see the note at the top of each file).
 
 | Method | Path | Auth |
 |---|---|---|
@@ -175,7 +177,7 @@ browse; starting and claiming need sign-in. Router:
 | POST | `/hunts/:id/claim-reward` → `{ pinId, redeemCode }` | ✓ |
 
 `FanHunt`: `id`, `title`, `description`, `coverImage`, `mapImage` (the paper
-map), `map` (what it was drawn from), `mode`, `path`, `distanceMetres`,
+map), `map` (what it was drawn from), `order` (`ORDERED` or `ANY`), `path`, `distanceMetres`,
 `estMinutes`, `bounds`, `startDate`, `endDate`, `ended`, `brand`, `runners`,
 `spots[]` (position, clue, title, `imageUrl`, `pinId` = the location id for
 `/pins/:id` and collect, `lat`, `lng`, `done`, `unavailable`, `lockReason`),
@@ -186,7 +188,9 @@ limit, claimed, `pinId`).
 `ArTrail` shape (`stops[]`, `order`, `colour`, …; built by
 `packages/api/src/ar/mobile/trail-shape.ts`). Don't change them.
 
-Spots are collected with the usual `/pins/:id/collect`; collecting the first
+Each pin in `/pins` carries `hunt: { id, title, position, total }` when it is a hunt's spot (null
+otherwise): the app never draws one as a coin, never auto-collects it, and offers only the fan's
+next spot. Spots are collected with the usual `/pins/:id/collect`; collecting the first
 one starts the run. A spot before the previous one is refused with
 `412 PRECONDITION_FAILED` "Collect spot N first (…)". The reward can be claimed
 once, when every spot is collected: 409 if already claimed, 412 if not finished.

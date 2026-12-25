@@ -1,6 +1,6 @@
 import { ViroARSceneNavigator, type ViroCameraTransform } from "@reactvision/react-viro";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { ChevronLeft, Crosshair } from "lucide-react-native";
+import { ChevronLeft, Crosshair, Puzzle } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from "react-native-reanimated";
@@ -8,13 +8,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ArPermissionGate, type PermState } from "~/components/ar/ArPermissionGate";
 import { ArWorld, PIN_SIZE, type ArWorldProps, type PlacedPin } from "~/components/ar/ArWorld";
-import { CompassStrip, EdgeArrows, Radar, Reticle } from "~/components/ar/ArHud";
+import { Reticle } from "~/components/ar/ArHud";
+import { LiveCompass, LiveEdgeArrows, LiveRadar, useArPose, type Pose } from "~/components/ar/LiveHud";
 import { CameraModeSwitch } from "~/components/ar/CameraModeSwitch";
 import { CollectButton } from "~/components/ar/CollectButton";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
+import { HuntCompleteSheet } from "~/components/hunts/HuntCompleteSheet";
+import { HuntClue, HuntOverlay } from "~/components/hunts/HuntOverlay";
 import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
-import { useCollectPin, usePinQuery } from "~/lib/api/queries";
+import { useCollectPin, usePinQuery, usePinsQuery } from "~/lib/api/queries";
 import { useFeedback } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters, formatDistance } from "~/lib/ar/geo";
 import { arTextureUrl, coinImage, useArTextures } from "~/lib/ar/arTexture";
@@ -25,8 +28,12 @@ import { isCapturable } from "~/lib/ar/rarity";
 import { checkPermissions, requestPermissions, type PermKey, type PermStates } from "~/lib/camera/permissions";
 import type { ArPin } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
-import { aimAngle, calibrate, legibilityScale, placeInScene, relativeYaw, viewOnlyTarget, yawFromForward, type Calibration } from "~/lib/viro/placement";
+import { useFollowHunt, useHuntsAround } from "~/lib/hunts/api";
+import { activeHunt, piecesInAr, pinsInCamera } from "~/lib/hunts/rules";
+import type { FanHunt } from "~/lib/hunts/types";
+import { calibrate, legibilityScale, placeInScene, viewOnlyTarget, type Calibration } from "~/lib/viro/placement";
 import { PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
+import { initialAim, pickAimed, stepAim, tapAim, type AimTarget } from "~/lib/ar/aim";
 import { useColors } from "~/theme/theme";
 import { useDistanceUnits } from "~/lib/units";
 
@@ -37,10 +44,10 @@ const MAX_PINS = 25;
  * 75 and 200 m show as "walk closer".
  */
 const AR_VISIBLE_RADIUS_M = 200;
-const FOCUS_OPEN_MS = 550;
-const FOCUS_CLOSE_MS = 400;
+/** How long a piece just taken flies and rests in its place before the hunt goes on (the web's). */
+const PIECE_FLIES_MS = 1_900;
+const EMPTY_HUNTS: FanHunt[] = [];
 
-type Pose = { position: number[]; forward: number[] };
 
 /**
  * ── /ar ────────────────────────────────────────────────────────────────────
@@ -53,7 +60,9 @@ type Pose = { position: number[]; forward: number[] };
  *  - `?target=` prefers one pin once it's in the focus cone;
  *  - aiming is the pointer: a pin under the reticle for 550 ms opens its card,
  *    400 ms off it closes it;
- *  - the capture is only celebrated after the server records it.
+ *  - the capture is only celebrated after the server records it;
+ *  - treasure hunts (docs/hunts): a hunt's next spot is its puzzle piece, never a coin, and its
+ *    other spots aren't there yet; the clue is on screen and a taken piece flies into the puzzle.
  */
 export default function ArScreen() {
   const { c, rarity: rc } = useColors();
@@ -137,51 +146,84 @@ function ArSession({
   // AR only ever places pins within 200 m: the nearby circle is plenty (and
   // it's the same area the map loads first, so it's usually already cached).
   const { pins: discovery } = useDiscoveryPins(pinArea(fix));
+  // Every pin around, whatever the fan's filters: a hunt's next spot shows regardless of them.
+  const { pins: allPins } = usePinsQuery(pinArea(fix));
   const { data: focusPin } = usePinQuery(focusPinId ?? null);
+  const around = useHuntsAround(fix);
+  const hunts = around.data ?? EMPTY_HUNTS;
+  // Of each hunt only the next spot shows, as its puzzle piece; its other spots aren't there yet,
+  // or are found already. A hunt spot is never a coin (not even before the hunts have loaded).
+  const { pieces, hidden } = useMemo(() => piecesInAr(hunts, focusPinId ?? null), [hunts, focusPinId]);
   const collect = useCollectPin();
   const feedback = useFeedback();
   const requireAuth = useSession((s) => s.requireAuth);
 
   const [tracking, setTracking] = useState(false);
   const [cal, setCal] = useState<Calibration | null>(null);
-  const [pose, setPose] = useState<Pose | null>(null);
   const poseRef = useRef<Pose | null>(null);
   const lastPoseUpdate = useRef(0);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [celebrating, setCelebrating] = useState<ArPin | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  /** Hunt only: the camera shows treasure-hunt pieces and hides every other pin. Off by default. */
+  const [huntOnly, setHuntOnly] = useState(false);
+  /** The pin being collected: its button stays on screen until the server answers, wherever you aim. */
+  const [capturing, setCapturing] = useState<ArPin | null>(null);
 
   // Same rule as the web: only what you can take now, or the one ?pin=.
   // Everything that can be in the scene right now (look-ups for placed pins).
   const pool = useMemo(() => {
-    if (focusPinId) return focusPin ? [focusPin] : [];
-    return discovery.filter((p) => !p.locked && !p.collected);
-  }, [discovery, focusPinId, focusPin]);
+    if (focusPinId) return focusPin ? pinsInCamera({ discovery: [focusPin], all: [focusPin], focusPinId, pieces, hidden }) : [];
+    return pinsInCamera({ discovery, all: allPins, focusPinId: null, pieces, hidden });
+  }, [discovery, allPins, focusPinId, focusPin, pieces, hidden]);
 
   // Which pins to place when calibrating: those within AR_VISIBLE_RADIUS_M,
   // nearest first, at most MAX_PINS (a performance cap). `?pin=` view mode
   // shows its one pin regardless of distance.
   const pins = useMemo(() => {
-    if (focusPinId) return focusPin ? [focusPin] : [];
+    if (focusPinId) return pool;
     if (!fix) return [];
-    return discovery
-      .filter((p) => !p.locked && !p.collected)
+    return pool
       .map((p) => ({ p, d: distanceMeters(fix, p) }))
       .filter(({ d }) => d <= AR_VISIBLE_RADIUS_M)
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_PINS)
       .map(({ p }) => p);
-  }, [discovery, focusPinId, focusPin, fix]);
+  }, [pool, focusPinId, fix]);
+
+  // Aiming runs here, on every camera frame (lib/ar/aim): what's in the scene and the preferred
+  // pin are kept in refs so this callback stays the same.
+  const aimTargets = useRef<AimTarget[]>([]);
+  const preferRef = useRef(preferPinId);
+  const aim = useRef(initialAim());
+  useEffect(() => {
+    preferRef.current = preferPinId;
+  }, [preferPinId]);
+  const showFocus = useCallback((id: string | null) => {
+    setFocusedId((prev) => (prev === id ? prev : id));
+  }, []);
+  const onPinTap = useCallback(
+    (id: string) => {
+      aim.current = tapAim(aim.current, id, Date.now());
+      showFocus(id);
+    },
+    [showFocus],
+  );
 
   const onCamera = useCallback((t: ViroCameraTransform) => {
     const p = { position: t.position as number[], forward: t.forward as number[] };
     poseRef.current = p;
     const now = Date.now();
+    const before = aim.current.focused;
+    aim.current = stepAim(aim.current, pickAimed(p, aimTargets.current, aim.current, preferRef.current), now);
+    if (aim.current.focused !== before) showFocus(aim.current.focused);
     if (now - lastPoseUpdate.current > 100) {
       lastPoseUpdate.current = now;
-      setPose(p);
+      useArPose.setState({ pose: p });
     }
-  }, []);
+  }, [showFocus]);
+  // A new AR view starts without the last one's camera position.
+  useEffect(() => () => useArPose.setState({ pose: null }), []);
 
   // ── Setup ──
   // Place pins as soon as tracking is normal and we have a fix + compass (no
@@ -207,6 +249,9 @@ function ArSession({
   // manual recalibrate. (Set while rendering, React's pattern for state
   // derived from props; it runs once, since the set is then non-empty.)
   if (cal && scenePinIds?.length === 0 && pins.length > 0) setScenePinIds(pins.map((pin) => pin.id));
+  // A hunt goes on after a capture (docs/hunts): its next piece joins the scene as soon as it opens.
+  const newPieces = cal && scenePinIds?.length && !focusPinId ? pins.filter((p) => pieces.has(p.id) && !scenePinIds.includes(p.id)) : [];
+  if (scenePinIds && newPieces.length > 0) setScenePinIds([...scenePinIds, ...newPieces.map((p) => p.id)]);
 
   // Every coin face and card art is checked to download as a real image
   // before Viro gets it (a failed texture download crashes the app — see
@@ -247,30 +292,20 @@ function ArSession({
         reason: capturable ? null : pin.lockReason,
         faceOk,
         artOk,
+        piece: pieces.get(pin.id) ?? null,
+        // Hunt only: kept in the scene but not drawn. Taking pins out and putting them back made
+        // Viro replay their pop-in, move them and could hang the camera view.
+        hidden: huntOnly && !pieces.has(pin.id),
       };
     });
-  }, [cal, fix, pool, focusPinId, scenePinIds, textures]);
+  }, [cal, fix, pool, focusPinId, scenePinIds, textures, pieces, huntOnly]);
 
-  // Aim → focus, with the web's dwell timings.
-  const aimed = useMemo(() => {
-    if (!pose) return null;
-    let best: { id: string; angle: number } | null = null;
-    for (const p of placed) {
-      const range = Math.hypot(p.position[0] - (pose.position[0] ?? 0), p.position[2] - (pose.position[2] ?? 0)) || 1;
-      const cone = Math.max(6, (Math.atan((PIN_RADIUS_M * p.scale * PIN_SIZE * 1.3) / range) * 180) / Math.PI);
-      const angle = aimAngle(pose.position, pose.forward, p.position);
-      if (angle <= cone && (!best || angle < best.angle || p.pin.id === preferPinId)) best = { id: p.pin.id, angle };
-    }
-    return best?.id ?? null;
-  }, [placed, pose, preferPinId]);
-
+  // What can be aimed at (hidden pins can't): each pin's centre and how wide it is on screen.
   useEffect(() => {
-    if (aimed === focusedId) return;
-    const id = setTimeout(() => setFocusedId(aimed), aimed ? FOCUS_OPEN_MS : FOCUS_CLOSE_MS);
-    return () => clearTimeout(id);
-  }, [aimed, focusedId]);
+    aimTargets.current = placed.filter((p) => !p.hidden).map((p) => ({ id: p.pin.id, position: p.position, radius: PIN_RADIUS_M * p.scale * PIN_SIZE * 1.3 }));
+  }, [placed]);
 
-  const target = placed.find((p) => p.pin.id === focusedId) ?? null;
+  const target = placed.find((p) => p.pin.id === focusedId && !p.hidden) ?? null;
   const inRange = target ? target.distance <= AR_CAPTURE_RADIUS || Boolean(focusPinId && target.pin.collected) : false;
   const armed = Boolean(target?.capturable && target.distance <= AR_CAPTURE_RADIUS);
 
@@ -291,6 +326,27 @@ function ArSession({
     lastArmed.current = armed;
   }, [focusedId, armed, feedback]);
 
+  // ── The hunt on screen (docs/hunts) ──
+  const opened = useFollowHunt((s) => s.huntId);
+  /** The piece just taken, while it flies into the puzzle. */
+  const [taken, setTaken] = useState<{ huntId: string; index: number } | null>(null);
+  const [finishedId, setFinishedId] = useState<string | null>(null);
+  const shownHunt = taken ? (hunts.find((h) => h.id === taken.huntId) ?? null) : focusPinId ? null : activeHunt(hunts, fix, opened);
+  const finished = hunts.find((h) => h.id === finishedId) ?? null;
+  useEffect(() => {
+    if (!taken) return;
+    const id = setTimeout(() => {
+      setTaken(null);
+      const { celebrated, markCelebrated } = useFollowHunt.getState();
+      const h = hunts.find((x) => x.id === taken.huntId);
+      if (h?.progress.complete && !celebrated.includes(h.id)) {
+        markCelebrated(h.id);
+        setFinishedId(h.id);
+      }
+    }, PIECE_FLIES_MS);
+    return () => clearTimeout(id);
+  }, [taken, hunts]);
+
   useEffect(() => {
     if (!captureError) return;
     const id = setTimeout(() => setCaptureError(null), 5000);
@@ -305,37 +361,47 @@ function ArSession({
           return;
         }
         setCaptureError(null);
+        setCapturing(pin);
         collect.mutate(
           { id: pin.id, lat: fix.lat, lng: fix.lng },
           {
             onSuccess: () => {
               feedback.captured(pin.rarity);
-              setCelebrating(pin);
+              const hunt = hunts.find((h) => h.spots.some((s) => s.pinId === pin.id));
+              const spot = hunt?.spots.find((s) => s.pinId === pin.id);
+              if (!hunt || !spot) {
+                setCelebrating(pin);
+                return;
+              }
+              // A hunt goes on right here: its piece flies into the puzzle (the collect refreshes hunts).
+              useFollowHunt.getState().follow(hunt.id);
+              setTaken({ huntId: hunt.id, index: spot.position - 1 });
             },
             onError: (err) => setCaptureError(err.message),
+            onSettled: () => setCapturing(null),
           },
         );
       };
       if (!requireAuth("ar", run)) return;
       run();
     },
-    [fix, collect, feedback, requireAuth],
+    [fix, collect, feedback, requireAuth, hunts],
   );
 
-  const viroProps: ArWorldProps = { placed, focusedId, onCamera, onTracking: setTracking, onPinTap: setFocusedId };
-  const camYaw = pose ? yawFromForward(pose.forward) : null;
-  const compassHeading = cal && camYaw != null ? (camYaw + cal.sceneNorthOffset) % 360 : heading;
-  const hudItems = pose
-    ? placed.map((p) => ({ id: p.pin.id, yaw: relativeYaw(pose.position, pose.forward, p.position), distance: p.distance, capturable: p.capturable, focused: p.pin.id === focusedId, color: rc(p.pin.rarity) }))
-    : [];
+  // Kept the same object until the scene really changes: a new one every pose tick (10 a second)
+  // made the whole 3D scene re-render and re-send every coin to the native side.
+  const viroProps: ArWorldProps = useMemo(
+    () => ({ placed, focusedId, onCamera, onTracking: setTracking, onPinTap }),
+    [placed, focusedId, onCamera, onPinTap],
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       <ViroARSceneNavigator style={StyleSheet.absoluteFill} autofocus worldAlignment="Gravity" initialScene={{ scene: ArWorld as never }} viroAppProps={viroProps} />
 
       <Reticle locked={Boolean(target)} armed={armed} />
-      {cal && <EdgeArrows items={hudItems.filter((i) => i.id !== focusedId)} />}
-      <CompassStrip heading={compassHeading} top={insetsTop + 64} />
+      {cal && <LiveEdgeArrows placed={placed} focusedId={focusedId} rc={rc} />}
+      <LiveCompass cal={cal} heading={heading} top={insetsTop + 64} />
 
       <View pointerEvents="box-none" style={{ position: "absolute", top: insetsTop + 14, left: 16, right: 16, flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", zIndex: 30 }}>
         <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/map"))} accessibilityLabel="Leave AR">
@@ -347,30 +413,7 @@ function ArSession({
         <View style={{ position: "absolute", left: 0, right: 0, alignItems: "center" }} pointerEvents="box-none">
           <CameraModeSwitch mode="ar" />
         </View>
-        <Radar items={hudItems} />
-      </View>
-
-      {/* Status: finding bearings / nothing nearby / recalibrate. */}
-      <View pointerEvents="box-none" style={{ position: "absolute", top: insetsTop + 100, left: 0, right: 0, alignItems: "center", zIndex: 25 }}>
-        {!cal ? (
-          <Glass style={{ borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 }}>
-            <Text className="font-hud text-[10.5px] font-semibold uppercase tracking-[1.4px] text-ar-dim">
-              {!fix ? "Finding your location…" : heading == null ? "Waiting for the compass…" : "Hold still — finding your bearings"}
-            </Text>
-          </Glass>
-        ) : placed.length === 0 ? (
-          <Glass style={{ borderRadius: 16, paddingHorizontal: 16, paddingVertical: 10, maxWidth: "84%" }}>
-            <Text className="font-hud text-center text-[11px] font-semibold uppercase tracking-[1.3px] text-ar-dim">Nothing within {formatDistance(AR_VISIBLE_RADIUS_M)}</Text>
-            <Text className="mt-1 text-center text-[11.5px] text-ar-faint">Head toward a pin on the map — it shows up here within {formatDistance(AR_VISIBLE_RADIUS_M)}, and you can capture it within {formatDistance(AR_CAPTURE_RADIUS)}.</Text>
-          </Glass>
-        ) : (
-          <Pressable onPress={() => doCalibrate()} accessibilityLabel="Recalibrate direction">
-            <Glass style={{ borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Crosshair size={12} strokeWidth={2.4} color={c("ar-text-faint")} />
-              <Text className="font-hud text-[9.5px] font-semibold uppercase tracking-[1.3px] text-ar-faint">Pins off? Face one and tap to recalibrate</Text>
-            </Glass>
-          </Pressable>
-        )}
+        <LiveRadar placed={placed} focusedId={focusedId} rc={rc} />
       </View>
 
       {captureError && (
@@ -382,11 +425,17 @@ function ArSession({
       )}
 
       {/* Bottom action — just the action; the card beside the coin says the rest. */}
-      <View pointerEvents="box-none" style={{ position: "absolute", left: 20, right: 20, bottom: Math.max(20, insetsBottom + 8), zIndex: 30 }}>
-        {target && (
+      <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(6, insetsBottom - 6), zIndex: 30 }}>
+        {/* The hunt's clue sits right above the button, in the same column. */}
+        {shownHunt && <HuntClue hunt={shownHunt} fix={fix} fresh={taken?.huntId === shownHunt.id ? taken.index : null} />}
+        {capturing ? (
+          <Animated.View key={`capturing-${capturing.id}`} style={{ alignSelf: "center" }}>
+            <CollectButton pin={capturing} busy />
+          </Animated.View>
+        ) : target && (
           <Animated.View key={target.pin.id} entering={FadeInDown.springify().stiffness(420).damping(32)} exiting={FadeOutDown} style={{ alignSelf: "center", width: "100%", maxWidth: 304 }}>
             {armed ? (
-              <CollectButton title={target.pin.title} busy={collect.isPending} onPress={() => capture(target.pin)} />
+              <CollectButton pin={target.pin} onCollect={capture} />
             ) : (
               <Glass style={{ borderRadius: 22, paddingVertical: 12, paddingHorizontal: 16, alignItems: "center" }}>
                 <Text className="font-hud text-[12px] font-bold uppercase tracking-[1.3px] text-ar-text" numberOfLines={1}>
@@ -403,7 +452,64 @@ function ArSession({
             )}
           </Animated.View>
         )}
+        {/* Status, small, at the very bottom: finding bearings / nothing nearby / recalibrate (that
+            last one only while nothing is aimed at, so it never sits under the collect button). */}
+        <View pointerEvents="box-none" style={{ alignItems: "center", marginTop: 6 }}>
+          {!cal ? (
+            <Glass style={{ borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 }}>
+              <Text className="font-hud text-[9px] font-semibold uppercase tracking-[1.2px] text-ar-dim">
+                {!fix ? "Finding your location…" : heading == null ? "Waiting for the compass…" : "Hold still — finding your bearings"}
+              </Text>
+            </Glass>
+          ) : placed.length === 0 && !shownHunt ? (
+            <Glass style={{ borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7, maxWidth: "80%" }}>
+              <Text className="font-hud text-center text-[9.5px] font-semibold uppercase tracking-[1.2px] text-ar-dim">Nothing within {formatDistance(AR_VISIBLE_RADIUS_M)}</Text>
+              <Text className="mt-0.5 text-center text-[10px] text-ar-faint">Head toward a pin on the map — it shows up here within {formatDistance(AR_VISIBLE_RADIUS_M)}, and you can capture it within {formatDistance(AR_CAPTURE_RADIUS)}.</Text>
+            </Glass>
+          ) : !target && !capturing ? (
+            <Pressable onPress={() => doCalibrate()} accessibilityLabel="Recalibrate direction" hitSlop={6}>
+              <Glass style={{ borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <Crosshair size={10} strokeWidth={2.4} color={c("ar-text-faint")} />
+                <Text className="font-hud text-[8.5px] font-semibold uppercase tracking-[1.1px] text-ar-faint">Pins off? Face one and tap to recalibrate</Text>
+              </Glass>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
+
+      {shownHunt && (
+        <HuntOverlay
+          hunt={shownHunt}
+          fix={fix}
+          fresh={taken?.huntId === shownHunt.id ? taken.index : null}
+          top={insetsTop + 100}
+        />
+      )}
+      {/* Hunt only (right, halfway down; icon only): hide every pin that isn't a hunt piece. */}
+      {pieces.size > 0 && !focusPinId && (
+        <Pressable
+          onPress={() => setHuntOnly((v) => !v)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: huntOnly }}
+          accessibilityLabel="Show hunt pieces only"
+          hitSlop={8}
+          style={{ position: "absolute", right: 16, top: "50%", marginTop: -22, zIndex: 40 }}
+        >
+          <Glass
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              alignItems: "center",
+              justifyContent: "center",
+              ...(huntOnly ? { borderColor: c("ar-green", 0.7), borderWidth: 1.5, backgroundColor: c("ar-green", 0.18) } : {}),
+            }}
+          >
+            <Puzzle size={19} strokeWidth={2.4} color={huntOnly ? c("ar-green-hot") : c("ar-text-dim")} />
+          </Glass>
+        </Pressable>
+      )}
+      {finished && <HuntCompleteSheet hunt={finished} open onClose={() => setFinishedId(null)} />}
 
       {celebrating && (
         <CollectCelebration

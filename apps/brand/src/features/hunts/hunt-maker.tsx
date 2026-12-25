@@ -362,7 +362,7 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
             className="mx-auto max-w-64 lg:max-w-72"
           />
           <p className="text-muted-foreground text-center text-xs">
-            {`Tap the map to place the start, then each spot. This is the map fans get. ${SUGGESTED_HUNT_SPOTS.from} to ${SUGGESTED_HUNT_SPOTS.to} spots works best.`}
+            {`Tap the map to place each spot. Spot 1 is where fans begin and the last one is the end. This is the map fans get. ${SUGGESTED_HUNT_SPOTS.from} to ${SUGGESTED_HUNT_SPOTS.to} spots works best.`}
           </p>
         </div>
         <div className={cn("space-y-4", tab !== "details" && "hidden")}>
@@ -403,10 +403,10 @@ function Maker({ onClose, onList, onOpen }: HuntCardActions) {
                   "You changed the map since it was made. Create it again."
                 ) : canDraw ? (
                   "Ready. Create the map to see what is left to do."
-                ) : draft.start && draft.spots.length > 1 ? (
+                ) : draft.spots.length > 1 ? (
                   "Name the hunt under Details, then create the map."
                 ) : (
-                  "Place the start and at least 2 spots, then create the map."
+                  "Place at least 2 spots, then create the map."
                 )}
               </p>
             )}

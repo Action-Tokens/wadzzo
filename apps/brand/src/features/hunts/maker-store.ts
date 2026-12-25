@@ -41,10 +41,9 @@ export type HuntDraft = {
   order: HuntOrder;
   startDate: Date;
   endDate: Date;
-  start: LatLng | null;
-  /** In order; the last one is the end. */
+  /** In order. Spot 1 is where fans begin and the last one is the end: no extra start point. */
   spots: DraftSpot[];
-  /** `bends[i]` is the line to spot i. */
+  /** `bends[i]` is the line to spot i; `bends[0]` is always straight (nothing comes before spot 1). */
   bends: HuntBend[];
   drawings: HuntDrawing[];
   /** The paper map's picture, and what it shows (`pictureKey`). */
@@ -64,8 +63,7 @@ export type HuntMeta = {
 };
 
 /** What is picked on the map. */
-export type Picked =
-  { kind: "start" } | { kind: "spot" | "line" | "drawing"; index: number } | null;
+export type Picked = { kind: "spot" | "line" | "drawing"; index: number } | null;
 
 const STRAIGHT: HuntBend = [0, 0];
 const MONTH = 30 * 86_400_000;
@@ -79,7 +77,6 @@ export function newDraft(): HuntDraft {
     order: "ORDERED",
     startDate,
     endDate: new Date(startDate.getTime() + MONTH),
-    start: null,
     spots: [],
     bends: [],
     drawings: [],
@@ -99,7 +96,6 @@ export function toDraft(h: HuntView): HuntDraft {
     order: h.order,
     startDate: new Date(h.startDate),
     endDate: new Date(h.endDate),
-    start: h.map?.start ?? null,
     spots: h.spots.map((s, i) => ({
       key: s.id ?? crypto.randomUUID(),
       id: s.id ?? undefined,
@@ -110,7 +106,8 @@ export function toDraft(h: HuntView): HuntDraft {
       lat: s.lat,
       lng: s.lng,
     })),
-    bends: h.spots.map((_, i) => h.map?.bends[i] ?? STRAIGHT),
+    // An older hunt's separate start is dropped: spot 1 is the start, so nothing bends before it.
+    bends: h.spots.map((_, i) => (i ? (h.map?.bends[i] ?? STRAIGHT) : STRAIGHT)),
     drawings: h.map?.drawings ?? [],
     mapImage: h.mapImage,
     pictureOf: h.map?.pictureOf ?? null,
@@ -145,7 +142,7 @@ export function toInput(
       lat: s.lat,
       lng: s.lng,
     })),
-    map: { v: 1, start: d.start, bends: d.bends, drawings: d.drawings, pictureOf: d.pictureOf },
+    map: { v: 1, start: huntStart(d), bends: d.bends, drawings: d.drawings, pictureOf: d.pictureOf },
     mapImage: d.mapImage,
     reward: d.reward,
     maxPlayers: d.maxPlayers,
@@ -154,7 +151,11 @@ export function toInput(
 
 // ── Changes to the map (each returns a new draft) ─────────────────────────
 
-export const placeStart = (d: HuntDraft, at: LatLng): HuntDraft => ({ ...d, start: at });
+/** Where fans begin: spot 1 (null until there is one). Saved as the map's start. */
+export function huntStart(d: Pick<HuntDraft, "spots">): LatLng | null {
+  const first = d.spots[0];
+  return first ? { lat: first.lat, lng: first.lng } : null;
+}
 
 export function addSpot(d: HuntDraft, at: LatLng): HuntDraft {
   if (d.spots.length >= MAX_HUNT_SPOTS) return d;
@@ -180,7 +181,8 @@ const withBends = (d: HuntDraft, from: number, to: number, bend: HuntBend) =>
 
 /** Bends the line to spot `index` so its middle is at `at`. */
 export function bendLine(d: HuntDraft, index: number, at: LatLng): HuntDraft {
-  const a = index ? d.spots[index - 1] : d.start;
+  // Line 0 would come before spot 1, which is the start: there is nothing to bend.
+  const a = index ? d.spots[index - 1] : null;
   const b = d.spots[index];
   if (!a || !b) return d;
   const bend: HuntBend = [at.lng - (a.lng + b.lng) / 2, at.lat - (a.lat + b.lat) / 2];
@@ -230,9 +232,8 @@ export const removeDrawing = (d: HuntDraft, index: number): HuntDraft => ({
 // ── The store ─────────────────────────────────────────────────────────────
 
 /** What undo goes back over: the map. Words are left to the text boxes. */
-type MapPart = Pick<HuntDraft, "start" | "spots" | "bends" | "drawings">;
-const mapPart = ({ start, spots, bends, drawings }: HuntDraft): MapPart => ({
-  start,
+type MapPart = Pick<HuntDraft, "spots" | "bends" | "drawings">;
+const mapPart = ({ spots, bends, drawings }: HuntDraft): MapPart => ({
   spots,
   bends,
   drawings,

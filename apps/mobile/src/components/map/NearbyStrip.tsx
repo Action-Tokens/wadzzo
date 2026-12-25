@@ -8,6 +8,7 @@ import { NearbyCardSkeleton } from "~/components/ui/Skeleton";
 import { Text } from "~/components/ui/Text";
 import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
 import { pinStatus } from "~/lib/ar/rarity";
+import { waitingStatus } from "~/lib/hunts/rules";
 import type { ArPin } from "~/lib/ar/types";
 import { useColors } from "~/theme/theme";
 import { useDistanceUnits } from "~/lib/units";
@@ -27,7 +28,7 @@ const GAP = 10;
  */
 // Memoized: the map screen re-renders on every GPS/compass update, and each
 // re-render handed the FlatList a new renderItem, re-rendering every card.
-export const NearbyStrip = memo(function NearbyStrip({ items, selectedId, onSelect, loading = false }: { items: NearbyPin[]; selectedId: string | null; onSelect: (id: string) => void; loading?: boolean }) {
+export const NearbyStrip = memo(function NearbyStrip({ items, selectedId, onSelect, loading = false, waiting }: { items: NearbyPin[]; selectedId: string | null; onSelect: (id: string) => void; loading?: boolean; /** Hunt spots that aren't the fan's next one yet: shown locked (docs/hunts). */ waiting?: Set<string> }) {
   // Redraw when the person switches feet/miles and meters/km.
   useDistanceUnits();
   const { c, rarity: rc } = useColors();
@@ -68,7 +69,7 @@ export const NearbyStrip = memo(function NearbyStrip({ items, selectedId, onSele
       getItemLayout={(_, index) => ({ length: CARD_W + GAP, offset: 16 + (CARD_W + GAP) * index, index })}
       onScrollToIndexFailed={() => undefined}
       renderItem={({ item: { pin, distance } }) => {
-        const status = pinStatus(pin);
+        const status = waiting?.has(pin.id) ? waitingStatus(pin) : pinStatus(pin);
         const inRange = distance <= AR_CAPTURE_RADIUS;
         const active = pin.id === selectedId;
         const hot = inRange && status === "collectible";

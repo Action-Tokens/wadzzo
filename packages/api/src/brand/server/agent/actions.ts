@@ -448,7 +448,8 @@ async function createHunt(
     startDate: hunt.startDate,
     endDate: hunt.endDate,
     spots,
-    map: plainHuntMap(hunt.start, spots.length, text(draft.pictureOf) ?? null),
+    // Spot 1 is where fans begin: no extra start point (an older worker's `start` isn't used).
+    map: plainHuntMap({ lat: spots[0]!.lat, lng: spots[0]!.lng }, spots.length, text(draft.pictureOf) ?? null),
     mapImage: text(draft.mapImage) ?? null,
     // Picked on the card: one of the brand's store items (checked when saved), or none.
     reward: draft.reward ?? null,

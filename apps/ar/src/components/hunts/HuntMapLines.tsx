@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Flag, X } from "lucide-react";
-import { useMemo } from "react";
-import { Layer, Marker, Source } from "react-map-gl/mapbox";
+import { Check, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Layer, Marker, Source, useMap } from "react-map-gl/mapbox";
 
+import { huntLabelSize, huntLabels, uprightAngle } from "@wadzzo/geo/hunt-paper";
 import { cutPuzzle } from "@wadzzo/geo/puzzle";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { PuzzlePieceMark } from "@wadzzo/ui/patterns/puzzle-piece";
@@ -16,8 +17,9 @@ const BROWN = "#7a3d12";
 
 /**
  * Every live hunt on the fan map (docs/hunts), for everyone: the dashed way, each spot as its
- * puzzle piece (cut from the cover, or the brand's picture) with its number, and a flag with the
- * hunt's name at the start that opens it. The spots' own pins aren't drawn under them.
+ * puzzle piece (cut from the cover, or the brand's picture) with its number, and the hunt's name
+ * along every line between two spots, sized to fit and never upside down (as on the brand map),
+ * which opens it. The spots' own pins aren't drawn under them.
  */
 export function HuntMapLines({
   hunts,
@@ -37,6 +39,7 @@ export function HuntMapLines({
   /** Spots not open to this fan yet: faded. */
   waiting: Set<string>;
 }) {
+  const view = useMapView();
   const puzzles = useMemo(
     () => new Map(hunts.map((h) => [h.id, cutPuzzle(Math.max(h.spots.length, 1))])),
     [hunts],
@@ -66,8 +69,8 @@ export function HuntMapLines({
           layout={{ "line-join": "round", "line-cap": "round" }}
           paint={{
             "line-color": "#ffffff",
-            "line-width": 6,
-            "line-opacity": 0.8,
+            "line-width": 7,
+            "line-opacity": 0.85,
             "line-emissive-strength": 1,
           }}
         />
@@ -76,7 +79,7 @@ export function HuntMapLines({
           type="line"
           paint={{
             "line-color": BROWN,
-            "line-width": 3,
+            "line-width": 3.4,
             "line-dasharray": [2.4, 2],
             "line-emissive-strength": 1,
           }}
@@ -126,18 +129,12 @@ export function HuntMapLines({
           );
         }),
       )}
-      {hunts.map((h) => {
-        const at = h.start ?? h.spots[0];
-        return (
-          at && (
-            <Marker
-              key={h.id}
-              latitude={at.lat}
-              longitude={at.lng}
-              anchor="left"
-              offset={[-14, 0]}
-              style={{ zIndex: 10 }}
-            >
+      {hunts.flatMap((h) =>
+        huntLabels(h.path, h.spots).map((label, i) => {
+          const { at } = label;
+          const size = huntLabelSize(label.metres, at.lat, view.zoom, h.title);
+          return (
+            <Marker key={`${h.id}-${i}`} latitude={at.lat} longitude={at.lng} style={{ zIndex: 10 }}>
               <button
                 type="button"
                 onClick={(e) => {
@@ -145,15 +142,30 @@ export function HuntMapLines({
                   onOpen(h.id);
                 }}
                 aria-label={`Open the hunt ${h.title}`}
-                className="font-hud flex max-w-[170px] items-center gap-1.5 rounded-full border-2 border-white bg-[#1d64c8] py-0.5 pr-2.5 pl-1 text-[11px] font-bold text-white shadow-lg"
+                style={{ ...size, transform: `rotate(${uprightAngle(label.angle, view.bearing)}deg)` }}
+                className="font-hud block truncate rounded-full border-2 border-[#7a3d12] bg-[#f3dfb0] px-2 py-px leading-tight font-bold text-[#5a2a08] shadow-lg"
               >
-                <Flag size={14} strokeWidth={2.6} className="shrink-0" />
-                <span className="truncate">{h.title}</span>
+                {h.title}
               </button>
             </Marker>
-          )
-        );
-      })}
+          );
+        }),
+      )}
     </>
   );
+}
+
+/** The map's zoom and bearing, kept up to date when a move ends (labels follow then, not every frame). */
+function useMapView() {
+  const { current: map } = useMap();
+  const [view, setView] = useState(() => ({ zoom: map?.getZoom() ?? 16, bearing: map?.getBearing() ?? 0 }));
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setView({ zoom: map.getZoom(), bearing: map.getBearing() });
+    map.on("moveend", update);
+    return () => {
+      map.off("moveend", update);
+    };
+  }, [map]);
+  return view;
 }

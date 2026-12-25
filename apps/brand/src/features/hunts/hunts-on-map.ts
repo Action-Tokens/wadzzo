@@ -1,4 +1,4 @@
-import { huntSections } from "@wadzzo/geo/hunt-paper";
+import { huntLabels, huntSections } from "@wadzzo/geo/hunt-paper";
 import type { HuntMap } from "@wadzzo/schemas/hunt";
 
 /** What the brand map needs of a saved hunt (`maps.hunt.list`). */
@@ -12,13 +12,21 @@ export type HuntOnMap = {
 };
 
 /**
- * Every saved hunt as the brand map draws it (docs/hunts): the dashed line from its start through
- * its spots, each spot a numbered puzzle piece (the last one the end), and the plain pins under
+ * Every saved hunt as the brand map draws it (docs/hunts): the dashed line through its spots, its
+ * name along every line between two spots, each spot a numbered puzzle piece (the last one the end), and the plain pins under
  * its spots to hide. The hunt open in the hunt maker (`openId`) is left to the maker.
  */
 export function huntsOnMap(hunts: HuntOnMap[], openId: string | null) {
   const sections: [number, number][][] = [];
-  const starts: { huntId: string; title: string; lat: number; lng: number }[] = [];
+  /** Each hunt's name on every line between two spots: its middle, length and direction. */
+  const labels: {
+    huntId: string;
+    title: string;
+    lat: number;
+    lng: number;
+    metres: number;
+    angle: number;
+  }[] = [];
   const spots: {
     huntId: string;
     title: string;
@@ -33,10 +41,10 @@ export function huntsOnMap(hunts: HuntOnMap[], openId: string | null) {
   for (const h of hunts) {
     if (h.id === openId || !h.spots.length) continue;
     const start = h.map?.start;
-    if (start) {
-      sections.push(...huntSections(start, h.spots, h.map?.bends ?? []));
-      starts.push({ huntId: h.id, title: h.title, lat: start.lat, lng: start.lng });
-    }
+    const lines = start ? huntSections(start, h.spots, h.map?.bends ?? []) : [];
+    sections.push(...lines);
+    for (const l of huntLabels(lines, h.spots))
+      labels.push({ huntId: h.id, title: h.title, ...l.at, metres: l.metres, angle: l.angle });
     h.spots.forEach((s, i) => {
       if (s.id) spotPins.add(s.id);
       spots.push({
@@ -51,7 +59,7 @@ export function huntsOnMap(hunts: HuntOnMap[], openId: string | null) {
       });
     });
   }
-  return { sections, starts, spots, spotPins };
+  return { sections, labels, spots, spotPins };
 }
 
 /**

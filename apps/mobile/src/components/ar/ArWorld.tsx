@@ -7,6 +7,7 @@ import {
   ViroImage,
   ViroMaterials,
   ViroNode,
+  ViroPolygon,
   ViroText,
   ViroTrackingStateConstants,
   type ViroCameraTransform,
@@ -17,7 +18,10 @@ import { arTextureUrl, coinImage } from "~/lib/ar/arTexture";
 import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
 import { RARITY_META } from "~/lib/ar/rarity";
 import type { ArPin, Rarity } from "~/lib/ar/types";
-import { buildCoin, PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
+import { cutPuzzle } from "~/lib/hunts/puzzle";
+import type { HuntPiece } from "~/lib/hunts/rules";
+import { buildCoin, PIN_RADIUS_M, PIN_THICKNESS_M } from "~/lib/viro/coinGeometry";
+import { buildPiece, type PieceMesh } from "~/lib/viro/pieceGeometry";
 import { useDistanceUnits } from "~/lib/units";
 
 /**
@@ -43,6 +47,13 @@ export type PlacedPin = {
   /** The coin face / card art downloaded as real images (see arTexture.ts). */
   faceOk: boolean;
   artOk: boolean;
+  /**
+   * A treasure hunt's next spot (docs/hunts): drawn as its puzzle piece with the spot's picture
+   * (`artOk`), never as a coin.
+   */
+  piece?: HuntPiece | null;
+  /** In the scene but not drawn ("Hunt only" in the camera view). */
+  hidden?: boolean;
 };
 
 export type ArWorldProps = {
@@ -85,6 +96,9 @@ function registerStatic() {
       lightingModel: "Blinn",
       shininess: 0.4,
     },
+    // A hunt piece's edge, and its face while the spot's picture can't be used (the web's colours).
+    arPieceEdge: { diffuseColor: "#f5e7c4", lightingModel: "Blinn", shininess: 0.3, cullMode: "None" },
+    arPiecePlain: { diffuseColor: "#e0b04c", lightingModel: "Constant", cullMode: "None" },
     ...Object.fromEntries(
       (Object.keys(RARITY_HEX) as Rarity[]).map((r) => [
         `arRim_${r}`,
@@ -121,6 +135,10 @@ function registerStatic() {
       duration: 260,
       easing: "EaseOut",
     },
+    // A puzzle piece faces you, swaying a little (the web's ±0.4 rad).
+    arSwayRight: { properties: { rotateY: "+=46" }, duration: 3_500, easing: "EaseInEaseOut" },
+    arSwayLeft: { properties: { rotateY: "-=46" }, duration: 3_500, easing: "EaseInEaseOut" },
+    arSway: [["arSwayRight", "arSwayLeft"]] as never,
   });
 }
 
@@ -158,6 +176,34 @@ function faceMaterial(pin: ArPin, dim: boolean, textured: boolean) {
 function forgetMaterials() {
   registered = false;
   faceMaterials.clear();
+  pieceMaterials.clear();
+}
+
+/** A hunt piece's face: the spot's own picture, seen from both sides. */
+const pieceMaterials = new Set<string>();
+function pieceMaterial(pin: ArPin, textured: boolean) {
+  if (!textured) return "arPiecePlain";
+  const name = `arPiece_${pin.id}`;
+  if (!pieceMaterials.has(name)) {
+    pieceMaterials.add(name);
+    ViroMaterials.createMaterials({
+      [name]: { diffuseTexture: { uri: arTextureUrl(pin.imageUrl) }, lightingModel: "Constant", cullMode: "None" },
+    });
+  }
+  return name;
+}
+
+/** One mesh per piece of a puzzle of `count` (the web's size: 2.1 coin radii across). */
+const pieceMeshes = new Map<string, PieceMesh>();
+function pieceMesh(piece: HuntPiece) {
+  const key = `${piece.count}:${piece.index}`;
+  let mesh = pieceMeshes.get(key);
+  if (!mesh) {
+    const cut = cutPuzzle(piece.count).pieces[piece.index]!;
+    mesh = buildPiece(cut, PIN_RADIUS_M * 2.1, PIN_THICKNESS_M);
+    pieceMeshes.set(key, mesh);
+  }
+  return mesh;
 }
 
 export function ArWorld(props: {
@@ -208,6 +254,11 @@ const BOB_ON = { name: "arBob", run: true, loop: true } as const;
 const SPIN_ON = { name: "arCoinSpin", run: true, loop: true } as const;
 const BOB_OFF = { name: "arBob", run: false, loop: true } as const;
 const SPIN_OFF = { name: "arCoinSpin", run: false, loop: true } as const;
+const SWAY_ON = { name: "arSway", run: true, loop: true } as const;
+const SWAY_OFF = { name: "arSway", run: false, loop: true } as const;
+/** The sway starts turned to one side, so it swings evenly about facing you. */
+const SWAY_FROM: [number, number, number] = [0, -23, 0];
+const BILLBOARD_Y = ["billboardY"] as const;
 
 /** Re-render a pin only when something about it visibly changed. */
 const samePlaced = (
@@ -220,6 +271,8 @@ const samePlaced = (
   a.placed.faceOk === b.placed.faceOk &&
   a.placed.artOk === b.placed.artOk &&
   a.placed.reason === b.placed.reason &&
+  a.placed.piece === b.placed.piece &&
+  a.placed.hidden === b.placed.hidden &&
   a.placed.scale === b.placed.scale &&
   Math.round(a.placed.distance) === Math.round(b.placed.distance) &&
   a.placed.position.every(
@@ -244,32 +297,65 @@ const PinNode = memo(function PinNode({
   const s = scale * PIN_SIZE;
 
   return (
-    <ViroNode position={position} scale={[s, s, s]}>
+    // `visible` is a native ViroNode prop its published type leaves out.
+    <ViroNode position={position} scale={[s, s, s]} {...({ visible: !placed.hidden } as object)}>
       <ViroNode scale={POP_FROM} animation={POP_IN}>
         {/* Bob (outer) and spin (inner) are separate nodes so they compose. */}
         <ViroNode animation={capturable ? BOB_ON : BOB_OFF}>
-          <ViroNode
-            animation={capturable ? SPIN_ON : SPIN_OFF}
-            onClick={() => onTap(pin.id)}
-          >
-            <ViroGeometry
-              vertices={COIN.vertices}
-              normals={COIN.normals}
-              texcoords={COIN.texcoords}
-              // One index list per geometry element (faces, rim), each drawn with
-              // the matching entry in `materials`. The published type models a
-              // single element of triangles; the native side takes elements.
-              triangleIndices={COIN.triangleIndices as never}
-              materials={[face, rim]}
-            />
-          </ViroNode>
+          {placed.piece ? (
+            <PieceShape piece={placed.piece} pin={pin} textured={placed.artOk} sway={capturable} onTap={() => onTap(pin.id)} />
+          ) : (
+            <ViroNode
+              animation={capturable ? SPIN_ON : SPIN_OFF}
+              onClick={() => onTap(pin.id)}
+            >
+              <ViroGeometry
+                vertices={COIN.vertices}
+                normals={COIN.normals}
+                texcoords={COIN.texcoords}
+                // One index list per geometry element (faces, rim), each drawn with
+                // the matching entry in `materials`. The published type models a
+                // single element of triangles; the native side takes elements.
+                triangleIndices={COIN.triangleIndices as never}
+                materials={[face, rim]}
+              />
+            </ViroNode>
+          )}
         </ViroNode>
 
+        {/* A hunt piece gets its card too, even in a hunt being played (owner's choice, 2026-12-24). */}
         {focused && <Billboard placed={placed} />}
       </ViroNode>
     </ViroNode>
   );
 }, samePlaced);
+
+/**
+ * A hunt's next spot (docs/hunts): its puzzle piece, the spot's picture on both faces and a light
+ * edge, turned to face you and swaying a little (the web's `createPieceMesh`; a piece has a front
+ * to look at, so it doesn't spin like a coin).
+ */
+function PieceShape({ piece, pin, textured, sway, onTap }: { piece: HuntPiece; pin: ArPin; textured: boolean; sway: boolean; onTap: () => void }) {
+  const mesh = pieceMesh(piece);
+  const face = useMemo(() => [pieceMaterial(pin, textured)], [pin, textured]);
+  return (
+    <ViroNode transformBehaviors={BILLBOARD_Y as never} onClick={onTap}>
+      <ViroNode rotation={SWAY_FROM} animation={sway ? SWAY_ON : SWAY_OFF}>
+        <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} position={[0, 0, mesh.front]} materials={face} />
+        <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} position={[0, 0, mesh.back]} materials={face} />
+        <ViroGeometry
+          vertices={mesh.side.vertices}
+          normals={mesh.side.normals}
+          texcoords={mesh.side.texcoords}
+          triangleIndices={[mesh.side.triangleIndices] as never}
+          materials={EDGE_MATERIALS}
+        />
+      </ViroNode>
+    </ViroNode>
+  );
+}
+const NO_HOLES: [number, number][][] = [];
+const EDGE_MATERIALS = ["arPieceEdge"];
 
 /*
  * ── Billboard ──
@@ -385,9 +471,12 @@ const Label = memo(function Label({
 function Billboard({ placed }: { placed: PlacedPin }) {
   // Redraw when the person switches feet/miles and meters/km.
   useDistanceUnits();
-  const { pin, distance, capturable, reason } = placed;
+  const { pin, distance, capturable, reason, piece } = placed;
   const meta = RARITY_META[pin.rarity];
-  const accent = RARITY_HEX[pin.rarity];
+  // A hunt's piece says which spot of which hunt it is, where a coin says its rarity and brand.
+  const accent = piece ? "#ffb629" : RARITY_HEX[pin.rarity];
+  const kind = piece ? `SPOT ${piece.index + 1} OF ${piece.count}` : `${meta.short} ${meta.label.toUpperCase()}`;
+  const from = piece ? piece.title : pin.brandName;
   const inRange = distance <= AR_CAPTURE_RADIUS;
   const state = capturable
     ? inRange
@@ -450,12 +539,7 @@ function Billboard({ placed }: { placed: PlacedPin }) {
         h={r1H}
         pt={16}
         color={accent}
-        text={fit(
-          `${meta.short} ${meta.label.toUpperCase()}`,
-          colW * 0.5,
-          16,
-          "caps",
-        )}
+        text={fit(kind, colW * 0.5, 16, "caps")}
       />
       <Label
         x={colX + colW * 0.75}
@@ -486,7 +570,7 @@ function Billboard({ placed }: { placed: PlacedPin }) {
         h={r3H}
         pt={18}
         color="#9fb0a6"
-        text={fit(pin.brandName, colW - distW, 18, "regular")}
+        text={fit(from, colW - distW, 18, "regular")}
       />
       <Label
         x={colX + colW - distW / 2}

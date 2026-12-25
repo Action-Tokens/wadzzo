@@ -69,12 +69,6 @@ export function HuntFields({
       </label>
 
       <ol className="space-y-2">
-        <li className="text-muted-foreground flex items-center gap-2 text-xs">
-          <span className="bg-muted text-foreground grid size-5 place-items-center rounded-full text-[10px] font-semibold">
-            S
-          </span>
-          Fans start here
-        </li>
         {value.spots.map((s, i) => (
           <li key={i} className="space-y-1">
             <span className="flex items-center gap-2 text-xs font-medium">
@@ -82,8 +76,12 @@ export function HuntFields({
                 {i + 1}
               </span>
               {s.title}
-              {i === hunt.spots.length - 1 && (
-                <span className="text-muted-foreground font-normal">· the end</span>
+              {i === 0 ? (
+                <span className="text-muted-foreground font-normal">· fans start here</span>
+              ) : (
+                i === hunt.spots.length - 1 && (
+                  <span className="text-muted-foreground font-normal">· the end</span>
+                )
               )}
             </span>
             <Textarea

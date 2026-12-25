@@ -1,9 +1,10 @@
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { CalendarDays, MapPinOff, Trophy, type LucideIcon } from "lucide-react-native";
+import { CalendarDays, MapPinOff, Puzzle, Trophy, type LucideIcon } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { HuntMapLines } from "~/components/hunts/HuntMapLines";
 import { MapCanvas, type MapCanvasHandle } from "~/components/map/MapCanvas";
 import { FilterMenu } from "~/components/map/FilterMenu";
 import { LayerSheetButton } from "~/components/map/LayerSheet";
@@ -30,6 +31,9 @@ import { filterPins, NEAR_RADIUS_KM, PIN_FILTERS, pinArea, sortByDistance, useDi
 import { pinStatus } from "~/lib/ar/rarity";
 import type { ArPin, Coords, TravelMode } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
+import { useHuntsAround } from "~/lib/hunts/api";
+import { piecesInAr, waitingSpots } from "~/lib/hunts/rules";
+import type { FanHunt } from "~/lib/hunts/types";
 import { useMuralsInArea } from "~/lib/murals/api";
 import { useMuralLayer } from "~/lib/murals/layer";
 import { useColors, useMapMode } from "~/theme/theme";
@@ -50,6 +54,10 @@ function useHeldWhileBlurred<T>(value: T, live: boolean): T {
   if (live && held !== value) setHeld(value);
   return live ? value : held;
 }
+
+const EMPTY_HUNTS: FanHunt[] = [];
+/** Hunts are drawn from this zoom in: their way and pieces mean nothing on a map of a country. */
+const HUNT_MIN_ZOOM = 11;
 
 /** How long the map must stay still before a new area of pins is loaded. */
 const VIEWPORT_SETTLE_MS = 400;
@@ -73,15 +81,15 @@ export default function MapScreen() {
   // that zoom — pan to another country and its pins load; zoom out far
   // enough and it switches to every pin in the world (clustered).
   const { width: winW, height: winH } = useWindowDimensions();
-  const [viewport, setViewport] = useState<{ center: Coords; zoom: number } | null>(null);
+  const [viewport, setViewport] = useState<{ center: Coords; zoom: number; bearing: number } | null>(null);
   // Settle first: zooming out pinch after pinch reports "idle" after each
   // one. Waiting VIEWPORT_SETTLE_MS for the camera to stay put turns a burst
   // of zooms into one request (and any request already running for an
   // older area is cancelled — see usePinsQuery).
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onViewportIdle = useCallback((center: Coords, zoom: number) => {
+  const onViewportIdle = useCallback((center: Coords, zoom: number, bearing: number) => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
-    settleTimer.current = setTimeout(() => setViewport({ center, zoom }), VIEWPORT_SETTLE_MS);
+    settleTimer.current = setTimeout(() => setViewport({ center, zoom, bearing }), VIEWPORT_SETTLE_MS);
   }, []);
   useEffect(() => () => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -104,7 +112,10 @@ export default function MapScreen() {
   const feedback = useFeedback();
   // Only once location is allowed — iOS rejects the heading watch before
   // that — and only while this tab is showing (the sensor stops otherwise).
-  const { heading } = useHeading(status === "tracking" && isFocused);
+  // The screen itself follows the compass only in compass mode (the map turns with you); otherwise
+  // just the location arrow reads it (MapCanvas), so turning around doesn't redraw every pin.
+  const headingOn = status === "tracking" && isFocused;
+  const { heading } = useHeading(headingOn && settings.compassMode);
   const headingUp = settings.compassMode ? heading : null;
   const requireAuth = useSession((s) => s.requireAuth);
   const signedIn = useSession((s) => Boolean(s.user));
@@ -138,6 +149,19 @@ export default function MapScreen() {
 
   const followedIds = useMemo(() => new Set(brands.filter((b) => b.followed).map((b) => b.id)), [brands]);
   const visible = useMemo(() => filterPins(pins, filter, followedIds), [pins, filter, followedIds]);
+
+  // ── Treasure hunts (docs/hunts) ──────────────────────────────────────────
+  // Every live hunt around, drawn as its way, pieces and start flag (HuntMapLines). A hunt spot
+  // is never a coin. Only the fan's next spot of each hunt is offered; the others don't buzz, read
+  // locked and are never auto-collected (before the hunts have loaded, none is offered).
+  const huntsAround = useHuntsAround(fix);
+  const hunts = huntsAround.data ?? EMPTY_HUNTS;
+  const { pieces } = useMemo(() => piecesInAr(hunts), [hunts]);
+  const waiting = useMemo(() => waitingSpots(pins, pieces), [pins, pieces]);
+  const shownHunts = (viewport?.zoom ?? 16.4) >= HUNT_MIN_ZOOM ? hunts : EMPTY_HUNTS;
+  const coins = useMemo(() => visible.filter((p) => !p.hunt), [visible]);
+  const foundSpots = useMemo(() => new Set(pins.filter((p) => p.hunt && p.collected).map((p) => p.id)), [pins]);
+  const openHunt = useCallback((id: string) => router.push(`/hunts/${id}`), []);
   // Nothing in the loaded area: Nearby lists the closest drops anywhere, as on the web (which
   // loads every live drop). Only then is the whole-world list fetched; the map keeps its area.
   // Every drop in the area, before the eyes and the filter (hiding everything isn't "empty").
@@ -190,16 +214,17 @@ export default function MapScreen() {
   const announced = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!fix) return;
-    const inRange = new Set(pins.filter((p) => pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS).map((p) => p.id));
+    const inRange = new Set(pins.filter((p) => !waiting.has(p.id) && pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS).map((p) => p.id));
     for (const id of inRange) if (!announced.current.has(id)) feedback.cameIntoRange();
     announced.current = inRange;
-  }, [pins, fix, feedback]);
+  }, [pins, fix, feedback, waiting]);
 
   // Auto-collect (foreground): one claim at a time, after a short settle.
   const pending = useRef(false);
   useEffect(() => {
     if (!settings.autoCollect || !signedIn || !fix || pending.current) return;
-    const next = pins.find((p) => p.autoCollect && pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS);
+    // Hunt spots are found in the camera, in order (docs/hunts).
+    const next = pins.find((p) => !p.hunt && p.autoCollect && pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS);
     if (!next) return;
     pending.current = true;
     const id = setTimeout(() => {
@@ -326,7 +351,7 @@ export default function MapScreen() {
     <View style={{ flex: 1 }}>
       <MapCanvas
         ref={mapRef}
-        pins={visible}
+        pins={coins}
         fix={fix}
         center={fix ?? FALLBACK_CENTER}
         selectedId={selectedId}
@@ -342,12 +367,17 @@ export default function MapScreen() {
         }}
         headingUp={headingUp}
         onViewportIdle={onViewportIdle}
-        heading={heading}
+        headingOn={headingOn}
         murals={murals}
         muralDailyLimit={muralsQuery.data?.dailyLimit}
         selectedMuralId={selectedMuralId}
         onSelectMural={handleSelectMural}
         onBoundsIdle={setMuralBounds}
+        overlay={
+          shownHunts.length > 0 ? (
+            <HuntMapLines hunts={shownHunts} onOpen={openHunt} selectedId={selectedId} onSelectSpot={handleSelect} found={foundSpots} waiting={waiting} zoom={viewport?.zoom ?? 16.4} bearing={viewport?.bearing ?? 0} />
+          ) : null
+        }
       />
 
       {!fix && <LocationGate status={status} reason={reason} onRetry={() => void retry()} />}
@@ -382,10 +412,11 @@ export default function MapScreen() {
         <ProfileButton balance />
       </View>
 
-      {/* Events, then Bounty, under the avatar capsule: icon and name on one line, right-aligned. */}
+      {/* Events, Hunts, then Bounty, under the avatar capsule: icon and name on one line, right-aligned. */}
       {hudHeight > 0 && (
         <View pointerEvents="box-none" style={{ position: "absolute", top: hudHeight + 8, right: 16, alignItems: "flex-end", gap: 6, zIndex: 30 }}>
           <HudShortcut icon={CalendarDays} label="Events" onPress={() => router.push("/events")} />
+          <HudShortcut icon={Puzzle} label="Hunts" onPress={() => router.push("/hunts")} />
           <HudShortcut icon={Trophy} label="Bounty" dot={bountyAlerts > 0} onPress={() => router.push("/bounty")} />
         </View>
       )}
@@ -423,7 +454,7 @@ export default function MapScreen() {
 
       {fix && (
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: tabBarHeight + 36, zIndex: 30 }}>
-          <NearbyStrip items={nearby} selectedId={selectedId} onSelect={selectNearby} loading={nearbyLoading} />
+          <NearbyStrip items={nearby} selectedId={selectedId} onSelect={selectNearby} loading={nearbyLoading} waiting={waiting} />
         </View>
       )}
 
@@ -451,12 +482,12 @@ export default function MapScreen() {
       />
 
       <MuralSheet mural={selectedMural} dailyLimit={muralsQuery.data?.dailyLimit ?? 3} fix={fix} onClose={() => setSelectedMuralId(null)} />
-      <PinSheet pin={selected} fix={fix} onClose={closeSheet} onCapture={handleCapture} onDirections={handleDirections} />
+      <PinSheet pin={selected} fix={fix} onClose={closeSheet} onCapture={handleCapture} onDirections={handleDirections} waiting={selected ? waiting.has(selected.id) : false} />
     </View>
   );
 }
 
-/** A shortcut pill under the avatar (Events, Bounty): icon and name on one line, as on the web. */
+/** A shortcut pill under the avatar (Events, Hunts, Bounty): icon and name on one line, as on the web. */
 function HudShortcut({ icon: Icon, label, onPress, dot = false }: { icon: LucideIcon; label: string; onPress: () => void; dot?: boolean }) {
   const { c } = useColors();
   return (

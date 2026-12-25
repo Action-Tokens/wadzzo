@@ -286,7 +286,7 @@ export type HuntDraft = {
   /** At most 22 characters: it is written on the paper map. */
   title: string;
   description?: string;
-  /** Where fans begin. */
+  /** Where fans begin: spot 1's place (the brand app uses spot 1 whatever this says). */
   start: { lat: number; lng: number };
   /** In order; the last one is the end. */
   spots: HuntSpotDraft[];

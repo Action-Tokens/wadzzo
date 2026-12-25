@@ -38,12 +38,21 @@ export function huntCardMissing(d: HuntCardDraft): string[] {
   return missing;
 }
 
+/**
+ * Where fans begin: spot 1. No extra start point (an older AI worker still sends its own start
+ * a little before spot 1; it isn't used). The server saves the same (`agent/actions.ts`).
+ */
+export const huntCardBegin = (hunt: Pick<HuntDraft, "spots">) => {
+  const first = hunt.spots[0]!;
+  return { lat: first.lat, lng: first.lng };
+};
+
 /** The paper map to draw: the same map the server saves (`plainHuntMap`), so its key matches. */
 export function huntCardPicture(hunt: HuntDraft, d: HuntCardDraft): HuntPicture {
   return huntPicture({
     title: d.title.trim(),
     spots: hunt.spots,
-    map: plainHuntMap(hunt.start, hunt.spots.length),
+    map: plainHuntMap(huntCardBegin(hunt), hunt.spots.length),
   })!;
 }
 
@@ -66,24 +75,16 @@ export function localDay(iso: string | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** A hunt card's start and spots on the map, in order (joined by a trail line). */
+/** A hunt card's spots on the map, in order (joined by a trail line): spot 1 is the start. */
 export function huntMarkers(hunt: HuntDraft): AgentMarker[] {
   return [
-    {
-      id: "hunt-start",
-      lat: hunt.start.lat,
-      lng: hunt.start.lng,
-      title: "Start",
-      kind: "place",
-      start: true,
-    },
     ...hunt.spots.map((s, i) => {
       const end = i === hunt.spots.length - 1;
       return {
         id: `hunt-spot-${i + 1}`,
         lat: s.lat,
         lng: s.lng,
-        title: `${i + 1}. ${s.title}${end ? ", the end" : ""}`,
+        title: `${i + 1}. ${s.title}${i === 0 ? ", the start" : end ? ", the end" : ""}`,
         kind: "pin" as const,
         piece: { index: i, count: hunt.spots.length, end },
       };

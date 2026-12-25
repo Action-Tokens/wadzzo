@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { HUNT_STEPS, huntStepProblems } from "./hunt-steps";
-import { addSpot, newDraft, placeStart, type HuntDraft } from "./maker-store";
+import { addSpot, newDraft, type HuntDraft } from "./maker-store";
 
 const at = (n: number) => ({ lat: 38.97 + n / 1000, lng: -76.49 });
 
-/** A draft with the start and `spots` spots placed. */
+/** A draft with `spots` spots placed (spot 1 is the start). */
 function placed(spots: number): HuntDraft {
-  let d = placeStart(newDraft(), at(0));
+  let d = newDraft();
   for (let i = 1; i <= spots; i++) d = addSpot(d, at(i));
   return d;
 }
@@ -17,11 +17,8 @@ describe("the hunt panel's steps", () => {
     expect(HUNT_STEPS.map((s) => s.label)).toEqual(["Map", "Details", "Spots", "Reward"]);
   });
 
-  it("asks for the start and 2 spots before leaving the map", () => {
-    expect(huntStepProblems(newDraft(), "map", "none")).toEqual([
-      "Place the start on the map",
-      "Add at least 2 spots",
-    ]);
+  it("asks for 2 spots before leaving the map (no separate start)", () => {
+    expect(huntStepProblems(newDraft(), "map", "none")).toEqual(["Add at least 2 spots"]);
     expect(huntStepProblems(placed(1), "map", "none")).toEqual(["Add at least 2 spots"]);
     expect(huntStepProblems(placed(2), "map", "none")).toEqual([]);
   });

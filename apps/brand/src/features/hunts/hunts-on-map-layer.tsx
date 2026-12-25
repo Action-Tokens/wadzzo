@@ -1,8 +1,10 @@
 "use client";
 
-import { Flag, X } from "lucide-react";
-import { useMemo } from "react";
-import { Marker } from "react-map-gl/mapbox";
+import { X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Marker, useMap } from "react-map-gl/mapbox";
+
+import { huntLabelSize, uprightAngle } from "@wadzzo/geo/hunt-paper";
 
 import { cutPuzzle } from "@wadzzo/geo/puzzle";
 import { platformBranding } from "@wadzzo/platform/branding";
@@ -16,8 +18,8 @@ import { piecePicture, type huntsOnMap } from "./hunts-on-map";
 import { HuntLines } from "./maker-map";
 
 /**
- * Every saved hunt on the brand map (`huntsOnMap`): its dashed line from the start flag, and each
- * spot as its puzzle piece. Tapping one opens that hunt in the hunt maker.
+ * Every saved hunt on the brand map (`huntsOnMap`): its dashed line, its name in the middle of the
+ * line between spot 1 and spot 2, and each spot as its puzzle piece. Tapping one opens that hunt in the hunt maker.
  */
 export function HuntsOnMapLayer({
   shown,
@@ -40,25 +42,23 @@ export function HuntsOnMapLayer({
     return cut;
   }, [shown.spots]);
   const open = (id: string) => useMapFormCard.getState().open({ kind: "hunt", id });
+  const { zoom, bearing } = useMapView();
   const style = tappable ? undefined : { pointerEvents: "none" as const };
 
   return (
     <>
       <HuntLines id="hunts-all-lines" sections={shown.sections} />
-      {shown.starts.map((s) => (
-        <Marker key={`start-${s.huntId}`} latitude={s.lat} longitude={s.lng} style={style}>
-          <button
-            type="button"
-            aria-label={`${s.title}: start`}
+      {shown.labels.map((s, i) => (
+        <Marker key={`label-${s.huntId}-${i}`} latitude={s.lat} longitude={s.lng} style={style}>
+          <HuntTitle
             title={s.title}
+            {...huntLabelSize(s.metres, s.lat, zoom, s.title)}
+            rotate={uprightAngle(s.angle, bearing)}
             onClick={(e) => {
               e.stopPropagation();
               open(s.huntId);
             }}
-            className="grid size-7 place-items-center rounded-full border-2 border-white bg-[#1d64c8] text-white shadow-md"
-          >
-            <Flag className="size-3.5" />
-          </button>
+          />
         </Marker>
       ))}
       {shown.spots.map((s) => (
@@ -84,4 +84,52 @@ export function HuntsOnMapLayer({
       ))}
     </>
   );
+}
+
+/**
+ * A hunt's name on the map, on a line of its trail and turned along it (the same on the fan maps):
+ * a brown-edged paper label that opens the hunt.
+ */
+export function HuntTitle({
+  title,
+  fontSize,
+  maxWidth,
+  rotate,
+  onClick,
+}: {
+  title: string;
+  /** From `huntLabelSize`: small enough to fit its line at this zoom. */
+  fontSize: number;
+  maxWidth: number;
+  /** Degrees clockwise, along its line and never upside down (`uprightAngle`). */
+  rotate: number;
+  onClick?: (e: React.MouseEvent) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Open the hunt ${title}`}
+      title={title}
+      onClick={onClick}
+      style={{ fontSize, maxWidth, transform: `rotate(${rotate}deg)` }}
+      className="font-hud block truncate rounded-full border-2 border-[#7a3d12] bg-[#f3dfb0] px-2 py-px leading-tight font-bold text-[#5a2a08] shadow-md"
+    >
+      {title}
+    </button>
+  );
+}
+
+/** The map's zoom and bearing, kept up to date when a move ends (labels follow then, not every frame). */
+function useMapView() {
+  const { current: map } = useMap();
+  const [view, setView] = useState(() => ({ zoom: map?.getZoom() ?? 16, bearing: map?.getBearing() ?? 0 }));
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setView({ zoom: map.getZoom(), bearing: map.getBearing() });
+    map.on("moveend", update);
+    return () => {
+      map.off("moveend", update);
+    };
+  }, [map]);
+  return view;
 }

@@ -8,7 +8,6 @@ vi.mock("./scope", async (actual) => ({
   findHunts: (...args: unknown[]) => findHunts(...args) as unknown,
 }));
 
-import { autoHuntStart } from "@wadzzo/geo/hunt-geometry";
 
 import { Run } from "../run";
 import { brandTools } from "./brand";
@@ -18,7 +17,6 @@ const tool = proposeTools.find((t) => t.name === "propose_hunt")!;
 const newRun = () => new Run("job1", { creatorId: "b1", platformId: "wadzzo" } as never, "conv1");
 const args = {
   title: " Duck hunt ",
-  start: { lat: 23.8, lng: 90.4 },
   spots: [
     { lat: 23.81, lng: 90.41, title: "The gate", clue: "Where you came in" },
     { lat: 23.82, lng: 90.42, title: "The pond", clue: "Ducks live here" },
@@ -33,20 +31,19 @@ describe("a hunt made in the chat", () => {
     const action = run.actions[0]!.action;
     expect(action).toMatchObject({
       type: "create_hunt",
-      hunt: { title: "Duck hunt", start: args.start, spots: args.spots, order: "ORDERED" },
+      hunt: { title: "Duck hunt", spots: args.spots, order: "ORDERED" },
     });
     if (action.type !== "create_hunt") throw new Error("not a hunt");
     const days = (Date.parse(action.hunt.endDate) - Date.parse(action.hunt.startDate)) / 86_400_000;
     expect(days).toBe(30);
   });
 
-  it("starts a short walk before spot 1 when only the spots were tapped", async () => {
+  it("starts at spot 1: the tapped places are the spots, no extra start point", async () => {
     const run = newRun();
-    const { start: _tapped, ...spotsOnly } = args;
-    await tool.run(tool.schema.parse(spotsOnly), run);
+    await tool.run(tool.schema.parse(args), run);
     const action = run.actions[0]!.action;
     if (action.type !== "create_hunt") throw new Error("not a hunt");
-    expect(action.hunt.start).toEqual(autoHuntStart(args.spots));
+    expect(action.hunt.start).toEqual({ lat: 23.81, lng: 90.41 });
     expect(action.hunt.spots).toHaveLength(2);
   });
 

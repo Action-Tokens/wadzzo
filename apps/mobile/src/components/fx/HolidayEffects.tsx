@@ -158,7 +158,18 @@ type Gift = {
   age: number;
   box: number;
 };
-type Sim = { flakes: Flake[]; gifts: Gift[]; time: number; nextGift: number };
+/** Drawing tools made once on the UI thread and kept: new paints and blurs every frame cost heat. */
+type Kit = {
+  flake: SkPaint;
+  crystal: SkPaint;
+  crystalPath: ReturnType<typeof crystalPath>;
+  gift: SkPaint;
+  /** Blurred flakes, by size (to a tenth of a point). */
+  blurs: Record<number, ReturnType<typeof Skia.MaskFilter.MakeBlur>>;
+};
+type Sim = { flakes: Flake[]; gifts: Gift[]; time: number; nextGift: number; wait: number; kit: Kit | null };
+/** The snow is drawn at most this often (the screen itself may run at 60 or 120 Hz). */
+const SNOW_FRAME_S = 1 / 30;
 
 // Lazily loaded so nothing is parsed outside the season.
 let sleigh: ReturnType<typeof Skia.Skottie.Make> | null = null;
@@ -176,7 +187,7 @@ function Christmas({ reduced }: { reduced: boolean }) {
   const insets = useSafeAreaInsets();
   const tone = useTone();
   const picture = useSharedValue<SkPicture>(EMPTY);
-  const sim = useSharedValue<Sim>({ flakes: [], gifts: [], time: 0, nextGift: 0 });
+  const sim = useSharedValue<Sim>({ flakes: [], gifts: [], time: 0, nextGift: 0, wait: 0, kit: null });
   const santaX = useSharedValue(-SANTA_WIDTH * 2);
   const flying = useSharedValue(false);
   const [flight, setFlight] = useState(0);
@@ -225,11 +236,27 @@ function Christmas({ reduced }: { reduced: boolean }) {
 
   useFrameCallback((info) => {
     "worklet";
-    const dt = Math.min(0.05, (info.timeSincePreviousFrame ?? 16) / 1000);
     const state = sim.value;
     // Reduced motion: the lights are drawn once, still.
     if (reduced && state.time > 0) return;
+    // 30 frames a second is smooth for snow and twinkling, and a fraction of the work at 120 Hz.
+    state.wait += (info.timeSincePreviousFrame ?? 16) / 1000;
+    if (state.time > 0 && state.wait < SNOW_FRAME_S) return;
+    const dt = Math.min(0.1, state.wait);
+    state.wait = 0;
     state.time += dt;
+    if (!state.kit) {
+      const crystal = Skia.Paint();
+      crystal.setAntiAlias(true);
+      crystal.setStyle(PaintStyle.Stroke);
+      crystal.setStrokeCap(StrokeCap.Round);
+      const flake = Skia.Paint();
+      flake.setAntiAlias(true);
+      const gift = Skia.Paint();
+      gift.setAntiAlias(true);
+      state.kit = { flake, crystal, crystalPath: crystalPath(), gift, blurs: {} };
+    }
+    const kit = state.kit;
 
     if (!reduced && state.flakes.length === 0) {
       const count = Math.round(Math.min(24, Math.max(10, (width * height) / 40000)));
@@ -243,14 +270,11 @@ function Christmas({ reduced }: { reduced: boolean }) {
 
     if (!reduced) {
       // Snow
-      const flakePaint = Skia.Paint();
-      flakePaint.setAntiAlias(true);
-      const crystalPaint = Skia.Paint();
-      crystalPaint.setAntiAlias(true);
-      crystalPaint.setStyle(PaintStyle.Stroke);
-      crystalPaint.setStrokeCap(StrokeCap.Round);
+      const flakePaint = kit.flake;
+      const crystalPaint = kit.crystal;
+      // The colour follows the theme (light / dark), so it is set each frame on the kept paint.
       crystalPaint.setColor(Skia.Color(`rgb(${soft[0]}, ${soft[1]}, ${soft[2]})`));
-      const crystal = crystalPath();
+      const crystal = kit.crystalPath;
       for (const f of state.flakes) {
         f.phase += f.spin * dt;
         f.y += f.fall * dt;
@@ -267,7 +291,9 @@ function Christmas({ reduced }: { reduced: boolean }) {
           canvas.drawPath(crystal, crystalPaint);
           canvas.restore();
         } else {
-          flakePaint.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, f.size * 0.45, true));
+          const key = Math.round(f.size * 10);
+          kit.blurs[key] ??= Skia.MaskFilter.MakeBlur(BlurStyle.Normal, key * 0.045, true);
+          flakePaint.setMaskFilter(kit.blurs[key]!);
           flakePaint.setColor(
             Skia.Color(
               onLight
@@ -296,8 +322,7 @@ function Christmas({ reduced }: { reduced: boolean }) {
           });
         }
       }
-      const giftPaint = Skia.Paint();
-      giftPaint.setAntiAlias(true);
+      const giftPaint = kit.gift;
       state.gifts = state.gifts.filter((g) => {
         g.age += dt;
         g.vy += 160 * dt;
@@ -491,6 +516,8 @@ type Spark = {
 };
 type Glint = { x: number; y: number; size: number; fall: number; phase: number; sway: number };
 type Show = {
+  /** Seconds since the last drawn frame (drawn at most 30 times a second, like the snow). */
+  wait?: number;
   sparks: Spark[];
   glints: Glint[];
   time: number;
@@ -565,8 +592,11 @@ function NewYear({ reduced }: { reduced: boolean }) {
 
   useFrameCallback((info) => {
     "worklet";
-    const dt = Math.min(0.05, (info.timeSincePreviousFrame ?? 16) / 1000);
     const state = show.value;
+    state.wait = (state.wait ?? 0) + (info.timeSincePreviousFrame ?? 16) / 1000;
+    if (state.time > 0 && state.wait < SNOW_FRAME_S) return;
+    const dt = Math.min(0.1, state.wait);
+    state.wait = 0;
     state.time += dt;
 
     if (state.glints.length === 0) {

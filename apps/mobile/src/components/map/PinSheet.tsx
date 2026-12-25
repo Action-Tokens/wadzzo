@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { Bike, Bus, Car, Footprints, Navigation, Package, ScanLine, Timer, type LucideIcon } from "lucide-react-native";
+import { Bike, Bus, Car, Footprints, Navigation, Package, Puzzle, ScanLine, Timer, type LucideIcon } from "lucide-react-native";
 import { memo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -12,6 +12,7 @@ import { Text } from "~/components/ui/Text";
 import { AR_CAPTURE_RADIUS, bearingDegrees, compassPoint, distanceMeters, formatDistance, travelMinutes } from "~/lib/ar/geo";
 import { pinStatus, timeRemaining } from "~/lib/ar/rarity";
 import type { ArPin, GeoFix, TravelMode } from "~/lib/ar/types";
+import { waitingStatus } from "~/lib/hunts/rules";
 import { cn } from "~/lib/utils";
 import { useColors } from "~/theme/theme";
 import { useDistanceUnits } from "~/lib/units";
@@ -26,9 +27,10 @@ const MODES: { id: TravelMode; icon: LucideIcon; label: string }[] = [
 /**
  * Port of the web's PinSheet: everything needed to decide "is this worth
  * walking to?". The primary action flips with proximity — inside 75 m it's
- * Capture, outside it's Directions.
+ * Capture, outside it's Directions. A treasure hunt's spot (docs/hunts) says which piece of
+ * which hunt it is and opens the hunt; one that isn't the fan's next spot yet (`waiting`) reads locked.
  */
-export const PinSheet = memo(function PinSheet({ pin, fix, onClose, onCapture, onDirections }: { pin: ArPin | null; fix: GeoFix | null; onClose: () => void; onCapture: (pin: ArPin) => void; onDirections: (pin: ArPin, mode: TravelMode) => void }) {
+export const PinSheet = memo(function PinSheet({ pin, fix, onClose, onCapture, onDirections, waiting = false }: { pin: ArPin | null; fix: GeoFix | null; onClose: () => void; onCapture: (pin: ArPin) => void; onDirections: (pin: ArPin, mode: TravelMode) => void; waiting?: boolean }) {
   const [mode, setMode] = useState<TravelMode>("walk");
   // Keep showing the last pin while the sheet slides away: `pin` goes null the
   // moment it starts closing, and dropping the body then collapsed the sheet
@@ -37,16 +39,17 @@ export const PinSheet = memo(function PinSheet({ pin, fix, onClose, onCapture, o
   if (pin && pin !== shown) setShown(pin);
   return (
     <BottomSheet open={Boolean(pin)} onClose={onClose} onClosed={() => setShown(null)}>
-      {shown && <Body pin={shown} fix={fix} mode={mode} setMode={setMode} onCapture={onCapture} onDirections={onDirections} onClose={onClose} />}
+      {shown && <Body pin={shown} fix={fix} mode={mode} setMode={setMode} onCapture={onCapture} onDirections={onDirections} onClose={onClose} waiting={waiting} />}
     </BottomSheet>
   );
 });
 
-function Body({ pin, fix, mode, setMode, onCapture, onDirections, onClose }: { pin: ArPin; fix: GeoFix | null; mode: TravelMode; setMode: (m: TravelMode) => void; onCapture: (p: ArPin) => void; onDirections: (p: ArPin, m: TravelMode) => void; onClose: () => void }) {
+function Body({ pin, fix, mode, setMode, onCapture, onDirections, onClose, waiting }: { pin: ArPin; fix: GeoFix | null; mode: TravelMode; setMode: (m: TravelMode) => void; onCapture: (p: ArPin) => void; onDirections: (p: ArPin, m: TravelMode) => void; onClose: () => void; waiting: boolean }) {
   // Redraw when the person switches feet/miles and meters/km.
   useDistanceUnits();
   const { c } = useColors();
-  const status = pinStatus(pin);
+  const hunt = pin.hunt ?? null;
+  const status = waiting ? waitingStatus(pin) : pinStatus(pin);
   const ends = timeRemaining(pin.endsAt);
   const distance = fix ? distanceMeters(fix, pin) : null;
   const bearing = fix ? bearingDegrees(fix, pin) : null;
@@ -80,7 +83,11 @@ function Body({ pin, fix, mode, setMode, onCapture, onDirections, onClose }: { p
 
       <View className="mt-4 flex-row gap-2">
         <Fact icon={Navigation} label="Distance" value={distance != null ? formatDistance(distance) : "—"} sub={bearing != null ? compassPoint(bearing) : undefined} accent={inRange} />
-        <Fact icon={Package} label="Left" value={pin.remaining > 0 ? String(pin.remaining) : "0"} sub={pin.supply != null ? `of ${pin.supply.toLocaleString()}` : "Open drop"} />
+        {hunt ? (
+          <Fact icon={Puzzle} label="Piece" value={String(hunt.position)} sub={`of ${hunt.total}`} />
+        ) : (
+          <Fact icon={Package} label="Left" value={pin.remaining > 0 ? String(pin.remaining) : "0"} sub={pin.supply != null ? `of ${pin.supply.toLocaleString()}` : "Open drop"} />
+        )}
         <Fact icon={Timer} label="Window" value={ends ? ends.label.replace(" left", "") : "Open"} sub={ends ? undefined : "No end date"} danger={ends?.urgent} />
       </View>
 
@@ -118,7 +125,28 @@ function Body({ pin, fix, mode, setMode, onCapture, onDirections, onClose }: { p
       )}
 
       <View className="mt-5 gap-2">
-        {inRange && status === "collectible" ? (
+        {hunt && status !== "collected" ? (
+          <>
+            {status === "collectible" && inRange && (
+              <ArButton variant="primary" size="lg" block icon={ScanLine} onPress={() => onCapture(pin)}>
+                Capture in AR
+              </ArButton>
+            )}
+            <Text className="text-center text-[12.5px] text-ar-dim">{`Spot ${hunt.position} of ${hunt.total} in ${hunt.title}.`}</Text>
+            <ArButton
+              variant="primary"
+              size="lg"
+              block
+              icon={Puzzle}
+              onPress={() => {
+                onClose();
+                router.push(`/hunts/${hunt.id}`);
+              }}
+            >
+              See the treasure map
+            </ArButton>
+          </>
+        ) : inRange && status === "collectible" ? (
           <ArButton variant="primary" size="lg" block icon={ScanLine} onPress={() => onCapture(pin)}>
             Capture in AR
           </ArButton>

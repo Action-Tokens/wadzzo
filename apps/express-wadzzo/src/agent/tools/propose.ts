@@ -5,7 +5,6 @@
 // confirmation card. Nothing is written to the brand's data here — the brand
 // app does that when the person confirms, after checking everything again.
 
-import { autoHuntStart } from "@wadzzo/geo/hunt-geometry";
 import { z } from "zod";
 import { MAX_CLUE, MAX_HUNT_SPOTS, MAX_HUNT_TITLE, MIN_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 import { db } from "../../lib/db";
@@ -328,7 +327,7 @@ export const proposeTools = [
     name: "propose_hunt",
     description:
       "Prepare a NEW treasure hunt for the person to check and create, as a card in the chat. " +
-      "Use the places they tapped (ask_map_tap) as the spots, in order (the start is placed for you just before spot 1). " +
+      "Use the places they tapped (ask_map_tap) as the spots, in order: spot 1 is where fans begin and the last is the end (no other start point). " +
       "Give it a short fun name and each spot a name and a short clue that helps fans find it; they can edit them. " +
       "The card asks them for a cover picture, then sends the hunt for review.",
     schema: z.object({
@@ -339,9 +338,6 @@ export const proposeTools = [
         .max(MAX_HUNT_TITLE)
         .describe(`At most ${MAX_HUNT_TITLE} characters: it is written on the paper map`),
       description: z.string().trim().max(500).optional(),
-      start: point
-        .optional()
-        .describe("Leave out: fans begin a short walk before spot 1, placed for you"),
       spots: z
         .array(
           point.extend({
@@ -366,8 +362,8 @@ export const proposeTools = [
       const hunt = {
         title: a.title,
         description: a.description,
-        // The brand taps only the spots; fans begin just before spot 1.
-        start: a.start ? { lat: a.start.lat, lng: a.start.lng } : autoHuntStart(a.spots),
+        // The brand taps only the spots; fans begin at spot 1 (no extra point).
+        start: { lat: a.spots[0]!.lat, lng: a.spots[0]!.lng },
         spots: a.spots.map((s) => ({ lat: s.lat, lng: s.lng, title: s.title, clue: s.clue })),
         order: a.anyOrder ? ("ANY" as const) : ("ORDERED" as const),
         startDate: start.toISOString(),
