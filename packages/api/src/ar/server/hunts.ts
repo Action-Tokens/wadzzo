@@ -32,13 +32,14 @@ export function huntApprovalGate(now = new Date()) {
 }
 
 /**
- * What every public list of pins leaves out (docs/hunts): deleted pins, pins with no point on the
- * map (a hunt's reward) and the spots of hunts that aren't approved. Sets `OR`, `hidden` and
- * `locations`.
+ * What every public list of pins leaves out (docs/hunts): deleted pins, pins that haven't started,
+ * pins with no point on the map (a hunt's reward) and the spots of hunts that aren't approved.
+ * Sets `OR`, `hidden`, `startDate` and `locations`.
  */
 export function onPublicMaps(now = new Date()) {
   return {
     hidden: false,
+    startDate: { lte: now },
     locations: { some: { hidden: false } },
     ...huntApprovalGate(now),
   } satisfies Prisma.LocationGroupWhereInput;

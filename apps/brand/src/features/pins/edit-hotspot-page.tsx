@@ -11,7 +11,12 @@ import toast from "react-hot-toast";
 import type { z } from "zod";
 
 import type { StoredFeature } from "@wadzzo/geo/map-geometry";
-import { ImageUploadField, MultiPinRow, PinKindField } from "~/components/pins/pin-form-parts";
+import {
+  ImageUploadField,
+  MultiPinRow,
+  PinKindField,
+  UNLIMITED_COLLECTIONS,
+} from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
 import {
   Select,
@@ -124,7 +129,8 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
     image: template?.image ?? "",
     url: template?.link ?? "",
     type: template?.type ?? PinType.OTHER,
-    limit: template?.limit ?? 0,
+    // Older hotspots stored "no limit" as 0.
+    limit: template?.limit || UNLIMITED_COLLECTIONS,
     autoCollect: h.autoCollect ?? false,
     multiPin: h.multiPin ?? false,
     dropEveryDays: h.dropEveryDays,
@@ -143,6 +149,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
   const { register, handleSubmit, setValue, watch, setError, formState } = methods;
   const { errors, isDirty } = formState;
   const values = watch();
+  const unlimited = values.limit >= UNLIMITED_COLLECTIONS;
 
   const update = api.maps.pin.updateHotspot.useMutation({
     onSuccess: () => {
@@ -340,15 +347,40 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
 
             <Field
               label="Collection limit"
-              hint="0 for unlimited collections per pin."
+              htmlFor="limit"
+              required={!unlimited}
+              optional={false}
               error={errors.limit?.message}
             >
-              <Input
-                type="number"
-                min={0}
-                {...register("limit", { valueAsNumber: true })}
-                placeholder="0"
-              />
+              <div className="space-y-2">
+                <Input
+                  id="limit"
+                  type="number"
+                  min={1}
+                  disabled={unlimited}
+                  value={unlimited || Number.isNaN(values.limit) ? "" : values.limit}
+                  onChange={(e) =>
+                    setValue("limit", e.target.value === "" ? NaN : Number(e.target.value), {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                  placeholder={unlimited ? "Unlimited" : "e.g. 100"}
+                />
+                <label className="text-muted-foreground flex w-fit cursor-pointer items-center gap-2 text-xs font-medium">
+                  <Switch
+                    checked={unlimited}
+                    onCheckedChange={(on) =>
+                      setValue("limit", on ? UNLIMITED_COLLECTIONS : NaN, {
+                        shouldDirty: true,
+                        shouldValidate: on,
+                      })
+                    }
+                    aria-label="Unlimited collections"
+                  />
+                  Unlimited
+                </label>
+              </div>
             </Field>
             <MultiPinRow />
           </div>

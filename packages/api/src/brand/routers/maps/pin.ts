@@ -15,6 +15,7 @@ import { assertCreatorInScope, assertOwnerOrAdmin, isAdmin as checkIsAdmin } fro
 import { logAudit } from "@wadzzo/platform/server";
 import { assertInPlatformScope, platformScope, relationScope } from "@wadzzo/platform/server";
 import { createOptimizedImage } from "@wadzzo/storage";
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { createHotspotFormSchema } from "@wadzzo/schemas/hotspot";
 import { updateMapFormSchema } from "@wadzzo/schemas/pin-edit";
 import { columnsToLook, pinLookInputSchema } from "@wadzzo/schemas/pin-look";
@@ -59,7 +60,7 @@ export type LocationWithConsumers = {
 const PAGE_SIZE = 10;
 
 export const createPinFormSchema = z.object({
-  lat: z.number({ message: "Latitude is required" }).min(-180).max(180),
+  lat: z.number({ message: "Latitude is required" }).min(-90).max(90),
   lng: z.number({ message: "Longitude is required" }).min(-180).max(180),
   description: z.string(),
   title: z
@@ -128,7 +129,7 @@ async function locationOrdinal(db: Db, locationId: string): Promise<number | nul
 }
 
 export const createAdminPinFormSchema = z.object({
-  lat: z.number({ message: "Latitude is required" }).min(-180).max(180),
+  lat: z.number({ message: "Latitude is required" }).min(-90).max(90),
   lng: z.number({ message: "Longitude is required" }).min(-180).max(180),
   description: z.string(),
   title: z
@@ -537,7 +538,7 @@ export const pinRouter = createTRPCRouter({
         const template = await ctx.db.locationGroup.findFirst({
           where: { hotspotId },
           orderBy: { startDate: "desc" },
-          select: { id: true, image: true },
+          select: { id: true, image: true, limit: true, remaining: true },
         });
         if (template) {
           const optimizedImage =
@@ -552,7 +553,10 @@ export const pinRouter = createTRPCRouter({
             type: details.type,
             ...(optimizedImage !== undefined && { optimizedImage }),
           };
-          // Content follows the scope; the collection limit only applies to drops yet to come.
+          // Content follows the scope; the collection limit goes on the latest drop, which every
+          // drop yet to come copies. What fans already took from it still counts.
+          const limit = details.limit || UNLIMITED_COLLECTIONS;
+          const taken = Math.max(0, template.limit - template.remaining);
           const now = new Date();
           await ctx.db.locationGroup.updateMany({
             where: {
@@ -565,7 +569,7 @@ export const pinRouter = createTRPCRouter({
           });
           await ctx.db.locationGroup.update({
             where: { id: template.id },
-            data: { limit: details.limit },
+            data: { limit, remaining: Math.max(0, limit - taken) },
           });
         }
       }
@@ -642,7 +646,9 @@ export const pinRouter = createTRPCRouter({
   createForAdminPin: adminProcedure
     .input(createAdminPinFormSchema)
     .mutation(async ({ ctx, input }) => {
-      const { pinNumber, pinCollectionLimit, token, tier, multiPin, creatorId } = input;
+      const { pinNumber, token, tier, multiPin, creatorId } = input;
+      // 0 means no limit.
+      const pinCollectionLimit = input.pinCollectionLimit || UNLIMITED_COLLECTIONS;
 
       const creator = await ctx.db.creator.findUnique({
         where: { id: creatorId },
@@ -1572,8 +1578,8 @@ export const pinRouter = createTRPCRouter({
     .input(
       z.object({
         id: z.string(),
-        lat: z.number(),
-        long: z.number(),
+        lat: z.number().min(-90).max(90),
+        long: z.number().min(-180).max(180),
         isCut: z.boolean(),
       }),
     )

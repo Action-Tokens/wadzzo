@@ -212,7 +212,8 @@ export function templateToHotspotForm(
       url: d.url,
       type: d.type,
       pinNumber: d.pinNumber,
-      pinCollectionLimit: d.pinCollectionLimit,
+      // 0 is a template saved without a limit: start it as unlimited.
+      pinCollectionLimit: d.pinCollectionLimit || UNLIMITED_COLLECTIONS,
       tier: d.tier,
       token: d.token,
       multiPin: d.multiPin,

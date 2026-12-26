@@ -23,6 +23,7 @@ import {
   TiersOptions,
   type AssetType,
   type CreatePinType,
+  UNLIMITED_COLLECTIONS,
 } from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
 import { Input } from "@wadzzo/ui/poster/input";
@@ -42,7 +43,7 @@ import {
   usePinLookMarker,
   type PinLookValue,
 } from "~/features/pins/look/pin-look-section";
-import { RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
+import { DropRadiusHint, RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
 
 const toInput = (d?: Date) => {
   if (!d) return "";
@@ -99,7 +100,7 @@ export default function AdminNewPinPage() {
       lng: fromQuery?.lng,
       radius: 50,
       pinNumber: 1,
-      pinCollectionLimit: 0,
+      pinCollectionLimit: UNLIMITED_COLLECTIONS,
       description: "",
       autoCollect: false,
       startDate: today,
@@ -195,7 +196,10 @@ export default function AdminNewPinPage() {
       <Button type="button" variant="ghost" onClick={() => router.push("/admin/maps")}>
         Cancel
       </Button>
-      <Button type="submit" disabled={create.isPending || !selectedCreatorId}>
+      <Button
+        type="submit"
+        disabled={create.isPending || !selectedCreatorId || remainingBalance < 0}
+      >
         {create.isPending && <Loader2 className="animate-spin" />}
         {create.isPending ? "Dropping pin…" : "Drop pin"}
       </Button>
@@ -233,12 +237,12 @@ export default function AdminNewPinPage() {
               <Field
                 label={
                   <>
-                    Collection radius (<RadiusUnit />)
+                    Drop radius (<RadiusUnit />)
                   </>
                 }
                 htmlFor="radius"
                 error={errors.radius?.message}
-                hint="How close fans must be to collect it."
+                hint={<DropRadiusHint />}
               >
                 <RadiusInput control={control} min={1} />
               </Field>

@@ -89,6 +89,15 @@ describe("create", () => {
     expect(first.endDate).toEqual(new Date(start.getTime() + 86_400_000));
   });
 
+  it("stores no limit (0) as 999999, so fans can see and collect its pins", async () => {
+    const db = makeDb();
+    await hotspots(db as never).create("BRAND_A", { ...base, pinCollectionLimit: 0 });
+    const first = (
+      db.hotspot.create.mock.calls[0]![0].data as never as { locationGroups: { create: Row } }
+    ).locationGroups.create;
+    expect(first).toMatchObject({ limit: 999_999, remaining: 999_999 });
+  });
+
   it("refuses a hotspot that ends before it starts", async () => {
     const db = makeDb();
     await expect(

@@ -68,7 +68,7 @@ import {
 import { pinFormToTemplate, templateToPinForm, type PinFormLike } from "./templates/mapping";
 import { SaveTemplateDialog } from "./templates/save-template-dialog";
 import { TemplatePicker, type PinTemplateRow, type TemplateRow } from "./templates/template-picker";
-import { RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
+import { DropRadiusHint, RadiusInput, RadiusUnit } from "~/components/pins/radius-input";
 import { PIN_STEP_FIELDS, type StepId } from "./step-fields";
 
 const toInput = (d?: Date) => {
@@ -507,12 +507,12 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
       <Field
         label={
           <>
-            Collection radius (<RadiusUnit />)
+            Drop radius (<RadiusUnit />)
           </>
         }
         htmlFor="radius"
         error={errors.radius?.message}
-        hint="How close fans must be to collect it."
+        hint={<DropRadiusHint />}
       >
         <RadiusInput control={control} min={1} />
       </Field>
@@ -777,12 +777,12 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
             <Field
               label={
                 <>
-                  Collection radius (<RadiusUnit />)
+                  Drop radius (<RadiusUnit />)
                 </>
               }
               htmlFor="radius"
               error={errors.radius?.message}
-              hint="How close fans must be to collect it."
+              hint={<DropRadiusHint />}
             >
               <RadiusInput control={control} min={1} />
             </Field>

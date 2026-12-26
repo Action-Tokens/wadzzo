@@ -82,7 +82,7 @@ export const OPEN_EDITION = 1_000_000;
 export const NO_ASSET = -99;
 
 export const createPinFormSchema = z.object({
-  lat: z.number().min(-180).max(180),
+  lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   description: z.string().optional(),
   title: z

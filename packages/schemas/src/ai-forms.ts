@@ -37,7 +37,12 @@ export const FILL_SCHEMAS = {
       .int()
       .min(0)
       .describe("Collections allowed per pin; 0 = unlimited"),
-    radius: z.number().int().min(5).max(1000).describe("Collection radius in metres"),
+    radius: z
+      .number()
+      .int()
+      .min(5)
+      .max(1000)
+      .describe("The pin drops at a random place within this many metres of its spot"),
     autoCollect: z.boolean(),
     multiPin: z.boolean(),
     tags: z.array(z.string()).max(7).describe("Up to 7 short search tags"),

@@ -192,6 +192,15 @@ describe("dropDueHotspots: the worker's look at every hotspot", () => {
     expect(summary.checked).toBe(0);
   });
 
+  it("does not replace a drop the brand deleted until the next slot", async () => {
+    const groups = [group({ hidden: true })];
+    const { db, created } = fakeDb([hotspot()], groups);
+    await dropDueHotspots(db, at("2026-11-01T00:10:00Z"));
+    expect(created).toHaveLength(0);
+    await dropDueHotspots(db, at("2026-11-03T00:02:00Z"));
+    expect(created).toHaveLength(1);
+  });
+
   it("closes a hotspot whose end date has passed, and drops nothing for it", async () => {
     const hotspots = [hotspot({ hotspotEndDate: at("2026-11-04T00:00:00Z") })];
     const { db, created } = fakeDb(hotspots, [group()]);

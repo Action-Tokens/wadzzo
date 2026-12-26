@@ -24,6 +24,7 @@ import { useBountyAttention, useBrandsQuery, useCollectPin, usePinsQuery } from 
 import { useFeedback, useSettings } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters } from "~/lib/ar/geo";
 import { warmArTextures } from "~/lib/ar/arTexture";
+import { autoCollectTarget, createAutoCollectTimer, type AutoCollectTimer } from "~/lib/ar/autoCollect";
 import { FALLBACK_CENTER, useGeolocation, useHeading } from "~/lib/ar/location";
 import { useShownMap } from "~/lib/ar/layerDesigns";
 import { inLayer, useMapLayer, useMapLayers } from "~/lib/ar/layers";
@@ -219,34 +220,39 @@ export default function MapScreen() {
     announced.current = inRange;
   }, [pins, fix, feedback, waiting]);
 
-  // Auto-collect (foreground): one claim at a time, after a short settle.
-  const pending = useRef(false);
+  // Auto-collect (foreground): one drop at a time, after a short settle. The wait belongs to the
+  // drop, not to each GPS report or render, so a slow claim isn't sent twice and a failed one
+  // isn't repeated while you stand there (lib/ar/autoCollect).
+  const autoTarget = useMemo(
+    () => (settings.autoCollect && signedIn && fix ? autoCollectTarget(pins, fix) : null),
+    [settings.autoCollect, signedIn, fix, pins],
+  );
+  const latest = useRef({ fix, collectPin, feedback });
   useEffect(() => {
-    if (!settings.autoCollect || !signedIn || !fix || pending.current) return;
-    // Hunt spots are found in the camera, in order (docs/hunts).
-    const next = pins.find((p) => !p.hunt && p.autoCollect && pinStatus(p) === "collectible" && distanceMeters(fix, p) <= AR_CAPTURE_RADIUS);
-    if (!next) return;
-    pending.current = true;
-    const id = setTimeout(() => {
-      collectPin.mutate(
-        { id: next.id, lat: fix.lat, lng: fix.lng },
+    latest.current = { fix, collectPin, feedback };
+  });
+  const autoTimer = useRef<AutoCollectTimer | null>(null);
+  useEffect(() => {
+    const timer = createAutoCollectTimer((next) => {
+      const { fix: here, collectPin: collect, feedback: fx } = latest.current;
+      if (!here) return;
+      collect.mutate(
+        { id: next.id, lat: here.lat, lng: here.lng },
         {
           onSuccess: () => {
             setToast(`Auto-collected ${next.title}`);
-            feedback.captured(next.rarity);
+            fx.captured(next.rarity);
           },
           onError: (err) => setToast(err.message),
-          onSettled: () => {
-            pending.current = false;
-          },
         },
       );
-    }, 1_200);
-    return () => {
-      clearTimeout(id);
-      pending.current = false;
-    };
-  }, [settings.autoCollect, signedIn, fix, pins, collectPin, feedback]);
+    });
+    autoTimer.current = timer;
+    return () => timer.stop();
+  }, []);
+  useEffect(() => {
+    autoTimer.current?.aim(autoTarget);
+  }, [autoTarget]);
 
   // `/map?focus=<id>` (from a card's "On the map"): open that pin once loaded.
   const focused = useRef<string | null>(null);

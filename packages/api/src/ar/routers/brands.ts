@@ -121,6 +121,7 @@ async function brandFacets(db: Db, creatorIds: string[]) {
     creatorId: { in: creatorIds },
     approved: true,
     hidden: false,
+    startDate: { lte: new Date() },
     endDate: { gte: new Date() },
     remaining: { gt: 0 },
   };

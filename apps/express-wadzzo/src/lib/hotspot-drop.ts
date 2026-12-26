@@ -8,6 +8,7 @@
  */
 
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { generateRandomLocations } from "@wadzzo/geo";
 import {
   START_TOLERANCE_MS,
@@ -75,6 +76,11 @@ export async function dropPinsForHotspot(
     return { skipped: true, reason: "hotspot inactive" };
   }
 
+  if (hotspot.hidden) {
+    logger.info(`[hotspot-drop] Hotspot deleted, skipping: ${hotspotId}`);
+    return { skipped: true, reason: "hotspot deleted" };
+  }
+
   const now = options.now ?? new Date();
 
   // ── Step 2: Check expiry ───────────────────────────────────────────────────
@@ -113,7 +119,8 @@ export async function dropPinsForHotspot(
   // Two looks within a cycle of each other must not both drop.
   if (!options.force) {
     const latest = await prisma.locationGroup.findFirst({
-      where: { hotspotId, hidden: false },
+      // Deleted (hidden) drops count too: deleting one doesn't bring another.
+      where: { hotspotId },
       orderBy: { startDate: "desc" },
       select: { startDate: true },
     });
@@ -142,7 +149,7 @@ export async function dropPinsForHotspot(
     hotspot.shape as "circle" | "rectangle" | "polygon",
     hotspot.geoJson as GeoJSON.Feature | null,
     // Same number of pins as the previous drop (the brand's "pins per drop").
-    // Not `limit` — that's the collection limit, and 0 means unlimited.
+    // Not `limit` — that's the collection limit.
     Math.max(1, lastGroup._count.locations),
   );
 
@@ -151,6 +158,9 @@ export async function dropPinsForHotspot(
     longitude: loc.longitude,
     autoCollect: hotspot.autoCollect,
   }));
+
+  // Older hotspots stored "no limit" as 0, which fans never see (nothing left to collect).
+  const limit = lastGroup.limit || UNLIMITED_COLLECTIONS;
 
   // ── Step 5: Write new LocationGroup + Locations ────────────────────────────
   await prisma.locationGroup.create({
@@ -172,8 +182,8 @@ export async function dropPinsForHotspot(
       multiPin: lastGroup.multiPin,
       assetId: lastGroup.assetId,
       pageAsset: lastGroup.pageAsset,
-      limit: lastGroup.limit,
-      remaining: lastGroup.limit,
+      limit,
+      remaining: limit,
       subscriptionId: lastGroup.subscriptionId,
       // How the pins are drawn: the hotspot's look (the brand may have changed it since).
       markerShape: hotspot.markerShape,
@@ -244,8 +254,10 @@ export async function dropDueHotspots(
         where: { hotspotId: hotspot.id },
         select: { hidden: true, startDate: true, createdAt: true },
       });
-      const visible = groups.filter((g) => !g.hidden);
-      const latest = visible.reduce<Date | null>(
+      // Every drop made counts for its slot, deleted (hidden) ones too: the brand took that drop
+      // away, so the next one comes at the next slot. Only a first drop still waiting doesn't.
+      const made = groups.filter((g) => !isPendingFirstDrop(g));
+      const latest = made.reduce<Date | null>(
         (best, g) => (!best || g.startDate > best ? g.startDate : best),
         null,
       );

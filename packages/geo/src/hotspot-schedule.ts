@@ -65,7 +65,7 @@ export function hotspotAction(
     createdAt: Date;
   },
   state: {
-    /** startDate of the newest visible drop, or null if there is none. */
+    /** startDate of the newest drop made (deleted ones too), or null if there is none. */
     latestDropStart: Date | null;
     /** The first drop is made, hidden, and waits for the start date. */
     pendingFirstDrop: boolean;

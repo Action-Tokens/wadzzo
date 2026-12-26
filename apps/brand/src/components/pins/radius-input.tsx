@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 
 import {
+  formatDistance,
   metresToShort,
   shortToMetres,
   shortUnit,
@@ -13,10 +14,24 @@ import { Input } from "@wadzzo/ui/poster/input";
 
 import { useDistanceUnits } from "~/lib/use-distance-units";
 
-/** "ft" or "m": the unit the radius is typed in, as text for a label ("Collection radius (ft)"). */
+/** "ft" or "m": the unit the radius is typed in, as text for a label ("Drop radius (ft)"). */
 export function RadiusUnit({ long = false }: { long?: boolean }) {
   const unit = shortUnit({ units: useDistanceUnits() });
   return <>{long ? (unit === "ft" ? "feet" : "meters") : unit}</>;
+}
+
+/** How close a fan must be to collect any pin (`AR_CAPTURE_RADIUS` in @wadzzo/ar-core). */
+const COLLECT_WITHIN_M = 75;
+
+/** Under the drop radius: where the pin lands, and how close fans collect it from. */
+export function DropRadiusHint() {
+  const units = useDistanceUnits();
+  return (
+    <>
+      The pin drops at a random place within this distance. Fans collect it from within{" "}
+      {formatDistance(COLLECT_WITHIN_M, { units })}.
+    </>
+  );
 }
 
 const toText = (m: unknown, units: DistanceUnits) =>

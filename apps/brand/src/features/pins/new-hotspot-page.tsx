@@ -30,6 +30,7 @@ import {
   TiersOptions,
   type AssetType,
   type CreatePinType,
+  UNLIMITED_COLLECTIONS,
 } from "~/components/pins/pin-form-parts";
 import { Button } from "@wadzzo/ui/poster/button";
 import {
@@ -207,7 +208,7 @@ function HotspotForm({
       title: "",
       description: "",
       pinNumber: 1,
-      pinCollectionLimit: 0,
+      pinCollectionLimit: UNLIMITED_COLLECTIONS,
       autoCollect: false,
       multiPin: false,
       type: PinType.OTHER,
@@ -475,7 +476,8 @@ function HotspotForm({
         setValue("dropEveryDays", nearestDays(r.dropEveryDays));
         setValue("pinDurationDays", nearestDays(r.pinDurationDays));
         setValue("pinNumber", r.pinNumber);
-        setValue("pinCollectionLimit", r.pinCollectionLimit);
+        // The AI uses 0 for "no limit".
+        setValue("pinCollectionLimit", r.pinCollectionLimit || UNLIMITED_COLLECTIONS);
         setValue("multiPin", r.multiPin);
         setCollectionMode(r.autoCollect ? "auto" : "manual");
         const prevBrief = imageBrief;

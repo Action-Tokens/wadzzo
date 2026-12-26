@@ -3,6 +3,7 @@
 // makes the drops. Nothing here talks to another server, and no schedule has to be started or
 // stopped: a hotspot that is active is looked after, one that is paused or deleted is not.
 
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { ItemPrivacy, PinType, Prisma } from "@wadzzo/db";
 import type { Db } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
@@ -26,6 +27,7 @@ export interface CreateHotspotInput {
   hotspotStartDate: string; // ISO datetime
   hotspotEndDate: string; // ISO datetime
   pinNumber: number;
+  /** 0 = no limit (stored as UNLIMITED_COLLECTIONS: a drop with 0 left is hidden from fans). */
   pinCollectionLimit: number;
   autoCollect: boolean;
   multiPin?: boolean;
@@ -72,10 +74,10 @@ const notFound = () =>
   new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Hotspot not found" });
 
 export function hotspots(db: Db) {
-  /** The brand's own hotspot, or "not found" (another brand's is not found either). */
+  /** The brand's own hotspot, or "not found" (another brand's or a deleted one is not found either). */
   async function own(creatorId: string, hotspotId: string) {
     const found = await db.hotspot.findFirst({
-      where: { id: hotspotId, creatorId },
+      where: { id: hotspotId, creatorId, hidden: false },
       select: { id: true },
     });
     if (!found) throw notFound();
@@ -92,6 +94,7 @@ export function hotspots(db: Db) {
         pageAsset = true;
       }
 
+      const limit = input.pinCollectionLimit || UNLIMITED_COLLECTIONS;
       const now = new Date();
       const hotspotStartDate = new Date(input.hotspotStartDate);
       const hotspotEndDate = new Date(input.hotspotEndDate);
@@ -140,8 +143,8 @@ export function hotspots(db: Db) {
               latitude: 0,
               longitude: 0,
               radius: 0,
-              limit: input.pinCollectionLimit,
-              remaining: input.pinCollectionLimit,
+              limit,
+              remaining: limit,
               subscriptionId: tierId,
               startDate: firstDropStart,
               endDate: firstDropEnd,

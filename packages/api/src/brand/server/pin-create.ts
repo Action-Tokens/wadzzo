@@ -1,3 +1,4 @@
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { ItemPrivacy, type Db } from "@wadzzo/db";
 import { randomLocation } from "@wadzzo/geo";
 import type { PinLookInput } from "@wadzzo/schemas/pin-look";
@@ -23,6 +24,7 @@ export type NewPinFields = {
   startDate: Date;
   endDate: Date;
   autoCollect: boolean;
+  /** 0 = no limit (stored as UNLIMITED_COLLECTIONS: a drop with 0 left is hidden from fans). */
   pinCollectionLimit: number;
   /** "public" / "private" / a subscription tier id. */
   tier?: string;
@@ -60,6 +62,7 @@ export async function newPinData(db: Db, f: NewPinFields) {
     return { autoCollect: f.autoCollect, latitude: loc.latitude, longitude: loc.longitude };
   });
 
+  const limit = f.pinCollectionLimit || UNLIMITED_COLLECTIONS;
   const optimizedImage = f.image ? await createOptimizedImage(f.image).catch(() => null) : null;
   const look = await lookColumnsFor(db, f.creatorId, f.look);
 
@@ -73,7 +76,7 @@ export async function newPinData(db: Db, f: NewPinFields) {
     description: f.description,
     assetId,
     pageAsset,
-    limit: f.pinCollectionLimit,
+    limit,
     image: f.image,
     optimizedImage,
     link: f.url,
@@ -83,7 +86,7 @@ export async function newPinData(db: Db, f: NewPinFields) {
     locations: { createMany: { data: locations } },
     subscriptionId: tierId,
     privacy,
-    remaining: f.pinCollectionLimit,
+    remaining: limit,
     multiPin: f.multiPin,
     approved: true,
     layerId: f.layerId ?? null,

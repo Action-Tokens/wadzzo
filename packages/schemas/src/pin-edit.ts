@@ -12,8 +12,8 @@ export const updateMapFormSchema = z.object({
     .number({
       message: "Latitude is required",
     })
-    .min(-180)
-    .max(180),
+    .min(-90)
+    .max(90),
   lng: z
     .number({
       message: "Longitude is required",

@@ -24,7 +24,11 @@ export const createHotspotFormSchema = z.object({
   token: z.number().optional(),
   tokenAmount: z.number().nonnegative().optional(),
   pinNumber: z.number().nonnegative().min(1, "Number of pins must be at least 1").default(1),
-  pinCollectionLimit: z.number().min(0).default(0),
+  /** Collections allowed per pin; 999 999 (UNLIMITED_COLLECTIONS) = no cap. */
+  pinCollectionLimit: z
+    .number({ error: "Set a collection limit, or turn on Unlimited" })
+    .int()
+    .min(1, "Collection limit must be greater than 0"),
   tier: z.string().optional(),
   multiPin: z.boolean().default(false),
   type: z.enum(PinType).default(PinType.OTHER),
@@ -58,7 +62,11 @@ export const updateHotspotFormSchema = z.object({
   image: z.url("Please enter a valid image URL").optional().or(z.literal("")),
   url: z.url("Please enter a valid URL").optional().or(z.literal("")),
   type: z.enum(PinType).default(PinType.OTHER),
-  limit: z.number().int().min(0).default(0),
+  /** Collections allowed per pin; 999 999 (UNLIMITED_COLLECTIONS) = no cap. */
+  limit: z
+    .number({ error: "Set a collection limit, or turn on Unlimited" })
+    .int()
+    .min(1, "Collection limit must be greater than 0"),
   autoCollect: z.boolean().default(false),
   multiPin: z.boolean().default(false),
   dropEveryDays: z.number().min(1, "Must be at least 1 day").default(1),

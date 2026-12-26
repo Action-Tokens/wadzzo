@@ -243,6 +243,8 @@ const liveGroupWhere = (ctx: PlatformContext) =>
       in: [ItemPrivacy.PUBLIC, ItemPrivacy.PRIVATE, ItemPrivacy.TIER],
     },
     approved: { equals: true },
+    // Nobody sees a drop, or a hunt's spot, before it starts.
+    startDate: { lte: new Date() },
     endDate: { gte: new Date() },
     remaining: { gt: 0 },
     hidden: false,
@@ -802,10 +804,10 @@ export const pinsRouter = createTRPCRouter({
         !group ||
         group.approved !== true ||
         !isInPlatformScope(ctx, group.platformId) ||
-        // Held back while its hunt isn't approved, except from fans who already collected it
-        // (their collection still opens it).
+        // Held back until it starts and while its hunt isn't approved, except from fans who
+        // already collected it (their collection still opens it).
         (!group.locations.some((l) => l.consumers.some((c) => c.userId === userId)) &&
-          (await hiddenByHunt(ctx.db, group.id)))
+          (group.startDate > new Date() || (await hiddenByHunt(ctx.db, group.id))))
       ) {
         throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Drop not found" });
       }

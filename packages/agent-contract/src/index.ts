@@ -199,7 +199,7 @@ export type PinDefaults = {
   autoCollect: boolean;
   /** Collectible copies dropped at each place. */
   pinNumber: number;
-  /** Collection radius in metres. */
+  /** Each pin drops at a random place within this many metres of its spot. */
   radius: number;
   /** Total collections allowed per pin, at least 1 (UNLIMITED_COLLECTIONS = no practical limit). */
   collectionLimit: number;
