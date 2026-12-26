@@ -405,8 +405,7 @@ function HotspotForm({
             setValue("dropEveryDays", nearestDays(r.dropEveryDays));
             setValue("pinDurationDays", nearestDays(r.pinDurationDays));
             setValue("pinNumber", r.pinNumber);
-            // The AI uses 0 for "no limit".
-            setValue("pinCollectionLimit", r.pinCollectionLimit || UNLIMITED_COLLECTIONS);
+            setValue("pinCollectionLimit", r.pinCollectionLimit);
             setCollectionMode(r.autoCollect ? "auto" : "manual");
             const prevBrief = imageBrief;
             setImageBrief({ prompt: r.imagePrompt, title: r.title });

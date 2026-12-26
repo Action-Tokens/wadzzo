@@ -46,6 +46,7 @@ import {
   pinStatus,
   type Period,
 } from "./report-kit";
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { platformBranding } from "@wadzzo/platform/branding";
 
 type Summary = RouterOutputs["maps"]["report"]["summary"];
@@ -203,7 +204,7 @@ export function CollectionReport({ scope }: { scope: "brand" | "admin" }) {
       mobileLabel: "Collections left",
       cell: (p) => (
         <span className="text-muted-foreground tabular-nums">
-          {p.limit > 0
+          {p.limit < UNLIMITED_COLLECTIONS
             ? `${p.remaining.toLocaleString()} / ${p.limit.toLocaleString()}`
             : "No limit"}
         </span>

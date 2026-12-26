@@ -1,5 +1,6 @@
 "use client";
 
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { hasNoExpiry } from "@wadzzo/schemas/pin-kind";
 import { format, formatDistanceToNow } from "date-fns";
 import {
@@ -126,7 +127,7 @@ export default function PinDetailPanel() {
           : end < now
             ? { label: "Ended", tone: "neutral" as const }
             : { label: "Live", tone: "success" as const };
-  const left = g && g.limit > 0 ? g.remaining : null;
+  const left = g && g.limit < UNLIMITED_COLLECTIONS ? g.remaining : null;
   const coords = `${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}`;
   const reportHref = `${admin ? "/admin/reports" : "/reports"}/${pin.id}`;
 
@@ -223,7 +224,11 @@ export default function PinDetailPanel() {
                 <Stat
                   label="Left"
                   value={left === null ? "∞" : left.toLocaleString()}
-                  hint={g && g.limit > 0 ? `of ${g.limit.toLocaleString()}` : "no limit"}
+                  hint={
+                    g && g.limit < UNLIMITED_COLLECTIONS
+                      ? `of ${g.limit.toLocaleString()}`
+                      : "no limit"
+                  }
                 />
                 {g && start <= now && hasNoExpiry(g.endDate) ? (
                   <Stat label="Ends" value="Never" />

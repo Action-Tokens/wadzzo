@@ -3,7 +3,6 @@
 // makes the drops. Nothing here talks to another server, and no schedule has to be started or
 // stopped: a hotspot that is active is looked after, one that is paused or deleted is not.
 
-import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { ItemPrivacy, PinType, Prisma } from "@wadzzo/db";
 import type { Db } from "@wadzzo/db";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
@@ -27,7 +26,7 @@ export interface CreateHotspotInput {
   hotspotStartDate: string; // ISO datetime
   hotspotEndDate: string; // ISO datetime
   pinNumber: number;
-  /** 0 = no limit (stored as UNLIMITED_COLLECTIONS: a drop with 0 left is hidden from fans). */
+  /** At least 1; UNLIMITED_COLLECTIONS (999 999) = no cap. */
   pinCollectionLimit: number;
   autoCollect: boolean;
   multiPin?: boolean;
@@ -94,7 +93,6 @@ export function hotspots(db: Db) {
         pageAsset = true;
       }
 
-      const limit = input.pinCollectionLimit || UNLIMITED_COLLECTIONS;
       const now = new Date();
       const hotspotStartDate = new Date(input.hotspotStartDate);
       const hotspotEndDate = new Date(input.hotspotEndDate);
@@ -143,8 +141,8 @@ export function hotspots(db: Db) {
               latitude: 0,
               longitude: 0,
               radius: 0,
-              limit,
-              remaining: limit,
+              limit: input.pinCollectionLimit,
+              remaining: input.pinCollectionLimit,
               subscriptionId: tierId,
               startDate: firstDropStart,
               endDate: firstDropEnd,

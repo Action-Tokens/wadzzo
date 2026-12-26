@@ -550,8 +550,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         if (start) setValue("startDate", start, { shouldValidate: true });
         if (end) setValue("endDate", end, { shouldValidate: true });
         setValue("pinNumber", r.pinNumber);
-        // The AI uses 0 for "no limit".
-        setValue("pinCollectionLimit", r.pinCollectionLimit || UNLIMITED_COLLECTIONS);
+        setValue("pinCollectionLimit", r.pinCollectionLimit);
         setValue("radius", r.radius);
         setValue("multiPin", r.multiPin);
         setCollectionMode(r.autoCollect ? "auto" : "manual");

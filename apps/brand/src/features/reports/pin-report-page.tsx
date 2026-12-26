@@ -31,6 +31,7 @@ import { StatCard } from "@wadzzo/ui/poster/stat-card";
 import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { SearchInput } from "@wadzzo/ui/poster/toolbar";
 import { api, type RouterOutputs } from "~/utils/api";
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { abbreviateAddress } from "@wadzzo/utils/address";
 
 import { CollectionsChart, downloadCsv, pinStatus } from "./report-kit";
@@ -282,7 +283,7 @@ function Body({ r, admin }: { r: Report; admin: boolean }) {
           label="Collections left"
           icon={MapPin}
           value={
-            r.limit > 0
+            r.limit < UNLIMITED_COLLECTIONS
               ? `${r.remaining.toLocaleString()} / ${r.limit.toLocaleString()}`
               : "No limit"
           }

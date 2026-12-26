@@ -29,6 +29,7 @@ import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { api } from "~/utils/api";
 
 import { Locations } from "./locations";
+import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { TYPE_LABEL, plural, type View } from "./model";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -203,7 +204,7 @@ function Body({
                     : format(new Date(g.endDate), "MMM d, yyyy · p")}
                 </Item>
                 <Item label="Collection limit">
-                  {g.limit > 0
+                  {g.limit < UNLIMITED_COLLECTIONS
                     ? `${g.remaining.toLocaleString()} of ${g.limit.toLocaleString()} left`
                     : "No limit"}
                 </Item>

@@ -27,7 +27,7 @@ export function pinStateOf(pin: PinOnMap, now: number): PinMarkerState {
   const g = pin.locationGroup;
   return {
     expired: g?.endDate ? new Date(g.endDate).getTime() < now : false,
-    empty: g ? g.limit > 0 && g.remaining <= 0 : false, // limit 0 = no limit
+    empty: g ? g.remaining <= 0 : false,
     approved: g?.approved === true,
     rejected: g?.approved === false,
     hidden: pin.hidden === true,

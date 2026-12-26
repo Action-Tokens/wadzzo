@@ -35,8 +35,8 @@ export const FILL_SCHEMAS = {
     pinCollectionLimit: z
       .number()
       .int()
-      .min(0)
-      .describe("Collections allowed per pin; 0 = unlimited"),
+      .min(1)
+      .describe("Collections allowed per pin; 999999 = unlimited"),
     radius: z
       .number()
       .int()
@@ -61,8 +61,8 @@ export const FILL_SCHEMAS = {
     pinCollectionLimit: z
       .number()
       .int()
-      .min(0)
-      .describe("Collections allowed per pin; 0 = unlimited"),
+      .min(1)
+      .describe("Collections allowed per pin; 999999 = unlimited"),
     autoCollect: z.boolean(),
     multiPin: z.boolean(),
     imagePrompt,

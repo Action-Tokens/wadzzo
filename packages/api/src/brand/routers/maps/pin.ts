@@ -15,7 +15,6 @@ import { assertCreatorInScope, assertOwnerOrAdmin, isAdmin as checkIsAdmin } fro
 import { logAudit } from "@wadzzo/platform/server";
 import { assertInPlatformScope, platformScope, relationScope } from "@wadzzo/platform/server";
 import { createOptimizedImage } from "@wadzzo/storage";
-import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
 import { createHotspotFormSchema } from "@wadzzo/schemas/hotspot";
 import { updateMapFormSchema } from "@wadzzo/schemas/pin-edit";
 import { columnsToLook, pinLookInputSchema } from "@wadzzo/schemas/pin-look";
@@ -81,7 +80,8 @@ export const createPinFormSchema = z.object({
   tokenAmount: z.number().nonnegative().optional(),
   pinNumber: z.number().nonnegative().min(1),
   radius: z.number().nonnegative(),
-  pinCollectionLimit: z.number().min(0),
+  /** 999 999 (UNLIMITED_COLLECTIONS) = no cap. */
+  pinCollectionLimit: z.number().int().min(1),
   tier: z.string().optional(),
   multiPin: z.boolean().optional(),
   creatorId: z.string().optional(),
@@ -154,7 +154,8 @@ export const createAdminPinFormSchema = z.object({
   tokenAmount: z.number().nonnegative().optional(),
   pinNumber: z.number().nonnegative().min(1),
   radius: z.number().nonnegative(),
-  pinCollectionLimit: z.number().min(0),
+  /** 999 999 (UNLIMITED_COLLECTIONS) = no cap. */
+  pinCollectionLimit: z.number().int().min(1),
   tier: z.string().optional(),
   multiPin: z.boolean().optional(),
   creatorId: z.string(),
@@ -494,7 +495,7 @@ export const pinRouter = createTRPCRouter({
             image: z.url().nullable(),
             link: z.url().nullable(),
             type: z.enum(PinType),
-            limit: z.number().int().min(0),
+            limit: z.number().int().min(1),
           })
           .optional(),
       }),
@@ -555,7 +556,7 @@ export const pinRouter = createTRPCRouter({
           };
           // Content follows the scope; the collection limit goes on the latest drop, which every
           // drop yet to come copies. What fans already took from it still counts.
-          const limit = details.limit || UNLIMITED_COLLECTIONS;
+          const { limit } = details;
           const taken = Math.max(0, template.limit - template.remaining);
           const now = new Date();
           await ctx.db.locationGroup.updateMany({
@@ -646,9 +647,7 @@ export const pinRouter = createTRPCRouter({
   createForAdminPin: adminProcedure
     .input(createAdminPinFormSchema)
     .mutation(async ({ ctx, input }) => {
-      const { pinNumber, token, tier, multiPin, creatorId } = input;
-      // 0 means no limit.
-      const pinCollectionLimit = input.pinCollectionLimit || UNLIMITED_COLLECTIONS;
+      const { pinNumber, pinCollectionLimit, token, tier, multiPin, creatorId } = input;
 
       const creator = await ctx.db.creator.findUnique({
         where: { id: creatorId },
