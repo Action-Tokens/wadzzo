@@ -59,6 +59,8 @@ export type LocationWithConsumers = {
 const PAGE_SIZE = 10;
 
 export const createPinFormSchema = z.object({
+  /** General (OTHER), Event or Landmark: the landmark and event lists search by it. */
+  type: z.enum(PinType).default(PinType.OTHER),
   lat: z.number({ message: "Latitude is required" }).min(-90).max(90),
   lng: z.number({ message: "Longitude is required" }).min(-180).max(180),
   description: z.string(),
@@ -129,6 +131,8 @@ async function locationOrdinal(db: Db, locationId: string): Promise<number | nul
 }
 
 export const createAdminPinFormSchema = z.object({
+  /** General (OTHER), Event or Landmark: the landmark and event lists search by it. */
+  type: z.enum(PinType).default(PinType.OTHER),
   lat: z.number({ message: "Latitude is required" }).min(-90).max(90),
   lng: z.number({ message: "Longitude is required" }).min(-180).max(180),
   description: z.string(),
@@ -714,6 +718,7 @@ export const pinRouter = createTRPCRouter({
           multiPin,
           approved: true,
           layerId: layerId ?? null,
+          type: input.type,
         },
       });
       await attachTags(ctx.db, locationGroup.id, input.tags);
@@ -863,6 +868,7 @@ export const pinRouter = createTRPCRouter({
       pinRemainingLimit,
       autoCollect,
       multiPin,
+      type,
       look: lookInput,
       layerId: layerInput,
     } = input;
@@ -921,6 +927,7 @@ export const pinRouter = createTRPCRouter({
           remaining: updatedRemainingLimit,
           link: url,
           multiPin,
+          type,
           ...(look ? lookData(look) : {}),
           ...(layerId !== undefined && { layerId }),
         },

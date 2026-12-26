@@ -42,7 +42,8 @@ export const updateMapFormSchema = z.object({
   autoCollect: z.boolean(),
   multiPin: z.boolean().optional(),
   pinRemainingLimit: z.number().optional(),
-  type: z.enum(PinTypeEnum).default(PinTypeEnum.OTHER), // Added new type field
+  /** General (OTHER), Event or Landmark; left out = unchanged. */
+  type: z.enum(PinTypeEnum).optional(),
   /** New pin look; left out = unchanged. */
   look: pinLookInputSchema.optional(),
   /** New map layer (docs/layers; null = a regular pin); left out = unchanged. */

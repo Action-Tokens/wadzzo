@@ -1,4 +1,4 @@
-import { ItemPrivacy, type Db } from "@wadzzo/db";
+import { ItemPrivacy, PinType, type Db } from "@wadzzo/db";
 import { randomLocation } from "@wadzzo/geo";
 import type { PinLookInput } from "@wadzzo/schemas/pin-look";
 import { createOptimizedImage } from "@wadzzo/storage";
@@ -27,6 +27,8 @@ export type NewPinFields = {
   pinCollectionLimit: number;
   /** "public" / "private" / a subscription tier id. */
   tier?: string;
+  /** Left out = OTHER ("General"). */
+  type?: PinType;
   token?: number;
   multiPin?: boolean;
   look?: PinLookInput;
@@ -88,6 +90,7 @@ export async function newPinData(db: Db, f: NewPinFields) {
     multiPin: f.multiPin,
     approved: true,
     layerId: f.layerId ?? null,
+    type: f.type ?? PinType.OTHER,
   };
 }
 
