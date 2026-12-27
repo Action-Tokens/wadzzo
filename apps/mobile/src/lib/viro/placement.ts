@@ -13,19 +13,18 @@ import { PIN_FLOAT_HEIGHT_M } from "./coinGeometry";
  * then placed relative to that — same maths as Viro's own `gpsToArWorld`,
  * anchored to a calibration instead of a geospatial pose.
  *
- * Constants are the web scene's (ArSceneWebGL): eye height 1.6 m, true scale
- * until 15 m then eased up to 3.2× by capture range, view-only pins placed at
- * 30 m on their true bearing.
+ * Constants are the web scene's (ArSceneWebGL): eye height 1.6 m, view-only pins
+ * placed at 30 m on their true bearing.
  */
 
 export const CAMERA_HEIGHT_M = 1.6;
-export const TRUE_SCALE_UNTIL_M = 15;
-export const MAX_DISTANCE_SCALE = 3.2;
 export const VIEW_ONLY_RADIUS_M = 30;
 
 export type Calibration = {
   /** GPS fix at calibration. */
   fix: Coords;
+  /** How sure that fix was, metres. */
+  accuracy: number;
   /** Camera position in scene metres at calibration. */
   origin: { x: number; y: number; z: number };
   /** Compass heading (deg, CW from north) that scene −Z points to. */
@@ -38,9 +37,10 @@ export function yawFromForward(forward: readonly number[]) {
   return ((Math.atan2(fx, -fz) * 180) / Math.PI + 360) % 360;
 }
 
-export function calibrate(fix: Coords, cameraPos: readonly number[], cameraForward: readonly number[], compassHeading: number): Calibration {
+export function calibrate(fix: Coords & { accuracy: number }, cameraPos: readonly number[], cameraForward: readonly number[], compassHeading: number): Calibration {
   return {
     fix,
+    accuracy: fix.accuracy,
     origin: { x: cameraPos[0] ?? 0, y: cameraPos[1] ?? 0, z: cameraPos[2] ?? 0 },
     sceneNorthOffset: (compassHeading - yawFromForward(cameraForward) + 360) % 360,
   };
@@ -54,17 +54,27 @@ export function placeInScene(cal: Calibration, target: Coords): [number, number,
   return [cal.origin.x + d * Math.sin(rel), cal.origin.y - CAMERA_HEIGHT_M + PIN_FLOAT_HEIGHT_M, cal.origin.z - d * Math.cos(rel)];
 }
 
+/**
+ * The first fix can be minutes old or a rough one, and pins placed from it stand at wrong distances.
+ * So each later fix is compared with where the phone has moved to in the scene since: when the new
+ * one is clearly better, or says you are clearly somewhere else, the pins are placed again from it.
+ * Null when they are fine as they are (so they don't move at every reading). North stays as it was.
+ */
+export function placeAgain(cal: Calibration, fix: Coords & { accuracy: number }, cameraPos: readonly number[]): Calibration | null {
+  const [x = 0, , z = 0] = cameraPos;
+  const [fx, , fz] = placeInScene(cal, fix);
+  const off = Math.hypot(fx - x, fz - z);
+  const better = fix.accuracy <= cal.accuracy - 3 && off > 2;
+  const elsewhere = off > Math.max(8, fix.accuracy * 1.5);
+  if (!better && !elsewhere) return null;
+  return { ...cal, fix, accuracy: fix.accuracy, origin: { x, y: cal.origin.y, z } };
+}
+
 /** View-only mode: a far pin is drawn at 30 m along its true bearing. */
 export function viewOnlyTarget(fix: Coords, pin: Coords): Coords {
   const real = distanceMeters(fix, pin);
   if (real <= VIEW_ONLY_RADIUS_M) return pin;
   return offsetBy(fix, VIEW_ONLY_RADIUS_M, bearingDegrees(fix, pin));
-}
-
-/** Legibility scale: true size until 15 m, eased to 3.2× at capture range. */
-export function legibilityScale(rangeM: number, captureRadius: number) {
-  const over = Math.max(0, rangeM - TRUE_SCALE_UNTIL_M);
-  return Math.min(MAX_DISTANCE_SCALE, 1 + (over / (captureRadius - TRUE_SCALE_UNTIL_M)) * (MAX_DISTANCE_SCALE - 1));
 }
 
 /** Angle (deg) between the camera's forward ray and the direction to a point. */

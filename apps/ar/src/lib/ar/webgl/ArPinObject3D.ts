@@ -25,14 +25,14 @@ import { RARITY_HSL } from "./rarityColor";
  * expressed as a multiple of this, so the whole pin stays in proportion if
  * it's ever retuned again.
  */
-const PIN_RADIUS_M = 1.35;
+export const PIN_RADIUS_M = 1.35;
 const PIN_THICKNESS_M = 0.26;
 
 /**
- * How high above the ground a pin floats, in metres — roughly waist height, so
- * it sits in the frame like something you could reach out and take.
+ * How high a coin's middle is, metres: its foot just clears the ground. Lower, it was drawn below
+ * the ground, and the eye read that as standing much nearer than it does.
  */
-export const PIN_FLOAT_HEIGHT_M = 0.85;
+export const PIN_FLOAT_HEIGHT_M = 1.65;
 
 /**
  * Coin spin, radians/second. A third of bandfan's own `AR-Coin.tsx` rate
@@ -219,7 +219,9 @@ export class ArPinObject3D {
   }
 
   private addFloatingAnimation(mesh: THREE.Mesh) {
-    const phase = Math.random() * Math.PI * 2; // desynced so a cluster doesn't bob in unison
+    // Desynced so a cluster doesn't bob in unison; pins on one spot do, so their coins don't cut
+    // through each other.
+    const phase = ((this.pin.lat + this.pin.lng) * 1e6) % (Math.PI * 2);
     // `baseY` is captured lazily, on the *first tick*, rather than here —
     // this runs from the constructor, before the caller has had a chance to
     // position the mesh via `locar.add()`. Capturing `mesh.position.y`
@@ -479,6 +481,26 @@ export class ArPinObject3D {
   }
 
   // ── Per-frame ──────────────────────────────────────────────────────────
+
+  /**
+   * Hang the card just over the coin, `width` metres wide and its foot no higher than `top` metres
+   * over the coin's middle, so it's on the screen near a big coin too.
+   */
+  placeCard(width: number, top: number) {
+    if (!this.cardSprite) return;
+    const size = this.mesh.scale.x;
+    const height = width * (CARD_H / CARD_W);
+    this.cardSprite.scale.set(width / size, height / size, 1);
+    this.cardSprite.position.y = (Math.min(PIN_RADIUS_M * 1.2 * size, top) + height / 2) / size;
+  }
+
+  /** Whether the ray meets this pin's open card: reading it keeps the pin chosen. */
+  aimedAtCard(raycaster: THREE.Raycaster) {
+    if (!this.isOpen || !this.cardSprite) return false;
+    const hits: THREE.Intersection[] = [];
+    this.cardSprite.raycast(raycaster, hits);
+    return hits.length > 0;
+  }
 
   update(camera: THREE.Camera) {
     // The card is a Sprite, so three.js already faces it at the camera every

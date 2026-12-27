@@ -1,14 +1,14 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 
-import { SphMercProjection } from "./sphmerc-projection.js";
+import { LocalProjection } from "./local-projection.js";
 import * as THREE from "three";
 
 class LocationBased {
   constructor(scene, camera, options = {}) {
     this._scene = scene;
     this._camera = camera;
-    this._proj = new SphMercProjection();
+    this._proj = new LocalProjection();
     this._eventHandlers = {};
     this._lastCoords = null;
     this._gpsMinDistance = 0;

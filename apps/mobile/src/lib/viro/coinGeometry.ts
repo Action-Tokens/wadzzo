@@ -12,7 +12,11 @@ export const PIN_RADIUS_M = 1.35;
 export const PIN_THICKNESS_M = 0.26;
 /** How far the backing sits under the art: any closer and the two flicker on far pins. */
 const BACKING_GAP_M = 0.03;
-export const PIN_FLOAT_HEIGHT_M = 0.85;
+/**
+ * How high a coin's middle is, metres: its foot just clears the ground. Lower, it was drawn below
+ * the ground, and the eye read that as standing much nearer than it does.
+ */
+export const PIN_FLOAT_HEIGHT_M = 1.65;
 
 type V3 = [number, number, number];
 type V2 = [number, number];

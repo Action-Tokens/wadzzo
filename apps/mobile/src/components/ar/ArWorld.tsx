@@ -40,7 +40,10 @@ import { useDistanceUnits } from "~/lib/units";
 export type PlacedPin = {
   pin: ArPin;
   position: [number, number, number];
-  scale: number;
+  /** How wide its card hangs, metres. */
+  cardWidth: number;
+  /** Set aside while a pin behind it is shown (lib/ar/stack). */
+  aside: boolean;
   distance: number;
   capturable: boolean;
   reason: string | null;
@@ -68,10 +71,10 @@ const COIN = buildCoin();
 /** The coin's solid body first, then its art, which may be see-through. Cards come after both (ORDER). */
 const COIN_ORDER = { body: 0, art: 1 } as const;
 /**
- * Overall on-screen size of a pin (coin and card together) on top of
- * the distance-based legibility scale. Aiming uses the same factor (ar.tsx).
+ * A pin's size, times its coin's radius: the same at every distance, so a near pin looks large and a
+ * far one small, as real things do. Aiming uses the same factor (ar.tsx).
  */
-export const PIN_SIZE = 2;
+export const PIN_SIZE = 1;
 const CARD_BG = require("../../../assets/ar/card.png");
 /** Matches arBobUp/arBobDown below. */
 const BOB_M = 0.12;
@@ -275,7 +278,8 @@ const samePlaced = (
   a.placed.reason === b.placed.reason &&
   a.placed.piece === b.placed.piece &&
   a.placed.hidden === b.placed.hidden &&
-  a.placed.scale === b.placed.scale &&
+  a.placed.cardWidth === b.placed.cardWidth &&
+  a.placed.aside === b.placed.aside &&
   Math.round(a.placed.distance) === Math.round(b.placed.distance) &&
   a.placed.position.every(
     (v, i) => Math.abs(v - (b.placed.position[i] ?? 0)) < 0.01,
@@ -290,7 +294,7 @@ const PinNode = memo(function PinNode({
   focused: boolean;
   onTap: (id: string) => void;
 }) {
-  const { pin, position, scale, capturable } = placed;
+  const { pin, position, capturable } = placed;
   const face = useMemo(
     () => faceMaterial(pin, !capturable && !pin.collected, placed.faceOk),
     [pin, capturable, placed.faceOk],
@@ -298,11 +302,12 @@ const PinNode = memo(function PinNode({
   const rim = capturable || pin.collected ? `arRim_${pin.rarity}` : "arRimDead";
   const bodyMaterials = useMemo(() => ["arCoinBack", rim], [rim]);
   const artMaterials = useMemo(() => [face], [face]);
-  const s = scale * PIN_SIZE;
+  const s = PIN_SIZE;
+  const card = placed.cardWidth / (CARD_W * s);
 
   return (
     // `visible` is a native ViroNode prop its published type leaves out.
-    <ViroNode position={position} scale={[s, s, s]} {...({ visible: !placed.hidden } as object)}>
+    <ViroNode position={position} scale={[s, s, s]} {...({ visible: !placed.hidden && !placed.aside } as object)}>
       <ViroNode scale={POP_FROM} animation={POP_IN}>
         {/* Bob (outer) and spin (inner) are separate nodes so they compose. */}
         <ViroNode animation={capturable ? BOB_ON : BOB_OFF}>
@@ -337,7 +342,11 @@ const PinNode = memo(function PinNode({
         </ViroNode>
 
         {/* A hunt piece gets its card too, even in a hunt being played (owner's choice, 2026-12-24). */}
-        {focused && <Billboard placed={placed} />}
+        {focused && (
+          <ViroNode position={CARD_FOOT} scale={[card, card, card]}>
+            <Billboard placed={placed} />
+          </ViroNode>
+        )}
       </ViroNode>
     </ViroNode>
   );
@@ -394,6 +403,8 @@ const EDGE_MATERIALS = ["arPieceEdge"];
  */
 const CARD_W = 4.4;
 const CARD_H = 2.45;
+/** The bottom of the card: just over the coin. */
+const CARD_FOOT: [number, number, number] = [0, PIN_RADIUS_M + BOB_M + CARD_GAP_M, 0];
 const PAD = 0.2;
 const THUMB_W = 0.84;
 const THUMB_H = THUMB_W * (58 / 42); // the web card's 42×58 art
@@ -523,7 +534,7 @@ function Billboard({ placed }: { placed: PlacedPin }) {
 
   return (
     <ViroNode
-      position={[0, PIN_RADIUS_M + BOB_M + CARD_GAP_M + CARD_H / 2, 0]}
+      position={[0, CARD_H / 2, 0]}
       transformBehaviors={["billboardY"]}
     >
       <ViroImage

@@ -31,6 +31,7 @@
  * Untouched from the bandfan copy (down to the `@ts-nocheck` pragmas each
  * file already carries) so it stays easy to diff against the working
  * reference if either project's copy needs a fix later.
+ * One change: `local-projection.js` places things at their real distance.
  */
 import { LocationBased } from "./location-based.js";
 import { WebcamRenderer } from "./webcam-renderer.js";

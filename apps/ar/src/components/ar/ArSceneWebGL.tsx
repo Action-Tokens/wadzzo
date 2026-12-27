@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "~/lib/navigation";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -19,10 +19,18 @@ import { angleDelta } from "~/lib/ar/heading";
 import { cameraFrustum } from "~/lib/ar/projection";
 import { arView } from "~/lib/ar/view";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
+import {
+  aimedOf,
+  hidingIt,
+  nextBehind,
+  pinsUnder,
+  stackCount,
+  type Under,
+} from "@wadzzo/ar-core/ar/stack";
 import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
 import type { HuntPiece } from "~/lib/ar/hunts";
 import { findPinId } from "~/lib/ar/webgl/findPinId";
-import { ArPinObject3D, PIN_FLOAT_HEIGHT_M } from "~/lib/ar/webgl/ArPinObject3D";
+import { ArPinObject3D, PIN_FLOAT_HEIGHT_M, PIN_RADIUS_M } from "~/lib/ar/webgl/ArPinObject3D";
 import {
   ClickHandler,
   DeviceOrientationControls,
@@ -33,18 +41,8 @@ import { formatDistance } from "@wadzzo/platform/units";
 /** Eye height the camera sits at, metres — a phone held up to look through. */
 const CAMERA_HEIGHT_M = 1.6;
 
-/**
- * How much bigger a distant pin is drawn than its true size, to stay findable.
- *
- * A 1.2 m disc at 70 m subtends about a degree — perhaps fifteen pixels, too
- * small to see or tap. True scale is kept where it matters (anywhere near
- * capture range, which is where someone is actually looking at the object) and
- * eased up beyond that purely for legibility. It is a deliberate, bounded lie:
- * below `TRUE_SCALE_UNTIL_M` there is no exaggeration at all, so the depth cue
- * that sells presence stays honest exactly where it's being judged.
- */
-const TRUE_SCALE_UNTIL_M = 15;
-const MAX_DISTANCE_SCALE = 3.2;
+/** How wide a pin's card is for each metre away: most of a phone's screen, near or far. */
+const CARD_WIDTH = 0.32;
 
 /**
  * How far away a single view-only pin (`focusPinId`/`ignoreRange` mode) is
@@ -203,7 +201,21 @@ export function ArSceneWebGL({
   // view-only position — see `VIEW_ONLY_RADIUS_M`.
   const fixRef = useRef(fix);
   fixRef.current = fix;
+  const preferPinRef = useRef(preferPinId);
+  preferPinRef.current = preferPinId;
   const disposeRef = useRef<(() => void) | null>(null);
+  /** The pins under the crosshair (`pinsUnder`), and the one of them the fan stepped to. */
+  const underRef = useRef<Under[]>([]);
+  const chosenRef = useRef<string | null>(null);
+  /** The ones the fan has stepped through, with the one they started at. */
+  const seenRef = useRef(new Set<string>());
+  /** Left out of the picture while the chosen pin, behind them, is shown. */
+  const asideRef = useRef(new Set<string>());
+  const [stack, setStack] = useState({ at: 0, of: 0 });
+  const stepBehind = () => {
+    const id = nextBehind(underRef.current, seenRef.current);
+    if (id) preferredIdRef.current = id;
+  };
 
   // ── Engine setup — once, on mount ────────────────────────────────────────
   useEffect(() => {
@@ -317,9 +329,13 @@ export function ArSceneWebGL({
       const FOCUS_CLOSE_MS = 400;
 
       const onClick = () => {
-        const [hit] = clickHandler.raycast(camera, scene);
-        const pinId = findPinId(hit?.object);
-        if (pinId) preferredIdRef.current = pinId;
+        const hits = clickHandler.raycast(camera, scene) as THREE.Intersection[];
+        const pinId = findPinId(hits.find((h) => h.object.visible)?.object);
+        if (!pinId) return;
+        // Tapped again: on to the one behind it.
+        const behind =
+          pinId === openCardIdRef.current && nextBehind(underRef.current, seenRef.current);
+        preferredIdRef.current = behind || pinId;
       };
       renderer.domElement.addEventListener("click", onClick);
 
@@ -364,30 +380,33 @@ export function ArSceneWebGL({
           if (id === openCardIdRef.current) obj.open();
           else obj.close();
 
-          // Legibility scaling, applied here rather than baked into the mesh
-          // so the object keeps its true size in the world and only its
-          // *drawn* size is eased up once it's too far to make out. Distance
-          // is measured in the scene, from the camera, so it stays right as
-          // the viewer walks.
           const mesh = obj.getMesh();
+          mesh.visible = !asideRef.current.has(id);
           const range = camera.position.distanceTo(mesh.position);
-          const over = Math.max(0, range - TRUE_SCALE_UNTIL_M);
-          const scale = Math.min(
-            MAX_DISTANCE_SCALE,
-            1 + (over / (AR_CAPTURE_RADIUS - TRUE_SCALE_UNTIL_M)) * (MAX_DISTANCE_SCALE - 1),
-          );
-          mesh.scale.setScalar(scale);
+          obj.placeCard(range * CARD_WIDTH, range * 0.22);
         }
 
         renderer.render(scene, camera);
 
-        // Screen-centre raycast — "aiming is the pointer", same phrase the
-        // old scene's own doc comment used, now driven by a real camera
-        // instead of an angle threshold against a hand-tracked heading.
+        // Aiming is the pointer: the pins under the middle of the screen, nearest first. The one
+        // in front is taken, unless the fan stepped to one behind it (or came here for one).
+        const under = pinsUnder(
+          {
+            position: camera.position.toArray(),
+            forward: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray(),
+          },
+          [...pinObjectsRef.current].map(([id, o]) => ({
+            id,
+            position: o.getMesh().position.toArray(),
+            radius: PIN_RADIUS_M,
+          })),
+        );
+        underRef.current = under;
         raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        const meshes = [...pinObjectsRef.current.values()].map((o) => o.getMesh());
-        const centreHit = raycaster.intersectObjects(meshes)[0];
-        const centrePinId = findPinId(centreHit?.object);
+        const openPin = pinObjectsRef.current.get(openCardIdRef.current ?? "");
+        const centrePinId =
+          aimedOf(under, chosenRef.current ?? preferPinRef.current) ??
+          (openPin?.aimedAtCard(raycaster) ? openPin.getPin().id : null);
 
         if (centrePinId) {
           unfocusStart = null;
@@ -417,10 +436,26 @@ export function ArSceneWebGL({
           const obj = pinObjectsRef.current.get(preferredIdRef.current);
           if (obj) {
             openCardIdRef.current = preferredIdRef.current;
+            chosenRef.current = preferredIdRef.current;
+            asideRef.current.clear();
+            focusStart = null;
+            unfocusStart = null;
             setTargetPin(obj.getPin());
           }
           preferredIdRef.current = null;
         }
+
+        // Looked away, or at another pin: everything is back in the picture.
+        const open = openCardIdRef.current;
+        if (chosenRef.current && chosenRef.current !== open) {
+          chosenRef.current = null;
+          asideRef.current.clear();
+        }
+        if (chosenRef.current)
+          for (const id of hidingIt(under, chosenRef.current)) asideRef.current.add(id);
+        if (!open || !seenRef.current.has(open)) seenRef.current = new Set(open ? [open] : []);
+        const { at, of } = stackCount(under, open, seenRef.current);
+        setStack((was) => (was.at === at && was.of === of ? was : { at, of }));
 
         // Heading readout for the compass ribbon / radar — a display value
         // read off the camera's actual rotation, computed the same way
@@ -662,6 +697,19 @@ export function ArSceneWebGL({
         className="absolute inset-x-0 bottom-0 z-30 px-5"
         style={{ paddingBottom: "max(20px, var(--ar-safe-bottom))" }}
       >
+        {/* Pins behind each other. Outside the pin's own animation, so it stays put while stepping. */}
+        {placedTarget && stack.of > 1 && (
+          <button
+            onClick={stepBehind}
+            className="ar-glass font-hud text-ar-text mx-auto mb-3 flex h-9 items-center gap-2 rounded-full pr-2.5 pl-4 text-[11px] font-semibold tracking-[0.08em] uppercase"
+          >
+            <span className="text-ar-dim">
+              {stack.at} of {stack.of} here
+            </span>
+            Next
+            <ChevronRight size={15} strokeWidth={2.6} aria-hidden />
+          </button>
+        )}
         <AnimatePresence mode="wait">
           {placedTarget ? (
             /* Just the action. Everything that *describes* the pin — brand,

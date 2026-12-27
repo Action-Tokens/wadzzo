@@ -1,6 +1,6 @@
 import { ViroARSceneNavigator, type ViroCameraTransform } from "@reactvision/react-viro";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { ChevronLeft, Crosshair, Puzzle } from "lucide-react-native";
+import { ChevronLeft, ChevronRight, Crosshair, Puzzle } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from "react-native-reanimated";
@@ -32,13 +32,17 @@ import { useSession } from "~/lib/auth/session";
 import { useFollowHunt, useHuntsAround } from "~/lib/hunts/api";
 import { activeHunt, piecesInAr, pinsInCamera } from "~/lib/hunts/rules";
 import type { FanHunt } from "~/lib/hunts/types";
-import { calibrate, legibilityScale, placeInScene, viewOnlyTarget, type Calibration } from "~/lib/viro/placement";
+import { calibrate, placeAgain, placeInScene, VIEW_ONLY_RADIUS_M, viewOnlyTarget, type Calibration } from "~/lib/viro/placement";
 import { PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
 import { initialAim, pickAimed, stepAim, tapAim, type AimTarget } from "~/lib/ar/aim";
+import { hidingIt, nextBehind, pinsUnder, stackCount, type Under } from "~/lib/ar/stack";
 import { useColors } from "~/theme/theme";
 import { useDistanceUnits } from "~/lib/units";
 
 const MAX_PINS = 25;
+/** How wide a pin's card is for each metre away: most of the screen, near or far. */
+const CARD_WIDTH = 0.32;
+const NONE: readonly string[] = [];
 /**
  * Pins within this distance are placed in AR; they become capturable inside
  * AR_CAPTURE_RADIUS (75 m — also what the server enforces). The ones between
@@ -212,8 +216,20 @@ function ArSession({
   const showFocus = useCallback((id: string | null) => {
     setFocusedId((prev) => (prev === id ? prev : id));
   }, []);
+  // Pins behind each other (lib/ar/stack): the ones under the crosshair, the one stepped to, and
+  // the ones set aside so it shows.
+  const under = useRef<Under[]>([]);
+  const chosen = useRef<string | null>(null);
+  /** The ones stepped through, with the one started at. */
+  const seen = useRef(new Set<string>());
+  const [aside, setAside] = useState(NONE);
+  const [stack, setStack] = useState({ at: 0, of: 0 });
   const onPinTap = useCallback(
-    (id: string) => {
+    (tapped: string) => {
+      // Tapped again: on to the one behind it.
+      const id = (tapped === aim.current.focused && nextBehind(under.current, seen.current)) || tapped;
+      chosen.current = id;
+      setAside(hidingIt(under.current, id));
       aim.current = tapAim(aim.current, id, Date.now());
       showFocus(id);
     },
@@ -230,8 +246,23 @@ function ArSession({
     }
     const now = Date.now();
     const before = aim.current.focused;
-    aim.current = stepAim(aim.current, pickAimed(p, aimTargets.current, aim.current, preferRef.current), now);
-    if (aim.current.focused !== before) showFocus(aim.current.focused);
+    const here = pinsUnder(p, aimTargets.current);
+    under.current = here;
+    const kept = here.some((u) => u.id === chosen.current) ? chosen.current : null;
+    aim.current = stepAim(aim.current, kept ?? pickAimed(p, aimTargets.current, aim.current, preferRef.current), now);
+    const open = aim.current.focused;
+    if (open !== before) showFocus(open);
+    if (chosen.current && chosen.current !== open) {
+      // Looked away, or at another pin: everything is back in the picture.
+      chosen.current = null;
+      setAside(NONE);
+    } else if (kept) {
+      const hiding = hidingIt(here, kept);
+      setAside((was) => (hiding.every((id) => was.includes(id)) ? was : [...new Set([...was, ...hiding])]));
+    }
+    if (!open || !seen.current.has(open)) seen.current = new Set(open ? [open] : []);
+    const { at, of } = stackCount(here, open, seen.current);
+    setStack((was) => (was.at === at && was.of === of ? was : { at, of }));
     // The radar, arrows and compass redraw only when the phone really moved.
     if (now - lastPoseUpdate.current > 100 && poseMoved(useArPose.getState().pose, p)) {
       lastPoseUpdate.current = now;
@@ -260,6 +291,12 @@ function ArSession({
   useEffect(() => {
     if (!cal && tracking) doCalibrate();
   }, [cal, tracking, doCalibrate]);
+  // A better GPS reading than the one the pins were placed from: place them again (lib/viro/placement).
+  useEffect(() => {
+    const p = poseRef.current;
+    if (!fix || !p || !tracking || playingRef.current) return;
+    setCal((was) => (was && placeAgain(was, fix, p.position)) || was);
+  }, [fix, tracking]);
   // Calibrated before the pins had loaded (or before the `?pin=` one had):
   // take them once they arrive, instead of "Nothing within 200 m" until a
   // manual recalibrate. (Set while rendering, React's pattern for state
@@ -281,13 +318,10 @@ function ArSession({
   }, [pool, scenePinIds]);
   const textures = useArTextures(textureUrls);
 
-  // Each pin's position AND size are fixed when it's placed. Size used to
-  // follow your live distance, so it (and the card above it) changed in steps
-  // as you moved — the pins looked like they were jumping.
+  // Each pin stands at its real place, one size: near looks large and far small by itself.
   const placed: PlacedPin[] = useMemo(() => {
     if (!cal || !fix || !scenePinIds) return [];
     const byId = new Map(pool.map((pin) => [pin.id, pin]));
-    const origin = [cal.origin.x, cal.origin.y, cal.origin.z];
     return scenePinIds.flatMap((id) => {
       const pin = byId.get(id);
       if (!pin) return [];
@@ -297,12 +331,13 @@ function ArSession({
       const real = distanceMeters(fix, pin);
       const target = focusPinId ? viewOnlyTarget(cal.fix, pin) : pin;
       const position = placeInScene(cal, target);
-      const range = Math.hypot(position[0] - (origin[0] ?? 0), position[2] - (origin[2] ?? 0));
       const capturable = isCapturable(pin);
       return {
         pin,
         position,
-        scale: Math.round(legibilityScale(range, AR_CAPTURE_RADIUS) * 4) / 4,
+        // In steps of 5 m, so it doesn't change at every GPS reading.
+        cardWidth: Math.max(1, Math.round((focusPinId ? Math.min(real, VIEW_ONLY_RADIUS_M) : real) / 5)) * 5 * CARD_WIDTH,
+        aside: aside.includes(id),
         distance: real,
         capturable,
         reason: capturable ? null : pin.lockReason,
@@ -315,11 +350,11 @@ function ArSession({
         hidden: playing !== null || (huntOnly && !pieces.has(pin.id)),
       };
     });
-  }, [cal, fix, pool, focusPinId, scenePinIds, textures, pieces, huntOnly, playing]);
+  }, [cal, fix, pool, focusPinId, scenePinIds, textures, pieces, huntOnly, playing, aside]);
 
   // What can be aimed at (hidden pins can't): each pin's centre and how wide it is on screen.
   useEffect(() => {
-    aimTargets.current = placed.filter((p) => !p.hidden).map((p) => ({ id: p.pin.id, position: p.position, radius: PIN_RADIUS_M * p.scale * PIN_SIZE * 1.3 }));
+    aimTargets.current = placed.filter((p) => !p.hidden).map((p) => ({ id: p.pin.id, position: p.position, radius: PIN_RADIUS_M * PIN_SIZE * 1.1 }));
   }, [placed]);
 
   const target = placed.find((p) => p.pin.id === focusedId && !p.hidden) ?? null;
@@ -486,6 +521,16 @@ function ArSession({
       <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(6, insetsBottom - 6), zIndex: 30 }}>
         {/* The hunt's clue sits right above the button, in the same column. */}
         {shownHunt && <HuntClue hunt={shownHunt} fix={fix} fresh={taken?.huntId === shownHunt.id ? taken.index : null} />}
+        {/* Pins behind each other. Outside the pin's own animation, so it stays put while stepping. */}
+        {target && !capturing && stack.of > 1 && (
+          <Pressable onPress={() => onPinTap(target.pin.id)} accessibilityRole="button" accessibilityLabel={`Pin ${stack.at} of ${stack.of} here. Next`} hitSlop={8} style={{ alignSelf: "center", marginBottom: 10 }}>
+            <Glass style={{ height: 36, borderRadius: 18, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 16, paddingRight: 10 }}>
+              <Text className="font-hud text-[11px] font-semibold uppercase tracking-[0.9px] text-ar-dim">{stack.at} of {stack.of} here</Text>
+              <Text className="font-hud text-[11px] font-semibold uppercase tracking-[0.9px] text-ar-text">Next</Text>
+              <ChevronRight size={15} strokeWidth={2.6} color={c("ar-text")} />
+            </Glass>
+          </Pressable>
+        )}
         {capturing ? (
           <Animated.View key={`capturing-${capturing.id}`} style={{ alignSelf: "center" }}>
             <CollectButton pin={capturing} busy />
