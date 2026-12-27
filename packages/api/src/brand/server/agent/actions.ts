@@ -25,6 +25,7 @@ import { AnnouncementInput, EventInput, announcementData, eventData } from "../.
 import type { Db } from "@wadzzo/db";
 import { createOptimizedImage } from "@wadzzo/storage";
 import { BADWORDS } from "@wadzzo/schemas/banned-word";
+import { collectGameInput } from "@wadzzo/schemas/collect-game";
 import { pinLookInputSchema } from "@wadzzo/schemas/pin-look";
 import { MIN_HUNT_SPOTS, plainHuntMap, saveHuntSchema, submitProblems } from "@wadzzo/schemas/hunt";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
@@ -65,6 +66,7 @@ const PinDefaultsInput = z.object({
   startDate: day,
   endDate: day,
   autoCollect: z.boolean(),
+  collectGame: collectGameInput,
   pinNumber: z.number().int().min(1).max(200),
   radius: z.number().min(0).max(5000),
   collectionLimit: z.number().int().min(1).max(UNLIMITED_COLLECTIONS),
@@ -74,7 +76,10 @@ const PinDefaultsInput = z.object({
 
 export const ActionEditsInput = z.object({
   keep: z.array(z.string()).max(200).optional(),
-  defaults: PinDefaultsInput.partial().optional(),
+  // The game is checked with the rest when the pins are made.
+  defaults: PinDefaultsInput.partial()
+    .extend({ collectGame: z.string().nullable().optional() })
+    .optional(),
   draft: z.record(z.string(), z.unknown()).optional(),
   input: z.record(z.string(), z.unknown()).optional(),
 }) satisfies z.ZodType<ActionEdits>;
@@ -135,6 +140,7 @@ export async function executeAction(
         dropEveryDays: c.dropEveryDays,
         pinDurationDays: c.pinDurationDays,
         autoCollect: c.autoCollect,
+        collectGame: parse(collectGameInput, c.collectGame),
         scope: "future_drops",
       });
       return { message: `Updated hotspot “${action.hotspot.title}”.` };
@@ -235,6 +241,7 @@ async function createPins(
     autoCollect: defaults.autoCollect,
     groupingMode: defaults.grouping,
     pinNumber: defaults.pinNumber,
+    ...(defaults.collectGame && { collectGame: defaults.collectGame }),
     // The worker puts the pins in this layer (docs/layers); left out = regular.
     ...(layerId && { layerId }),
     // Plain column values: the task server writes them as they are.
@@ -292,6 +299,7 @@ async function updatePins(
   if (changes.title && (changes.title.trim().length < 3 || bad(changes.title)))
     throw badRequest("That title isn't allowed");
   const look = await lookColumnsFor(db, brand.creatorId, changes.look);
+  const collectGame = parse(collectGameInput, changes.collectGame);
   for (const url of [changes.link, changes.image])
     if (url && !/^https?:\/\//i.test(url)) throw badRequest("Links must start with http(s)://");
 
@@ -313,6 +321,7 @@ async function updatePins(
           title: changes.title?.trim(),
           description: changes.description,
           link: changes.link,
+          collectGame,
           ...(changes.image && { image: changes.image, optimizedImage }),
           startDate: changes.startDate ? start : undefined,
           endDate: changes.endDate ? end : undefined,
@@ -380,6 +389,7 @@ const HotspotDraftInput = z
     pinNumber: z.number().int().min(1).max(100),
     collectionLimit: z.number().int().min(1).max(UNLIMITED_COLLECTIONS),
     autoCollect: z.boolean(),
+    collectGame: collectGameInput,
     look: LookChoiceInput.optional(),
   })
   .refine((h) => new Date(h.endDate) > new Date(h.startDate), {
@@ -408,6 +418,7 @@ async function createHotspot(
     pinNumber: h.pinNumber,
     pinCollectionLimit: h.collectionLimit,
     autoCollect: h.autoCollect,
+    collectGame: h.collectGame,
     hotspotShape: "circle",
     geoJson: circleAround({ lat: h.lat, lng: h.lng }, h.radiusMetres),
     creatorId: brand.creatorId,
@@ -449,7 +460,11 @@ async function createHunt(
     endDate: hunt.endDate,
     spots,
     // Spot 1 is where fans begin: no extra start point (an older worker's `start` isn't used).
-    map: plainHuntMap({ lat: spots[0]!.lat, lng: spots[0]!.lng }, spots.length, text(draft.pictureOf) ?? null),
+    map: plainHuntMap(
+      { lat: spots[0]!.lat, lng: spots[0]!.lng },
+      spots.length,
+      text(draft.pictureOf) ?? null,
+    ),
     mapImage: text(draft.mapImage) ?? null,
     // Picked on the card: one of the brand's store items (checked when saved), or none.
     reward: draft.reward ?? null,

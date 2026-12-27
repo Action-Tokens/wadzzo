@@ -48,6 +48,8 @@ export interface PinOptions {
   autoCollect: boolean;
   groupingMode: "per-location" | "single-group";
   pinNumber: number;
+  /** The game fans win to collect them (docs/collect-games). Left out (older jobs too) = none. */
+  collectGame?: string | null;
   look?: PinLook;
   /** The map layer the pins go in (docs/layers). Left out (older jobs too) = regular. */
   layerId?: string;
@@ -250,6 +252,7 @@ async function createPins(job: Job): Promise<unknown> {
         multiPin: false,
         type: (base.type ?? "OTHER") as never,
         approved: true,
+        collectGame: pinOptions.collectGame ?? null,
         ...lookData(pinOptions.look),
         layerId: pinOptions.layerId ?? null,
         locations: { createMany: { data: allLocations } },
@@ -306,6 +309,7 @@ async function createPins(job: Job): Promise<unknown> {
                 multiPin: false,
                 type: (pin.type ?? "OTHER") as never,
                 approved: true,
+                collectGame: pinOptions.collectGame ?? null,
                 ...lookData(pinOptions.look),
                 layerId: pinOptions.layerId ?? null,
                 locations: { createMany: { data: locations } },

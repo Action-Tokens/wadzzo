@@ -1,8 +1,9 @@
 "use client";
 
+import { collectGameLabel } from "@wadzzo/ar-core/ar/games";
 import { pinKindChoices, pinTypeLabel } from "@wadzzo/schemas/pin-kind";
 import { format } from "date-fns";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Checkbox } from "@wadzzo/ui/components/checkbox";
 import { Input } from "@wadzzo/ui/poster/input";
@@ -17,6 +18,8 @@ import { Switch } from "@wadzzo/ui/components/switch";
 import { Textarea } from "@wadzzo/ui/poster/textarea";
 import { UNLIMITED_COLLECTIONS, type PinDefaults, type PlaceItem } from "@wadzzo/agent-contract";
 import { cn } from "@wadzzo/ui/lib/cn";
+
+import { CollectGameSelect } from "~/components/pins/collect-game-field";
 
 import { MapRow, day } from "./card-kit";
 
@@ -267,6 +270,29 @@ export function PlacePicker({
   );
 }
 
+/** "Collect game" on a card; hidden while the pins are collected automatically. */
+export function GameRow({
+  value,
+  onChange,
+  disabled,
+  className,
+}: {
+  value: string | null | undefined;
+  onChange: (game: string | null) => void;
+  disabled: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  return (
+    <div className={cn("space-y-1", className)}>
+      <span id={id} className="text-muted-foreground text-[11px] font-medium">
+        Collect game
+      </span>
+      <CollectGameSelect labelledBy={id} value={value} onChange={onChange} disabled={disabled} />
+    </div>
+  );
+}
+
 /** The settings every new pin gets; a one-line summary that opens into fields. */
 export function PinSettings({
   value,
@@ -286,7 +312,11 @@ export function PinSettings({
   const summary = [
     value.type.charAt(0) + value.type.slice(1).toLowerCase(),
     `${day(value.startDate)} – ${day(value.endDate)}${hasEvents ? " (events keep their own dates)" : ""}`,
-    value.autoCollect ? "auto-collect" : "tap to collect",
+    value.autoCollect
+      ? "auto-collect"
+      : value.collectGame
+        ? `game: ${collectGameLabel(value.collectGame)}`
+        : "tap to collect",
     `${value.pinNumber} per place`,
     value.grouping === "single-group" ? "one pin for all places" : null,
   ]
@@ -396,6 +426,14 @@ export function PinSettings({
               disabled={disabled}
             />
           </label>
+          {!value.autoCollect && (
+            <GameRow
+              className="col-span-2"
+              value={value.collectGame}
+              onChange={(g) => set("collectGame", g)}
+              disabled={disabled}
+            />
+          )}
           <label className="col-span-2 flex items-center justify-between gap-2 text-xs font-medium">
             Put every place in one pin
             <Switch

@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { CameraModeSwitch } from "~/components/ar/CameraModeSwitch";
 import { CollectButton } from "~/components/ar/CollectButton";
 import { ArRadar, CompassStrip, EdgeArrow, Reticle, type Placed } from "~/components/ar/ArScene";
+import { cn } from "@wadzzo/ui/lib/cn";
 import { ArButton } from "~/components/ui/ArButton";
 import {
   AR_CAPTURE_RADIUS,
@@ -16,6 +17,7 @@ import {
 } from "@wadzzo/ar-core/ar/geo";
 import { angleDelta } from "~/lib/ar/heading";
 import { cameraFrustum } from "~/lib/ar/projection";
+import { arView } from "~/lib/ar/view";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
 import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
 import type { HuntPiece } from "~/lib/ar/hunts";
@@ -98,6 +100,9 @@ export function ArSceneWebGL({
   pins,
   fix,
   onCapture,
+  won,
+  busyPinId,
+  paused = false,
   videoEl,
   videoElement,
   focusPinId,
@@ -110,6 +115,12 @@ export function ArSceneWebGL({
   pieces?: Map<string, HuntPiece>;
   fix: GeoFix | null;
   onCapture: (pin: ArPin) => void;
+  /** Pins whose game is won but whose collect didn't go through: they're tried again, not replayed. */
+  won?: ReadonlySet<string>;
+  /** The pin being collected right now. */
+  busyPinId?: string | null;
+  /** A collect game is over the scene: stop drawing, so the phone runs one 3D scene, not two. */
+  paused?: boolean;
   /**
    * The camera feed, rendered as an ordinary DOM `<video>` *behind* the
    * transparent WebGL canvas — not sampled into a texture inside it.
@@ -151,6 +162,10 @@ export function ArSceneWebGL({
 }) {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   const [heading, setHeading] = useState(0);
   const [targetPin, setTargetPin] = useState<ArPin | null>(null);
@@ -308,7 +323,21 @@ export function ArSceneWebGL({
       };
       renderer.domElement.addEventListener("click", onClick);
 
+      const readView = () => {
+        // Empty until the first motion event (and for good on a computer).
+        const motion = deviceOrientationControls.deviceOrientation as { beta?: number | null };
+        if (motion.beta == null) return null;
+        deviceOrientationControls.update();
+        return {
+          forward: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray(),
+          up: new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).toArray(),
+          fov: camera.fov,
+        };
+      };
+      arView.read = readView;
+
       renderer.setAnimationLoop(() => {
+        if (pausedRef.current) return;
         deviceOrientationControls.update();
 
         for (const [id, obj] of pinObjectsRef.current) {
@@ -405,6 +434,7 @@ export function ArSceneWebGL({
 
       disposeRef.current = () => {
         disposed = true;
+        if (arView.read === readView) arView.read = () => null;
         renderer.setAnimationLoop(null);
         window.removeEventListener("resize", handleResize);
         window.removeEventListener("orientationchange", handleResize);
@@ -496,7 +526,7 @@ export function ArSceneWebGL({
 
       // Height is absolute ground-relative, not camera-relative: the pin hangs
       // `PIN_FLOAT_HEIGHT_M` above the pavement and stays there, which is what
-      // lets its shadow sit on the ground and what makes crouching or raising
+      // makes crouching or raising
       // the phone change your view of it rather than move it.
       locar.add(obj.getMesh(), lng, lat, PIN_FLOAT_HEIGHT_M);
       existing.set(pin.id, obj);
@@ -581,7 +611,11 @@ export function ArSceneWebGL({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full touch-none overflow-hidden bg-black select-none"
+      className={cn(
+        "relative h-full w-full touch-none overflow-hidden bg-black select-none",
+        // The game is played over the live camera: only the camera stays while it is.
+        paused && "[&>*:not(video)]:invisible!",
+      )}
     >
       {/* The camera feed. Layer 0 — the WebGL canvas is appended above it at
           z-10, and every HUD element sits above that again. */}
@@ -648,6 +682,9 @@ export function ArSceneWebGL({
               {capturable ? (
                 <CollectButton
                   title={placedTarget.pin.title}
+                  verb={placedTarget.pin.game?.verb}
+                  retry={won?.has(placedTarget.pin.id)}
+                  busy={busyPinId === placedTarget.pin.id}
                   onClick={() => onCapture(placedTarget.pin)}
                 />
               ) : (

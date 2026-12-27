@@ -19,6 +19,7 @@ import { createHotspotFormSchema } from "@wadzzo/schemas/hotspot";
 import { updateMapFormSchema } from "@wadzzo/schemas/pin-edit";
 import { columnsToLook, pinLookInputSchema } from "@wadzzo/schemas/pin-look";
 import { checkLayer, LAYER_REF_SELECT } from "../../../shared/layers";
+import { collectGameInput } from "@wadzzo/schemas/collect-game";
 import { layerIdInput } from "@wadzzo/schemas/layer";
 import { lookColumnsFor, lookData } from "../../server/pin-look";
 import { attachTags, newPinData, PAGE_ASSET_NUM } from "../../server/pin-create";
@@ -78,6 +79,8 @@ export const createPinFormSchema = z.object({
     .transform((date) => new Date(date.setHours(23, 59, 59, 999))),
   url: z.url().optional(),
   autoCollect: z.boolean(),
+  /** The game fans collect it with in AR (docs/collect-games); null = no game. */
+  collectGame: collectGameInput,
   token: z.number().optional(),
   tokenAmount: z.number().nonnegative().optional(),
   pinNumber: z.number().nonnegative().min(1),
@@ -154,6 +157,8 @@ export const createAdminPinFormSchema = z.object({
   ),
   url: z.url().optional(),
   autoCollect: z.boolean(),
+  /** The game fans collect it with in AR (docs/collect-games); null = no game. */
+  collectGame: collectGameInput,
   token: z.number().optional(),
   tokenAmount: z.number().nonnegative().optional(),
   pinNumber: z.number().nonnegative().min(1),
@@ -283,6 +288,7 @@ export const pinRouter = createTRPCRouter({
           pinCollectionLimit: input.pinCollectionLimit,
           autoCollect: input.autoCollect,
           multiPin: input.multiPin,
+          collectGame: input.collectGame,
           hotspotShape: input.hotspotShape,
           geoJson: input.geoJson,
           token: input.token,
@@ -423,6 +429,7 @@ export const pinRouter = createTRPCRouter({
         markerImageFit: true,
         markerAutoBadge: true,
         layerId: true,
+        collectGame: true,
       },
     });
     if (!h) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Hotspot not found" });
@@ -488,6 +495,8 @@ export const pinRouter = createTRPCRouter({
         pinDurationDays: z.number().int().min(1).optional(),
         autoCollect: z.boolean().optional(),
         multiPin: z.boolean().optional(),
+        /** The game (null = no game); left out = unchanged. */
+        collectGame: collectGameInput,
         /** New pin look for every drop; left out = unchanged. */
         look: pinLookInputSchema.optional(),
         /** New map layer for the hotspot and every drop (null = regular); left out = unchanged. */
@@ -716,6 +725,7 @@ export const pinRouter = createTRPCRouter({
           privacy,
           remaining: pinCollectionLimit,
           multiPin,
+          collectGame: input.collectGame ?? null,
           approved: true,
           layerId: layerId ?? null,
           type: input.type,
@@ -792,6 +802,7 @@ export const pinRouter = createTRPCRouter({
       url: pin.locationGroup?.link,
       pinCollectionLimit: pin.locationGroup?.limit,
       pinNumber: pin.locationGroup?._count.locations,
+      collectGame: pin.locationGroup?.collectGame ?? null,
       autoCollect: pin.autoCollect,
       lat: pin.latitude,
       lng: pin.longitude,
@@ -842,6 +853,7 @@ export const pinRouter = createTRPCRouter({
       limit: g.limit,
       remaining: g.remaining,
       multiPin: g.multiPin,
+      collectGame: g.collectGame,
       autoCollect: pin.autoCollect,
       lat: pin.latitude,
       lng: pin.longitude,
@@ -868,6 +880,7 @@ export const pinRouter = createTRPCRouter({
       pinRemainingLimit,
       autoCollect,
       multiPin,
+      collectGame,
       type,
       look: lookInput,
       layerId: layerInput,
@@ -927,6 +940,7 @@ export const pinRouter = createTRPCRouter({
           remaining: updatedRemainingLimit,
           link: url,
           multiPin,
+          collectGame,
           type,
           ...(look ? lookData(look) : {}),
           ...(layerId !== undefined && { layerId }),

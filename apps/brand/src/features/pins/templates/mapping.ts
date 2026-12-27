@@ -1,4 +1,5 @@
 import { UNLIMITED_COLLECTIONS } from "@wadzzo/agent-contract";
+import type { CollectGameChoice } from "@wadzzo/ar-core/ar/games";
 import { PinType } from "@wadzzo/db";
 import type { DrawShape, StoredFeature } from "@wadzzo/geo/map-geometry";
 import {
@@ -62,6 +63,8 @@ export type PinFormLike = {
   tier?: string;
   token?: number;
   multiPin?: boolean;
+  /** null = no game (a template leaves it out). */
+  collectGame?: CollectGameChoice | null;
   tags?: string[];
   startDate?: Date;
   endDate?: Date;
@@ -94,6 +97,7 @@ export function pinFormToTemplate(
     tier: text(v.tier),
     token: int(v.token, -1_000),
     multiPin: typeof v.multiPin === "boolean" ? v.multiPin : undefined,
+    collectGame: v.collectGame ?? undefined,
     tags: v.tags?.length ? v.tags.slice(0, 50) : undefined,
     // A landmark never expires: it keeps no run length (and opens 100 years long).
     durationMinutes: isLandmark(v.type)
@@ -142,6 +146,7 @@ export function templateToPinForm(
       tier: d.tier,
       token: d.token,
       multiPin: d.multiPin,
+      collectGame: d.collectGame ?? null,
       tags: d.tags,
       lat: where?.lat,
       lng: where?.lng,
@@ -184,6 +189,7 @@ export function hotspotFormToTemplate(
     tier: text(v.tier),
     token: int(v.token, -1_000),
     multiPin: typeof v.multiPin === "boolean" ? v.multiPin : undefined,
+    collectGame: v.collectGame ?? undefined,
     dropEveryDays: int(v.dropEveryDays, 1),
     pinDurationDays: int(v.pinDurationDays, 1),
     scheduleDays:
@@ -217,6 +223,7 @@ export function templateToHotspotForm(
       tier: d.tier,
       token: d.token,
       multiPin: d.multiPin,
+      collectGame: d.collectGame ?? null,
       dropEveryDays: d.dropEveryDays,
       pinDurationDays: d.pinDurationDays,
       hotspotStartDate: dates?.start,

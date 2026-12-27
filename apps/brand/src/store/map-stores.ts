@@ -174,6 +174,7 @@ export type IPin = {
   token?: number;
   type?: PinType;
   multiPin?: boolean;
+  collectGame?: string | null;
   pinNumber?: number;
   radius?: number;
 };

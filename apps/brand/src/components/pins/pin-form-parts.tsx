@@ -31,6 +31,7 @@ import { useCreatorStorageAcc } from "~/lib/state/wallet/stellar-balances";
 import { api } from "~/utils/api";
 import { useFormCard } from "~/ui/form-card";
 import { BADWORDS } from "@wadzzo/schemas/banned-word";
+import { collectGameInput } from "@wadzzo/schemas/collect-game";
 import { PinType } from "@wadzzo/db";
 import {
   Select,
@@ -113,6 +114,7 @@ export const createPinFormSchema = z.object({
     .min(1, "Collection limit must be greater than 0"),
   tier: z.string().optional(),
   multiPin: z.boolean().default(false),
+  collectGame: collectGameInput,
   type: z.enum(PinType).default(PinType.OTHER),
   tags: z.array(z.string()).default([]),
   /** The map layer (docs/layers); null = a regular pin. */

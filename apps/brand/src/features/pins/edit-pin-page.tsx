@@ -1,5 +1,7 @@
 "use client";
 
+import { CollectGameField } from "~/components/pins/collect-game-field";
+import { collectGameSchema } from "@wadzzo/schemas/collect-game";
 import { useEffect, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -128,6 +130,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
       lng: pin.lng,
       autoCollect: pin.autoCollect,
       multiPin: pin.multiPin,
+      collectGame: collectGameSchema.nullable().catch(null).parse(pin.collectGame),
       pinRemainingLimit: pin.remaining,
       // A hotspot's drop follows its hotspot's layer: edited on the hotspot, not here.
       layerId: pin.hotspotId ? undefined : pin.layerId,
@@ -372,6 +375,7 @@ function EditPinForm({ pin }: { pin: Pin }) {
               </label>
             ))}
           </div>
+          {!values.autoCollect && <CollectGameField />}
         </FormSection>
 
         <FormSection title="Schedule" icon={Calendar} tab="schedule">

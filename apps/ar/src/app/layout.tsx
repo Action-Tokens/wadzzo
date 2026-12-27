@@ -4,10 +4,10 @@ import "~/styles/globals.css";
 import "~/styles/arcade.css";
 import "~/styles/platform-theme.css";
 
-import { HolidayEffects } from "@wadzzo/ui/components/holiday-effects";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { SiteHolidayEffects } from "~/components/SiteHolidayEffects";
 import { bodyFontVariables, fontVariables } from "~/lib/fonts";
 import { TRPCReactProvider } from "~/trpc/provider";
 import { platformBranding } from "@wadzzo/platform/branding";
@@ -95,7 +95,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <TRPCReactProvider>
           <div className={fontVariables}>{children}</div>
         </TRPCReactProvider>
-        <HolidayEffects />
+        <SiteHolidayEffects />
       </body>
     </html>
   );

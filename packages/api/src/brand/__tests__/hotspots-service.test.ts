@@ -72,6 +72,15 @@ describe("create", () => {
     expect(first.locations.createMany.data).toHaveLength(3);
   });
 
+  it("gives the hotspot and its first drop the picked collect game", async () => {
+    const db = makeDb();
+    await hotspots(db as never).create("BRAND_A", { ...base, collectGame: "plinko" });
+    expect(db.hotspot.create.mock.calls[0]![0].data).toMatchObject({
+      collectGame: "plinko",
+      locationGroups: { create: { collectGame: "plinko" } },
+    });
+  });
+
   it("keeps the first drop hidden, dated for the start, when the hotspot starts later", async () => {
     const db = makeDb();
     const start = new Date(NOW.getTime() + 5 * 86_400_000);
@@ -232,6 +241,15 @@ describe("update", () => {
       hotspotEndDate: "2026-12-10T00:00:00.000Z",
     });
     expect(db.hotspot.update).toHaveBeenCalled();
+  });
+
+  it("changes the collect game on the hotspot and on the drops in scope", async () => {
+    const db = makeDb(started);
+    await hotspots(db as never).update("BRAND_A", "h1", { collectGame: "safe" });
+    expect(db.hotspot.update.mock.calls[0]![0].data).toMatchObject({ collectGame: "safe" });
+    expect(db.locationGroup.updateMany.mock.calls[0]![0].data).toMatchObject({
+      collectGame: "safe",
+    });
   });
 
   it("moves the hotspot and every drop to a new map layer", async () => {

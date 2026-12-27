@@ -2,6 +2,7 @@ import { PinType as PinTypeEnum } from "@wadzzo/db";
 import { z } from "zod";
 
 import { BADWORDS } from "./banned-word";
+import { collectGameInput } from "./collect-game";
 import { layerIdInput } from "./layer";
 import { pinLookInputSchema } from "./pin-look";
 
@@ -40,6 +41,8 @@ export const updateMapFormSchema = z.object({
     .optional(),
   url: z.url().optional(),
   autoCollect: z.boolean(),
+  /** The game fans collect it with in AR (null = no game); left out = unchanged. */
+  collectGame: collectGameInput,
   multiPin: z.boolean().optional(),
   pinRemainingLimit: z.number().optional(),
   /** General (OTHER), Event or Landmark; left out = unchanged. */

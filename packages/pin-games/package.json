@@ -1,0 +1,25 @@
+{
+  "name": "@wadzzo/pin-games",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The short 3D games fans play to collect a pin in AR (docs/collect-games). Browser only: three.js and the DOM, no React. The AR site runs them, the phone app opens them from the AR site, and the brand portal lets a brand try one.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@wadzzo/ar-core": "workspace:*",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@types/three": "catalog:",
+    "@wadzzo/eslint-config": "workspace:*",
+    "@wadzzo/tsconfig": "workspace:*",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

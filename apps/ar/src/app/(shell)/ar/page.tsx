@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArPermissionGate, type PermState } from "~/components/ar/ArPermissionGate";
 import { ArSceneWebGL } from "~/components/ar/ArSceneWebGL";
 import { HuntOverlay } from "~/components/ar/HuntOverlay";
+import { PinGame } from "~/components/ar/PinGame";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
 import { HuntCompleteSheet } from "~/components/hunts/HuntCompleteSheet";
 import { AppShell } from "~/components/shell/AppShell";
@@ -72,11 +73,22 @@ export default function ArScreen() {
   const focusPinId = typeof urlQuery.pin === "string" ? urlQuery.pin : undefined;
   const preferPinId = typeof urlQuery.target === "string" ? urlQuery.target : undefined;
 
+  // Held or dragged on, the camera view must never select words (styles/globals.css).
+  useEffect(() => {
+    const page = document.documentElement;
+    page.classList.add("ar-live");
+    return () => page.classList.remove("ar-live");
+  }, []);
+
   const [entered, setEntered] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [celebrating, setCelebrating] = useState<ArPin | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  /** The pin whose collect game is on screen (docs/collect-games). */
+  const [playing, setPlaying] = useState<ArPin | null>(null);
+  /** Pins whose game is won but not collected yet: a failed collect is retried, never replayed. */
+  const [won, setWon] = useState<ReadonlySet<string>>(() => new Set());
 
   const { fix, status: geoStatus } = useGeolocation();
   const camera = useCamera({ enabled: entered });
@@ -261,10 +273,11 @@ export default function ArScreen() {
    * get — the server can still refuse for range, eligibility or stock, and
    * those refusals are exactly the ones worth reading.
    */
-  const handleCapture = useCallback(
+  const collect = useCallback(
     (pin: ArPin) => {
-      if (!requireAuth("ar")) return;
+      if (!requireAuth("ar")) return setPlaying(null);
       if (!fix) {
+        setPlaying(null);
         setCaptureError("Waiting for a location fix before capturing.");
         return;
       }
@@ -274,6 +287,12 @@ export default function ArScreen() {
         {
           onSuccess: () => {
             feedback.captured(pin.rarity);
+            // Collected: nothing left to try again.
+            setWon((prev) => {
+              const next = new Set(prev);
+              next.delete(pin.id);
+              return next;
+            });
             const hunt = hunts.find((h) => h.spots.some((s) => s.pinId === pin.id));
             const spot = hunt?.spots.find((s) => s.pinId === pin.id);
             if (!hunt || !spot) return setCelebrating(pin);
@@ -283,10 +302,29 @@ export default function ArScreen() {
             void utils.hunts.invalidate();
           },
           onError: (err) => setCaptureError(err.message),
+          // A game stays up, showing the pin it won, until the server has answered.
+          onSettled: () => setPlaying(null),
         },
       );
     },
     [requireAuth, fix, collectPin, feedback, hunts, utils],
+  );
+
+  /** The button: opens the pin's game first. A hunt's piece, or a pin already won, goes straight on. */
+  const handleCapture = useCallback(
+    (pin: ArPin) => {
+      if (collectPin.isPending) return;
+      if (!pin.game || won.has(pin.id)) return collect(pin);
+      // Checked before the game, so nobody plays for a pin they can't take.
+      if (!requireAuth("ar")) return;
+      if (!fix) {
+        setCaptureError("Waiting for a location fix before capturing.");
+        return;
+      }
+      setCaptureError(null);
+      setPlaying(pin);
+    },
+    [collectPin.isPending, collect, won, requireAuth, fix],
   );
 
   if (!entered) {
@@ -309,6 +347,9 @@ export default function ArScreen() {
         pieces={pieces}
         fix={fix}
         onCapture={handleCapture}
+        won={won}
+        busyPinId={collectPin.isPending ? collectPin.variables.locationId : null}
+        paused={playing !== null}
         videoElement={camera.videoNode}
         focusPinId={focusPinId}
         ignoreRange={Boolean(focusPinId)}
@@ -337,6 +378,22 @@ export default function ArScreen() {
         />
       )}
       {finished && <HuntCompleteSheet hunt={finished} open onClose={() => setFinishedId(null)} />}
+
+      {playing && (
+        <PinGame
+          key={playing.id}
+          pin={playing}
+          onWin={() => {
+            setWon((prev) => new Set(prev).add(playing.id));
+            collect(playing);
+          }}
+          onClose={() => setPlaying(null)}
+          onFailed={() => {
+            setPlaying(null);
+            setCaptureError("Couldn't open the game. Check your connection and try again.");
+          }}
+        />
+      )}
 
       {/* Why a capture was refused — range, eligibility, or stock. Sits above
           the scene because the reticle is where the viewer is looking when it

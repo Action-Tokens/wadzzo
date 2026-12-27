@@ -369,3 +369,18 @@
     animation-iteration-count: infinite;
   }
 }
+
+/* The camera view is held, dragged and tapped: a phone must not select its words, or offer to copy
+   them. Fields (sign-in) still work as usual. */
+html.ar-live,
+html.ar-live *:not(input):not(textarea) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+html.ar-live input,
+html.ar-live textarea {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}

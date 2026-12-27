@@ -1,23 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { Check, Lock, Zap } from "lucide-react-native";
-import { memo, useEffect, type ReactNode } from "react";
+import { memo } from "react";
 import { Pressable, View } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
+import Animated, { useAnimatedStyle, withSpring } from "react-native-reanimated";
 
-import { PulseRing } from "~/components/ui/PulseDot";
 import { Text } from "~/components/ui/Text";
 import { pinStatus } from "~/lib/ar/rarity";
 import { usePinImage } from "~/lib/ar/pinImage";
 import type { ArPin } from "~/lib/ar/types";
-import { useDecorativeMotion } from "~/lib/motion";
 import { useColors } from "~/theme/theme";
 
 import { DEFAULT_PIN_PATH, PinGlyph } from "./PinGlyph";
@@ -26,7 +16,7 @@ import { DEFAULT_PIN_PATH, PinGlyph } from "./PinGlyph";
  * Port of the web's PinMarker: the brand's chosen shape (circle, star, their
  * own outline…) carrying its image or colour, with a rarity ring, stem and
  * ground shadow. The look comes resolved from the server (`pin.look`). Four states readable at a glance —
- * in range + claimable (full colour, sonar, floating), out of range (dimmed,
+ * in range + claimable (full colour, raised), out of range (dimmed,
  * grounded), collected (desaturated, gold tick), locked/dead (flattened).
  *
  * Auto-collect pins can carry a ⚡ badge — the brand decides (`look.autoBadge`).
@@ -68,12 +58,8 @@ export const PinMarker = memo(function PinMarker({ pin, selected, inRange, onSel
           backgroundColor: floating ? "rgba(0,0,0,0.3)" : "rgba(0,0,0,0.45)",
         }}
       />
-      <Lift floating={floating}>
-        {floating && (
-          <View style={{ position: "absolute", width: 42, height: 42, alignItems: "center", justifyContent: "center" }}>
-            <PulseRing color={ring} size={42} />
-          </View>
-        )}
+      {/* In range: raised off its shadow. Nothing on a pin moves by itself, since dozens can be in reach. */}
+      <View style={floating ? { transform: [{ translateY: -4 }] } : undefined}>
         <Animated.View
           style={[
             scale,
@@ -116,32 +102,10 @@ export const PinMarker = memo(function PinMarker({ pin, selected, inRange, onSel
         </Animated.View>
         {/* Stem — a teardrop stands on its own tip. */}
         {!standsOnTip && <LinearGradient colors={[ring, ringA(0)]} style={{ position: "absolute", bottom: -5, left: 20, width: 2, height: 9, borderRadius: 1, opacity: dead ? 0.3 : 0.85 }} />}
-      </Lift>
+      </View>
     </Pressable>
   );
 });
-
-/**
- * The bob. Only in-range pins render the animated version, so only they
- * subscribe to screen focus — otherwise every one of the ~80 pins re-rendered
- * whenever you switched tabs.
- */
-function Lift({ floating, children }: { floating: boolean; children: ReactNode }) {
-  if (!floating) return <View>{children}</View>;
-  return <Bob>{children}</Bob>;
-}
-
-function Bob({ children }: { children: ReactNode }) {
-  const motion = useDecorativeMotion();
-  const y = useSharedValue(0);
-  useEffect(() => {
-    if (motion) {
-      y.value = withRepeat(withSequence(withTiming(-5, { duration: 1400, easing: Easing.inOut(Easing.ease) }), withTiming(0, { duration: 1400, easing: Easing.inOut(Easing.ease) })), -1);
-    } else y.value = withTiming(0);
-  }, [motion, y]);
-  const lift = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
-  return <Animated.View style={lift}>{children}</Animated.View>;
-}
 
 function CornerFlag({ bg, fg, Icon, border }: { bg: string; fg: string; Icon: typeof Check; border?: string }) {
   return (

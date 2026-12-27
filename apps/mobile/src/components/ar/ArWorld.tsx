@@ -64,9 +64,9 @@ export type ArWorldProps = {
   onPinTap: (id: string) => void;
 };
 
-// 32 segments reads as round at AR sizes and is a third lighter than 48 —
-// each coin's mesh is sent to the native side separately.
-const COIN = buildCoin(32);
+const COIN = buildCoin();
+/** The coin's solid body first, then its art, which may be see-through. Cards come after both (ORDER). */
+const COIN_ORDER = { body: 0, art: 1 } as const;
 /**
  * Overall on-screen size of a pin (coin and card together) on top of
  * the distance-based legibility scale. Aiming uses the same factor (ar.tsx).
@@ -91,6 +91,8 @@ function registerStatic() {
   if (registered) return;
   registered = true;
   ViroMaterials.createMaterials({
+    // Behind a see-through logo: the same dark as the coin in the collect games.
+    arCoinBack: { diffuseColor: "#0b0f0d", lightingModel: "Constant" },
     arRimDead: {
       diffuseColor: "#5E6660",
       lightingModel: "Blinn",
@@ -294,6 +296,8 @@ const PinNode = memo(function PinNode({
     [pin, capturable, placed.faceOk],
   );
   const rim = capturable || pin.collected ? `arRim_${pin.rarity}` : "arRimDead";
+  const bodyMaterials = useMemo(() => ["arCoinBack", rim], [rim]);
+  const artMaterials = useMemo(() => [face], [face]);
   const s = scale * PIN_SIZE;
 
   return (
@@ -310,14 +314,23 @@ const PinNode = memo(function PinNode({
               onClick={() => onTap(pin.id)}
             >
               <ViroGeometry
-                vertices={COIN.vertices}
-                normals={COIN.normals}
-                texcoords={COIN.texcoords}
-                // One index list per geometry element (faces, rim), each drawn with
+                vertices={COIN.body.vertices}
+                normals={COIN.body.normals}
+                texcoords={COIN.body.texcoords}
+                // One index list per geometry element (backing, rim), each drawn with
                 // the matching entry in `materials`. The published type models a
                 // single element of triangles; the native side takes elements.
-                triangleIndices={COIN.triangleIndices as never}
-                materials={[face, rim]}
+                triangleIndices={COIN.body.triangleIndices as never}
+                materials={bodyMaterials}
+                {...({ renderingOrder: COIN_ORDER.body } as object)}
+              />
+              <ViroGeometry
+                vertices={COIN.faces.vertices}
+                normals={COIN.faces.normals}
+                texcoords={COIN.faces.texcoords}
+                triangleIndices={COIN.faces.triangleIndices as never}
+                materials={artMaterials}
+                {...({ renderingOrder: COIN_ORDER.art } as object)}
               />
             </ViroNode>
           )}

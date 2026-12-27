@@ -27,10 +27,12 @@ import {
   useReducedMotion,
   useSharedValue,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "~/components/ui/Text";
+import { useAmbientMotion } from "~/lib/motion";
 import {
   newYearGreetingYear,
   useHolidayPreference,
@@ -54,21 +56,41 @@ import { palettes, type Rgb } from "~/theme/tokens";
  *   close it), fireworks in the app's green and gold bursting around it, and gold glints.
  *
  * Nothing takes a touch except the greeting's close button. Hidden in the camera screens (AR,
- * scan, murals) and while the boot sequence plays; reduced motion keeps only still lights or the
- * greeting. Physics runs on the UI thread and paints one Skia picture a frame, like Confetti.
+ * scan, murals) and while the boot sequence plays; the map, reduced motion and Low Power Mode keep
+ * only still lights or the greeting. Physics runs on the UI thread and paints one Skia picture a frame, like Confetti.
  */
 
 /** Screens where the camera is the point: no decoration over them. */
 const HIDDEN_ON = ["/ar", "/scan", "/murals"];
+/** The map is busy enough: the decoration is there but holds still. */
+const STILL_ON = ["/map"];
 
 export function HolidayEffects({ paused = false }: { paused?: boolean }) {
   const theme = useSeasonalTheme();
   const enabled = useHolidayPreference((s) => s.enabled);
   const pathname = usePathname();
   const reduced = useReducedMotion();
+  const motion = useAmbientMotion();
   if (paused || !enabled || !theme) return null;
   if (HIDDEN_ON.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return null;
-  return theme === "newYear" ? <NewYear reduced={reduced} /> : <Christmas reduced={reduced} />;
+  const still = reduced || !motion || STILL_ON.includes(pathname);
+  // The key starts a fresh one when it goes from still to moving: a still one runs nothing at all.
+  return theme === "newYear" ? (
+    <NewYear key={String(still)} reduced={still} />
+  ) : (
+    <Christmas key={String(still)} reduced={still} />
+  );
+}
+
+/** Frees a frame's drawing tools at once: left to the garbage collector they pile up, 1 MB counted for each recorder. */
+function finishFrame(rec: ReturnType<typeof Skia.PictureRecorder>, frames: SkPicture[]) {
+  "worklet";
+  const next = rec.finishRecordingAsPicture();
+  rec.dispose();
+  frames.push(next);
+  // The last two may still be on their way to the screen.
+  if (frames.length > 3) frames.shift()!.dispose();
+  return next;
 }
 
 /* ── Colours ────────────────────────────────────────────────────────────── */
@@ -161,15 +183,16 @@ type Gift = {
 /** Drawing tools made once on the UI thread and kept: new paints and blurs every frame cost heat. */
 type Kit = {
   flake: SkPaint;
+  lights: Lights;
   crystal: SkPaint;
   crystalPath: ReturnType<typeof crystalPath>;
   gift: SkPaint;
   /** Blurred flakes, by size (to a tenth of a point). */
   blurs: Record<number, ReturnType<typeof Skia.MaskFilter.MakeBlur>>;
 };
-type Sim = { flakes: Flake[]; gifts: Gift[]; time: number; nextGift: number; wait: number; kit: Kit | null };
-/** The snow is drawn at most this often (the screen itself may run at 60 or 120 Hz). */
-const SNOW_FRAME_S = 1 / 30;
+type Sim = { flakes: Flake[]; gifts: Gift[]; time: number; nextGift: number; wait: number; kit: Kit | null; frames: SkPicture[] };
+/** The decoration is drawn at most this often (the screen itself may run at 60 or 120 Hz). */
+const FRAME_S = 1 / 20;
 
 // Lazily loaded so nothing is parsed outside the season.
 let sleigh: ReturnType<typeof Skia.Skottie.Make> | null = null;
@@ -187,7 +210,7 @@ function Christmas({ reduced }: { reduced: boolean }) {
   const insets = useSafeAreaInsets();
   const tone = useTone();
   const picture = useSharedValue<SkPicture>(EMPTY);
-  const sim = useSharedValue<Sim>({ flakes: [], gifts: [], time: 0, nextGift: 0, wait: 0, kit: null });
+  const sim = useSharedValue<Sim>({ flakes: [], gifts: [], time: 0, nextGift: 0, wait: 0, kit: null, frames: [] });
   const santaX = useSharedValue(-SANTA_WIDTH * 2);
   const flying = useSharedValue(false);
   const [flight, setFlight] = useState(0);
@@ -219,16 +242,11 @@ function Christmas({ reduced }: { reduced: boolean }) {
     };
   }, [animation, width, flying, santaX]);
 
-  // The sleigh's own animation, looping while it flies.
-  const fps = animation?.fps() ?? 24;
-  const frames = Math.max(1, Math.round((animation?.duration() ?? 1) * fps));
-  const clock = useClock();
-  const santaFrame = useDerivedValue(() => ((clock.value / 1000) * fps) % frames);
-  const santaTransform = useDerivedValue(() => [
-    { translateX: santaX.value },
-    { translateY: santaTop },
-    { scale },
-  ]);
+  /** Reduced: the lights once, and nothing running. */
+  const lights = useMemo(
+    () => (reduced ? createPicture((canvas) => drawLights(canvas, makeLights(), width, lightsTop, 0, true)) : null),
+    [reduced, width, lightsTop],
+  );
 
   const brand = tone.brand;
   const soft = tone.soft;
@@ -237,11 +255,9 @@ function Christmas({ reduced }: { reduced: boolean }) {
   useFrameCallback((info) => {
     "worklet";
     const state = sim.value;
-    // Reduced motion: the lights are drawn once, still.
-    if (reduced && state.time > 0) return;
-    // 30 frames a second is smooth for snow and twinkling, and a fraction of the work at 120 Hz.
+    // 20 frames a second is enough for slow snow and twinkling, and a fraction of the work at 120 Hz.
     state.wait += (info.timeSincePreviousFrame ?? 16) / 1000;
-    if (state.time > 0 && state.wait < SNOW_FRAME_S) return;
+    if (state.time > 0 && state.wait < FRAME_S) return;
     const dt = Math.min(0.1, state.wait);
     state.wait = 0;
     state.time += dt;
@@ -254,102 +270,122 @@ function Christmas({ reduced }: { reduced: boolean }) {
       flake.setAntiAlias(true);
       const gift = Skia.Paint();
       gift.setAntiAlias(true);
-      state.kit = { flake, crystal, crystalPath: crystalPath(), gift, blurs: {} };
+      state.kit = { flake, lights: makeLights(), crystal, crystalPath: crystalPath(), gift, blurs: {} };
     }
     const kit = state.kit;
 
-    if (!reduced && state.flakes.length === 0) {
-      const count = Math.round(Math.min(24, Math.max(10, (width * height) / 40000)));
+    if (state.flakes.length === 0) {
+      const count = Math.round(Math.min(12, Math.max(6, (width * height) / 60000)));
       for (let i = 0; i < count; i++) state.flakes.push(spawnFlake(width, height, true));
     }
 
     const rec = Skia.PictureRecorder();
     const canvas = rec.beginRecording(Skia.XYWHRect(0, 0, width, height));
 
-    drawLights(canvas, width, lightsTop, state.time, reduced);
+    drawLights(canvas, kit.lights, width, lightsTop, state.time, false);
 
-    if (!reduced) {
-      // Snow
-      const flakePaint = kit.flake;
-      const crystalPaint = kit.crystal;
-      // The colour follows the theme (light / dark), so it is set each frame on the kept paint.
-      crystalPaint.setColor(Skia.Color(`rgb(${soft[0]}, ${soft[1]}, ${soft[2]})`));
-      const crystal = kit.crystalPath;
-      for (const f of state.flakes) {
-        f.phase += f.spin * dt;
-        f.y += f.fall * dt;
-        if (f.y - f.size > height) Object.assign(f, spawnFlake(width, height, false));
-        const x = f.x + Math.sin(f.phase) * f.sway;
-        if (f.crystal) {
-          f.angle += f.turn * dt;
-          crystalPaint.setAlphaf(f.alpha);
-          crystalPaint.setStrokeWidth(3.2 / (f.size / 10));
-          canvas.save();
-          canvas.translate(x, f.y);
-          canvas.rotate((f.angle * 180) / Math.PI, 0, 0);
-          canvas.scale(f.size / 10, f.size / 10);
-          canvas.drawPath(crystal, crystalPaint);
-          canvas.restore();
-        } else {
-          const key = Math.round(f.size * 10);
-          kit.blurs[key] ??= Skia.MaskFilter.MakeBlur(BlurStyle.Normal, key * 0.045, true);
-          flakePaint.setMaskFilter(kit.blurs[key]!);
-          flakePaint.setColor(
-            Skia.Color(
-              onLight
-                ? `rgba(${brand[0]}, ${brand[1]}, ${brand[2]}, ${f.alpha})`
-                : `rgba(${soft[0]}, ${soft[1]}, ${soft[2]}, ${f.alpha})`,
-            ),
-          );
-          canvas.drawCircle(x, f.y, f.size, flakePaint);
-        }
+    // Snow
+    const flakePaint = kit.flake;
+    const crystalPaint = kit.crystal;
+    // The colour follows the theme (light / dark), so it is set each frame on the kept paint.
+    crystalPaint.setColor(Skia.Color(`rgb(${soft[0]}, ${soft[1]}, ${soft[2]})`));
+    const crystal = kit.crystalPath;
+    for (const f of state.flakes) {
+      f.phase += f.spin * dt;
+      f.y += f.fall * dt;
+      if (f.y - f.size > height) Object.assign(f, spawnFlake(width, height, false));
+      const x = f.x + Math.sin(f.phase) * f.sway;
+      if (f.crystal) {
+        f.angle += f.turn * dt;
+        crystalPaint.setAlphaf(f.alpha);
+        crystalPaint.setStrokeWidth(3.2 / (f.size / 10));
+        canvas.save();
+        canvas.translate(x, f.y);
+        canvas.rotate((f.angle * 180) / Math.PI, 0, 0);
+        canvas.scale(f.size / 10, f.size / 10);
+        canvas.drawPath(crystal, crystalPaint);
+        canvas.restore();
+      } else {
+        const key = Math.round(f.size * 10);
+        kit.blurs[key] ??= Skia.MaskFilter.MakeBlur(BlurStyle.Normal, key * 0.045, true);
+        flakePaint.setMaskFilter(kit.blurs[key]!);
+        flakePaint.setColor(
+          Skia.Color(
+            onLight
+              ? `rgba(${brand[0]}, ${brand[1]}, ${brand[2]}, ${f.alpha})`
+              : `rgba(${soft[0]}, ${soft[1]}, ${soft[2]}, ${f.alpha})`,
+          ),
+        );
+        canvas.drawCircle(x, f.y, f.size, flakePaint);
       }
-
-      // Presents from the sack while Santa is on screen
-      if (flying.value && state.time >= state.nextGift) {
-        state.nextGift = state.time + GIFT_EVERY_S;
-        const gx = santaX.value + SANTA_WIDTH * SACK_AT.x;
-        if (gx > 20 && gx < width - 20) {
-          state.gifts.push({
-            x: gx,
-            y: santaTop + santaHeight * SACK_AT.y,
-            vy: 20,
-            drift: (Math.random() - 0.5) * 40,
-            angle: 0,
-            spin: (Math.random() - 0.5) * 3,
-            age: 0,
-            box: Math.floor(Math.random() * GIFT_COLORS.length),
-          });
-        }
-      }
-      const giftPaint = kit.gift;
-      state.gifts = state.gifts.filter((g) => {
-        g.age += dt;
-        g.vy += 160 * dt;
-        g.y += g.vy * dt;
-        g.x += g.drift * dt;
-        g.angle += g.spin * dt;
-        if (g.y > height + 30) return false;
-        const fade = Math.min(1, g.age * 4, (height + 30 - g.y) / 120);
-        drawGift(canvas, giftPaint, g, fade);
-        return true;
-      });
     }
 
-    picture.value = rec.finishRecordingAsPicture();
-  }, true);
+    // Presents from the sack while Santa is on screen
+    if (flying.value && state.time >= state.nextGift) {
+      state.nextGift = state.time + GIFT_EVERY_S;
+      const gx = santaX.value + SANTA_WIDTH * SACK_AT.x;
+      if (gx > 20 && gx < width - 20) {
+        state.gifts.push({
+          x: gx,
+          y: santaTop + santaHeight * SACK_AT.y,
+          vy: 20,
+          drift: (Math.random() - 0.5) * 40,
+          angle: 0,
+          spin: (Math.random() - 0.5) * 3,
+          age: 0,
+          box: Math.floor(Math.random() * GIFT_COLORS.length),
+        });
+      }
+    }
+    const giftPaint = kit.gift;
+    state.gifts = state.gifts.filter((g) => {
+      g.age += dt;
+      g.vy += 160 * dt;
+      g.y += g.vy * dt;
+      g.x += g.drift * dt;
+      g.angle += g.spin * dt;
+      if (g.y > height + 30) return false;
+      const fade = Math.min(1, g.age * 4, (height + 30 - g.y) / 120);
+      drawGift(canvas, giftPaint, g, fade);
+      return true;
+    });
+
+    picture.value = finishFrame(rec, state.frames);
+  }, !reduced);
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.layer]}>
       <Canvas style={StyleSheet.absoluteFill}>
-        <Picture picture={picture} />
+        <Picture picture={lights ?? picture} />
         {animation && flight > 0 && (
-          <Group transform={santaTransform}>
-            <Skottie animation={animation} frame={santaFrame} />
-          </Group>
+          <Santa animation={animation} x={santaX} top={santaTop} scale={scale} />
         )}
       </Canvas>
     </View>
+  );
+}
+
+/** The sleigh with its own animation, looping. Only there while it flies, so its clock is too. */
+function Santa({
+  animation,
+  x,
+  top,
+  scale,
+}: {
+  animation: ReturnType<typeof sleighAnimation>;
+  x: SharedValue<number>;
+  top: number;
+  scale: number;
+}) {
+  const fps = animation.fps();
+  const frames = Math.max(1, Math.round(animation.duration() * fps));
+  const clock = useClock();
+  const frame = useDerivedValue(() => Math.floor((clock.value / 1000) * fps) % frames);
+  const transform = useDerivedValue(() => [{ translateX: x.value }, { translateY: top }, { scale }]);
+  return (
+    <Group transform={transform}>
+      <Skottie animation={animation} frame={frame} />
+    </Group>
   );
 }
 
@@ -403,22 +439,15 @@ function crystalPath() {
   return path;
 }
 
-function drawLights(canvas: SkCanvas, width: number, top: number, time: number, still: boolean) {
+/** The string of lights' paints, kept between frames. */
+type Lights = Record<"wire" | "glow" | "bulb" | "cap", SkPaint>;
+function makeLights(): Lights {
   "worklet";
-  const count = Math.ceil(width / BULB_SPACING) + 1;
-  const wire = Skia.Path.Make();
-  wire.moveTo(0, top + 2);
-  for (let i = 0; i < count; i++) {
-    const x = i * BULB_SPACING;
-    wire.quadTo(x + BULB_SPACING / 2, top + 14, x + BULB_SPACING, top + 2);
-  }
-  const wirePaint = Skia.Paint();
-  wirePaint.setAntiAlias(true);
-  wirePaint.setStyle(PaintStyle.Stroke);
-  wirePaint.setStrokeWidth(1.5);
-  wirePaint.setColor(Skia.Color("#1f3a2b"));
-  canvas.drawPath(wire, wirePaint);
-
+  const wire = Skia.Paint();
+  wire.setAntiAlias(true);
+  wire.setStyle(PaintStyle.Stroke);
+  wire.setStrokeWidth(1.5);
+  wire.setColor(Skia.Color("#1f3a2b"));
   const glow = Skia.Paint();
   glow.setAntiAlias(true);
   glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 5, true));
@@ -426,6 +455,27 @@ function drawLights(canvas: SkCanvas, width: number, top: number, time: number, 
   bulb.setAntiAlias(true);
   const cap = Skia.Paint();
   cap.setColor(Skia.Color("#3b4a40"));
+  return { wire, glow, bulb, cap };
+}
+
+function drawLights(
+  canvas: SkCanvas,
+  { wire, glow, bulb, cap }: Lights,
+  width: number,
+  top: number,
+  time: number,
+  still: boolean,
+) {
+  "worklet";
+  const count = Math.ceil(width / BULB_SPACING) + 1;
+  const line = Skia.Path.Make();
+  line.moveTo(0, top + 2);
+  for (let i = 0; i < count; i++) {
+    const x = i * BULB_SPACING;
+    line.quadTo(x + BULB_SPACING / 2, top + 14, x + BULB_SPACING, top + 2);
+  }
+  canvas.drawPath(line, wire);
+  line.dispose();
   for (let i = 0; i < count; i++) {
     const x = i * BULB_SPACING + BULB_SPACING / 2;
     const y = top + 15;
@@ -516,7 +566,7 @@ type Spark = {
 };
 type Glint = { x: number; y: number; size: number; fall: number; phase: number; sway: number };
 type Show = {
-  /** Seconds since the last drawn frame (drawn at most 30 times a second, like the snow). */
+  /** Seconds since the last drawn frame (drawn at most 20 times a second, like the snow). */
   wait?: number;
   sparks: Spark[];
   glints: Glint[];
@@ -524,6 +574,8 @@ type Show = {
   nextBurst: number;
   /** Where the last burst opened, so the next one opens somewhere else. */
   lastX: number;
+  frames: SkPicture[];
+  kit: { glow: SkPaint; streak: SkPaint; glint: SkPaint; blurs: Kit["blurs"]; star: ReturnType<typeof glintPath> } | null;
 };
 
 function NewYear({ reduced }: { reduced: boolean }) {
@@ -537,7 +589,11 @@ function NewYear({ reduced }: { reduced: boolean }) {
     time: 0,
     nextBurst: 0.6,
     lastX: -1,
+    frames: [],
+    kit: null,
   });
+  /** Seconds the show has run: moves on once a drawn frame, for the hanging decorations too. */
+  const time = useSharedValue(0);
 
   const { data } = useSeasonalThemesQuery();
   const year = data
@@ -557,11 +613,10 @@ function NewYear({ reduced }: { reduced: boolean }) {
   );
 
   const anims = useMemo(() => newYearAnimations(tone.onLight), [tone.onLight]);
-  const clock = useClock();
   const greetFps = anims.greeting.fps();
   const greetFrame = useDerivedValue(() => {
     if (reduced) return GREET_SWING_START;
-    const f = (clock.value / 1000) * greetFps;
+    const f = time.value * greetFps;
     return f < GREET_INTRO_END
       ? f
       : GREET_SWING_START + ((f - GREET_SWING_START) % (GREET_INTRO_END - GREET_SWING_START));
@@ -569,7 +624,7 @@ function NewYear({ reduced }: { reduced: boolean }) {
   const lightsFps = anims.lights.fps();
   const lightsFrames = Math.max(1, Math.round(anims.lights.duration() * lightsFps));
   const lightsFrame = useDerivedValue(() =>
-    reduced ? 0 : ((clock.value / 1000) * lightsFps) % lightsFrames,
+    reduced ? 0 : (time.value * lightsFps) % lightsFrames,
   );
   const greetSize = anims.greeting.size();
   const lightsSize = anims.lights.size();
@@ -594,13 +649,14 @@ function NewYear({ reduced }: { reduced: boolean }) {
     "worklet";
     const state = show.value;
     state.wait = (state.wait ?? 0) + (info.timeSincePreviousFrame ?? 16) / 1000;
-    if (state.time > 0 && state.wait < SNOW_FRAME_S) return;
+    if (state.time > 0 && state.wait < FRAME_S) return;
     const dt = Math.min(0.1, state.wait);
     state.wait = 0;
     state.time += dt;
+    time.value = state.time;
 
     if (state.glints.length === 0) {
-      const count = Math.round(Math.min(12, Math.max(5, (width * height) / 60000)));
+      const count = Math.round(Math.min(6, Math.max(4, (width * height) / 90000)));
       for (let i = 0; i < count; i++) state.glints.push(spawnGlint(width, height, true));
     }
 
@@ -608,7 +664,7 @@ function NewYear({ reduced }: { reduced: boolean }) {
     // and the hanging lights), away from the last one. Now and then two at once.
     const bursts: { x: number; y: number; color: Rgb }[] = [];
     if (state.time >= state.nextBurst) {
-      const count = Math.random() < 0.3 ? 2 : 1;
+      const count = Math.random() < 0.15 ? 2 : 1;
       const across = width - areaLeft;
       for (let i = 0; i < count; i++) {
         const pick = () =>
@@ -637,14 +693,25 @@ function NewYear({ reduced }: { reduced: boolean }) {
 
     const rec = Skia.PictureRecorder();
     const canvas = rec.beginRecording(Skia.XYWHRect(0, 0, width, height));
-    const glow = Skia.Paint();
-    glow.setAntiAlias(true);
-    if (!onLight) glow.setBlendMode(BlendMode.Plus); // sparks add up to white where they cross
-    const streak = Skia.Paint();
-    streak.setAntiAlias(true);
-    streak.setStyle(PaintStyle.Stroke);
-    streak.setStrokeCap(StrokeCap.Round);
-    streak.setStrokeWidth(1.6);
+    if (!state.kit) {
+      const glow = Skia.Paint();
+      glow.setAntiAlias(true);
+      const streak = Skia.Paint();
+      streak.setAntiAlias(true);
+      streak.setStyle(PaintStyle.Stroke);
+      streak.setStrokeCap(StrokeCap.Round);
+      streak.setStrokeWidth(1.6);
+      const glint = Skia.Paint();
+      glint.setAntiAlias(true);
+      state.kit = { glow, streak, glint, blurs: {}, star: glintPath(1) };
+    }
+    const { glow, streak, glint: glintPaint, blurs, star } = state.kit;
+    // Sparks add up to white where they cross.
+    glow.setBlendMode(onLight ? BlendMode.SrcOver : BlendMode.Plus);
+    const blur = (size: number) => {
+      const key = Math.round(size * 5);
+      return (blurs[key] ??= Skia.MaskFilter.MakeBlur(BlurStyle.Normal, key / 5, true));
+    };
     const rgba = (c: Rgb, a: number) => Skia.Color(`rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`);
 
     for (const r of bursts) {
@@ -659,7 +726,7 @@ function NewYear({ reduced }: { reduced: boolean }) {
         size: BURST_REACH * 0.4,
         flash: true,
       });
-      const count = 30 + Math.floor(Math.random() * 16);
+      const count = 16 + Math.floor(Math.random() * 8);
       const second = palette[Math.floor(Math.random() * palette.length)]!;
       // Sparks slowed by the drag travel about 0.9 of their speed.
       const speed = BURST_REACH * (1.0 + Math.random() * 0.25);
@@ -686,7 +753,7 @@ function NewYear({ reduced }: { reduced: boolean }) {
       if (s.age >= s.life) return false;
       const left = 1 - s.age / s.life;
       if (s.flash) {
-        glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, s.size * 0.5, true));
+        glow.setMaskFilter(blur(s.size * 0.5));
         glow.setColor(rgba(onLight ? s.color : mixRgbW(s.color, 0.6), left * 0.8));
         canvas.drawCircle(s.x, s.y, s.size * (0.8 - left * 0.3), glow);
         return true;
@@ -699,14 +766,12 @@ function NewYear({ reduced }: { reduced: boolean }) {
       const alpha = Math.min(1, left * 1.6) * flicker;
       streak.setColor(rgba(s.color, alpha * 0.55));
       canvas.drawLine(s.x - s.vx * 0.09, s.y - s.vy * 0.09, s.x, s.y, streak);
-      glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, s.size * 0.6, true));
+      glow.setMaskFilter(blur(s.size * 0.6));
       glow.setColor(rgba(s.color, alpha));
       canvas.drawCircle(s.x, s.y, s.size * (0.6 + left * 0.4), glow);
       return true;
     });
 
-    const glintPaint = Skia.Paint();
-    glintPaint.setAntiAlias(true);
     for (const g of state.glints) {
       g.phase += dt * 2.2;
       g.y += g.fall * dt;
@@ -714,11 +779,12 @@ function NewYear({ reduced }: { reduced: boolean }) {
       glintPaint.setColor(rgba(gold, 0.35 + 0.65 * Math.abs(Math.sin(g.phase))));
       canvas.save();
       canvas.translate(g.x + Math.sin(g.phase * 0.4) * g.sway, g.y);
-      canvas.drawPath(glintPath(g.size), glintPaint);
+      canvas.scale(g.size, g.size);
+      canvas.drawPath(star, glintPaint);
       canvas.restore();
     }
 
-    picture.value = rec.finishRecordingAsPicture();
+    picture.value = finishFrame(rec, state.frames);
   }, !reduced);
 
   return (

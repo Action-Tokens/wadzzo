@@ -1,5 +1,6 @@
 "use client";
 
+import { CollectGameField, collectionLabel } from "~/components/pins/collect-game-field";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
 import {
@@ -334,7 +335,7 @@ function HotspotForm({
                 )}
                 {(
                   [
-                    ["Collection", collectionMode === "auto" ? "Auto" : "Manual"],
+                    ["Collection", collectionLabel(collectionMode, values.collectGame)],
                     ["First drop", values.hotspotStartDate?.toLocaleString() ?? "—"],
                     [
                       "Frequency",
@@ -519,7 +520,7 @@ function HotspotForm({
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Collection mode">
             {(
               [
-                ["manual", "Manual collect", "Fans tap to collect when they're in range."],
+                ["manual", "Manual collect", "Fans play a short game when they're in range."],
                 ["auto", "Auto collect", "Collected automatically when fans enter the area."],
               ] as const
             ).map(([id, label, text]) => (
@@ -541,6 +542,7 @@ function HotspotForm({
               </button>
             ))}
           </div>
+          {collectionMode === "manual" && <CollectGameField />}
           <TiersOptions creatorId={selectedCreatorId} />
           {assetsQuery.data && (
             <CollectionInputs

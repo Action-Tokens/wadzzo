@@ -53,6 +53,8 @@ export type PinItem = {
   collected: number;
   image?: string | null;
   hotspotId?: string | null;
+  /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
+  collectGame?: string | null;
 };
 
 export type HotspotItem = {
@@ -64,6 +66,8 @@ export type HotspotItem = {
   startDate: string;
   endDate: string;
   autoCollect: boolean;
+  /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
+  collectGame?: string | null;
   drops: number;
   /** Stored [lat, lng] polygon Feature (map kit format). */
   geoJson: unknown;
@@ -197,6 +201,8 @@ export type PinDefaults = {
   startDate: string;
   endDate: string;
   autoCollect: boolean;
+  /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
+  collectGame?: string | null;
   /** Collectible copies dropped at each place. */
   pinNumber: number;
   /** Each pin drops at a random place within this many metres of its spot. */
@@ -221,6 +227,8 @@ export type PinChanges = {
   image?: string;
   collectionLimit?: number;
   autoCollect?: boolean;
+  /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
+  collectGame?: string | null;
   look?: PinLookChoice;
 };
 
@@ -230,6 +238,8 @@ export type HotspotChanges = {
   dropEveryDays?: number;
   pinDurationDays?: number;
   autoCollect?: boolean;
+  /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
+  collectGame?: string | null;
   /** Applies to every drop, past and future. */
   look?: PinLookChoice;
 };
@@ -249,6 +259,8 @@ export type HotspotDraft = {
   pinNumber: number;
   collectionLimit: number;
   autoCollect: boolean;
+  /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
+  collectGame?: string | null;
   look?: PinLookChoice;
 };
 

@@ -16,6 +16,7 @@ import {
   PIN_TYPES,
 } from "./scope";
 import { resolveArea } from "./search";
+import { collectGameLabel } from "@wadzzo/schemas/collect-game";
 
 const STATUSES = [
   "current",
@@ -35,6 +36,9 @@ const STATUS_WORD: Record<(typeof STATUSES)[number], string> = {
   rejected: "rejected ",
   any: "",
 };
+
+/** The end of a pin's or hotspot's line when fans play a game for it. */
+const gameWords = (game?: string | null) => (game ? ` | game: ${collectGameLabel(game)}` : "");
 
 export const brandTools = [
   defineTool({
@@ -153,7 +157,7 @@ export const brandTools = [
           returned: items.length,
           pins: items.map(
             (p) =>
-              `${p.id} | ${p.title} | ${p.type} | ${p.status} | ${p.collected} collections | ${p.startDate.slice(0, 10)}→${p.endDate.slice(0, 10)}`,
+              `${p.id} | ${p.title} | ${p.type} | ${p.status} | ${p.collected} collections | ${p.startDate.slice(0, 10)}→${p.endDate.slice(0, 10)}${gameWords(p.collectGame)}`,
           ),
         },
         detail:
@@ -192,7 +196,7 @@ export const brandTools = [
           ref,
           hotspots: items.map(
             (h) =>
-              `${h.id} | ${h.title} | ${h.isActive ? "active" : "paused"} | drops every ${h.dropEveryDays}d, each lasts ${h.pinDurationDays}d | ${h.startDate.slice(0, 10)}→${h.endDate.slice(0, 10)} | ${h.drops} drops so far`,
+              `${h.id} | ${h.title} | ${h.isActive ? "active" : "paused"} | drops every ${h.dropEveryDays}d, each lasts ${h.pinDurationDays}d | ${h.startDate.slice(0, 10)}→${h.endDate.slice(0, 10)} | ${h.drops} drops so far${gameWords(h.collectGame)}`,
           ),
         },
         detail: `Found ${plural(items.length, "hotspot")}`,

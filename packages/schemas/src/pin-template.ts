@@ -1,6 +1,7 @@
 import { PinType } from "@wadzzo/db";
 import { z } from "zod";
 
+import { collectGameSchema } from "./collect-game";
 import { pinLookInputSchema } from "./pin-look";
 
 /**
@@ -73,6 +74,8 @@ const sharedFields = {
   url: z.url(),
   type: z.enum(PinType),
   autoCollect: z.boolean(),
+  /** The game fans collect it with; left out = no game. */
+  collectGame: collectGameSchema,
   pinNumber: z.number().int().min(1).max(1000),
   pinCollectionLimit: z.number().int().min(0),
   tier: z.string().max(40),

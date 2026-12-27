@@ -1,4 +1,5 @@
 import { ItemPrivacy, PinType, type Db } from "@wadzzo/db";
+import type { CollectGameChoice } from "@wadzzo/ar-core/ar/games";
 import { randomLocation } from "@wadzzo/geo";
 import type { PinLookInput } from "@wadzzo/schemas/pin-look";
 import { createOptimizedImage } from "@wadzzo/storage";
@@ -23,6 +24,8 @@ export type NewPinFields = {
   startDate: Date;
   endDate: Date;
   autoCollect: boolean;
+  /** The game fans collect it with in AR (docs/collect-games); null/absent = no game. */
+  collectGame?: CollectGameChoice | null;
   /** At least 1; UNLIMITED_COLLECTIONS (999 999) = no cap. */
   pinCollectionLimit: number;
   /** "public" / "private" / a subscription tier id. */
@@ -88,6 +91,7 @@ export async function newPinData(db: Db, f: NewPinFields) {
     privacy,
     remaining: f.pinCollectionLimit,
     multiPin: f.multiPin,
+    collectGame: f.collectGame ?? null,
     approved: true,
     layerId: f.layerId ?? null,
     type: f.type ?? PinType.OTHER,

@@ -1,5 +1,7 @@
 "use client";
 
+import { CollectGameField } from "~/components/pins/collect-game-field";
+import { collectGameSchema } from "@wadzzo/schemas/collect-game";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
 import { CalendarClock, Hexagon, Loader2, Repeat, Tag } from "lucide-react";
@@ -133,6 +135,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
     limit: template?.limit || UNLIMITED_COLLECTIONS,
     autoCollect: h.autoCollect ?? false,
     multiPin: h.multiPin ?? false,
+    collectGame: collectGameSchema.nullable().catch(null).parse(h.collectGame),
     dropEveryDays: h.dropEveryDays,
     pinDurationDays: h.pinDurationDays,
     hotspotStartDate: new Date(h.hotspotStartDate),
@@ -187,6 +190,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
       pinDurationDays: data.pinDurationDays,
       autoCollect: data.autoCollect,
       multiPin: data.multiPin,
+      collectGame: data.collectGame,
       ...(lookChanged ? { look } : {}),
       // Only when changed: an unchanged layer leaves the drops alone.
       ...(data.layerId !== h.layerId ? { layerId: data.layerId ?? null } : {}),
@@ -344,6 +348,8 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
                 onCheckedChange={(c) => setValue("autoCollect", c, { shouldValidate: true })}
               />
             </div>
+
+            {!values.autoCollect && <CollectGameField />}
 
             <Field
               label="Collection limit"

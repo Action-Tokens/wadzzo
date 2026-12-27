@@ -164,6 +164,20 @@ describe("create_pins", () => {
     ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
+  it("passes the collect game on, and refuses one that doesn't exist", async () => {
+    const action = (collectGame: string) => ({
+      type: "create_pins" as const,
+      items: [place("a")],
+      defaults: { ...defaults, collectGame },
+    });
+    await run(action("safe"), { defaults: { collectGame: "plinko" } });
+    const payload = (
+      taskClient.enqueue.mock.calls[0] as unknown as [string, string, { pinOptions: object }]
+    )[2];
+    expect(payload.pinOptions).toMatchObject({ collectGame: "plinko" });
+    await expect(run(action("chess"))).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
   it("keeps an event's own dates", async () => {
     const event = {
       ...place("e"),

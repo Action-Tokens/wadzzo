@@ -5,7 +5,8 @@ import type { PlacedPin } from "~/components/ar/ArWorld";
 import type { useColors } from "~/theme/theme";
 import { relativeYaw, yawFromForward, type Calibration } from "~/lib/viro/placement";
 
-export type Pose = { position: number[]; forward: number[] };
+/** `up` is only there while a collect game is on (then it is every frame, and the HUD is away). */
+export type Pose = { position: number[]; forward: number[]; up?: number[] };
 
 /**
  * Where the camera is, about 10 times a second. Only the parts that move with the camera (radar,
@@ -13,6 +14,12 @@ export type Pose = { position: number[]; forward: number[] };
  * piled up on a warm phone until taps stopped getting through.
  */
 export const useArPose = create<{ pose: Pose | null }>(() => ({ pose: null }));
+
+/** More than a held hand's tremble: about 0.5° or 3 cm. */
+export const poseMoved = (from: Pose | null, to: Pose) =>
+  !from ||
+  to.forward.some((v, i) => Math.abs(v - from.forward[i]!) > 0.008) ||
+  to.position.some((v, i) => Math.abs(v - from.position[i]!) > 0.03);
 
 type Rarity = ReturnType<typeof useColors>["rarity"];
 

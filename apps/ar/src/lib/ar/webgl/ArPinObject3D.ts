@@ -21,7 +21,7 @@ import { RARITY_HSL } from "./rarityColor";
  * "technically visible" and "actually easy to spot and hit" are different
  * bars.
  *
- * Everything else that has a size — the card, the shadow, the bob — is
+ * Everything else that has a size — the card, the bob — is
  * expressed as a multiple of this, so the whole pin stays in proportion if
  * it's ever retuned again.
  */
@@ -31,16 +31,8 @@ const PIN_THICKNESS_M = 0.26;
 /**
  * How high above the ground a pin floats, in metres — roughly waist height, so
  * it sits in the frame like something you could reach out and take.
- *
- * Exported because two places have to agree on it: the scene positions the pin
- * this far above ground level, and the pin hangs its own shadow this far below
- * itself. If they ever disagreed the shadow would float or sink into the
- * pavement, which is worse than having no shadow at all.
  */
 export const PIN_FLOAT_HEIGHT_M = 0.85;
-
-/** How dark the ground shadow is directly under a resting pin. */
-const SHADOW_OPACITY = 0.38;
 
 /**
  * Coin spin, radians/second. A third of bandfan's own `AR-Coin.tsx` rate
@@ -67,8 +59,8 @@ const CARD_WORLD_W = PIN_RADIUS_M * 5.2;
  * ── ArPinObject3D ──────────────────────────────────────────────────────────
  *
  * A real 3D object for one pin: a slowly spinning coin at true human scale,
- * textured with the pin's own image, floating above a soft shadow on the
- * ground, with an information card hanging beside it. Adapted from bandfan's
+ * textured with the pin's own image, floating above the
+ * ground with an information card hanging beside it. Adapted from bandfan's
  * `ARCoin` for the AR app's actual pin shape.
  *
  * The coin carries only what it can say without words — rarity in its edge
@@ -76,16 +68,10 @@ const CARD_WORLD_W = PIN_RADIUS_M * 5.2;
  * wear a padlock badge too; that's gone, because a symbol stuck on an object
  * can say *that* something is wrong but never *why*, and the card right next
  * to it has room to explain. Anything that needs a sentence belongs there.
- *
- * The shadow is the reason this reads as present in the world rather than
- * composited over it. Without ground contact an object has no established
- * relationship to the surface beneath it, and the eye files it as an overlay
- * no matter how correct its projection is.
  */
 export class ArPinObject3D {
   private mesh: THREE.Mesh;
   private pin: ArPin;
-  private shadow: THREE.Mesh | null = null;
   /** Rest height of the coin, so the bob can be measured against it. */
   private baseY = 0;
 
@@ -104,7 +90,6 @@ export class ArPinObject3D {
   ) {
     this.pin = pin;
     this.mesh = piece ? this.createPuzzlePiece(piece) : this.createCoinMesh();
-    this.createGroundShadow();
     this.createCardSprite();
   }
 
@@ -273,50 +258,6 @@ export class ArPinObject3D {
   }
   private raf: number | null = null;
 
-  // ── Ground contact ─────────────────────────────────────────────────────
-
-  /**
-   * A soft radial blob laid flat on the ground under the coin.
-   *
-   * Not a real cast shadow: there is no light source in the scene that agrees
-   * with the sun in the camera image, so a geometrically-correct shadow would
-   * fall in a direction the footage contradicts, which is worse than none. A
-   * symmetrical blob under the object makes no claim about lighting, and
-   * carries the one thing actually needed — that the object is *above a
-   * surface*, at a specific height.
-   */
-  private createGroundShadow() {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-      g.addColorStop(0, "rgba(0,0,0,0.85)");
-      g.addColorStop(0.55, "rgba(0,0,0,0.35)");
-      g.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 128, 128);
-    }
-
-    const geometry = new THREE.PlaneGeometry(PIN_RADIUS_M * 3, PIN_RADIUS_M * 3);
-    geometry.rotateX(-Math.PI / 2); // lie flat
-    const material = new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(canvas),
-      transparent: true,
-      opacity: SHADOW_OPACITY,
-      depthWrite: false, // never occlude the coin above it
-    });
-
-    this.shadow = new THREE.Mesh(geometry, material);
-    // Just above the pin's own origin-to-ground drop. The scene places a pin's
-    // origin at eye-relative height; the ground sits below that by however far
-    // the pin floats, which `ArSceneWebGL` owns — so this hangs at the pin's
-    // own float height beneath it.
-    this.shadow.position.y = -PIN_FLOAT_HEIGHT_M;
-    this.mesh.add(this.shadow);
-  }
-
   // ── In-world billboard card ────────────────────────────────────────────
 
   /**
@@ -484,7 +425,9 @@ export class ArPinObject3D {
           ? this.inRange
             ? this.piece
               ? "Tap Capture to take this piece."
-              : "Tap Capture to collect it."
+              : pin.game
+                ? `${pin.game.name}: win it to collect.`
+                : "Tap Capture to collect it."
             : "Walk closer to capture."
           : "";
 
@@ -537,14 +480,6 @@ export class ArPinObject3D {
 
   // ── Per-frame ──────────────────────────────────────────────────────────
 
-  /**
-   * Keep the ground shadow pinned to the ground while the coin bobs above it.
-   *
-   * The shadow must *not* bob with its object — that is precisely the cue that
-   * reads as contact. A shadow that rises and falls with the coin looks glued
-   * to it; one that stays on the ground and only breathes in size tells the eye
-   * the coin is hovering over a real surface.
-   */
   update(camera: THREE.Camera) {
     // The card is a Sprite, so three.js already faces it at the camera every
     // frame — nothing to do for it here. The coin's own rotation is a free
@@ -556,15 +491,6 @@ export class ArPinObject3D {
         Math.atan2(camera.position.x - x, camera.position.z - z) +
         Math.sin(Date.now() * 0.0009) * 0.4;
     }
-
-    if (!this.shadow) return;
-    const lift = this.mesh.position.y - this.baseY;
-    // Higher object → larger, fainter shadow, the way a real penumbra widens
-    // with distance from the surface casting onto it.
-    const spread = 1 + lift * 0.5;
-    this.shadow.scale.set(spread, spread, 1);
-    const mat = this.shadow.material as THREE.MeshBasicMaterial;
-    mat.opacity = SHADOW_OPACITY / spread;
   }
 
   getMesh(): THREE.Mesh {
@@ -584,15 +510,8 @@ export class ArPinObject3D {
     for (const m of materials) m.dispose();
 
     // A puzzle piece's face carries the spot's picture.
-    if (this.piece)
-      for (const m of materials) (m as THREE.MeshStandardMaterial).map?.dispose();
+    if (this.piece) for (const m of materials) (m as THREE.MeshStandardMaterial).map?.dispose();
 
-    if (this.shadow) {
-      this.shadow.geometry.dispose();
-      const mat = this.shadow.material as THREE.MeshBasicMaterial;
-      mat.map?.dispose();
-      mat.dispose();
-    }
     if (this.cardSprite) {
       this.cardSprite.material.map?.dispose();
       this.cardSprite.material.dispose();

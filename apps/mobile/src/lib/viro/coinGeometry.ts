@@ -1,15 +1,17 @@
 /**
  * ── Coin mesh ──────────────────────────────────────────────────────────────
  *
- * Built procedurally for `ViroGeometry`: two circular faces UV-mapped to the
- * pin's image (centre-cropped square, like the web's coin face) and a rim.
- * Element 0 = faces (material: pin art), element 1 = rim (material: rarity
- * colour). Sizes mirror the web's `ArPinObject3D`: radius 1.35 m, 0.26 m
- * thick.
+ * Built procedurally for `ViroGeometry` as two meshes, the second drawn over the first: the solid
+ * `body` (element 0 = the backing discs, element 1 = the rim in the rarity colour), and the `faces`,
+ * UV-mapped to the pin's image (centre-cropped square, like the web's coin face). Without the
+ * backing, a picture with a clear background, like most logos, leaves a hole you look through.
+ * Sizes mirror the web's `ArPinObject3D`: radius 1.35 m, 0.26 m thick.
  */
 
 export const PIN_RADIUS_M = 1.35;
 export const PIN_THICKNESS_M = 0.26;
+/** How far the backing sits under the art: any closer and the two flicker on far pins. */
+const BACKING_GAP_M = 0.03;
 export const PIN_FLOAT_HEIGHT_M = 0.85;
 
 type V3 = [number, number, number];
@@ -22,13 +24,12 @@ export type CoinMesh = {
   triangleIndices: number[][];
 };
 
-export function buildCoin(segments = 48, radius = PIN_RADIUS_M, thickness = PIN_THICKNESS_M): CoinMesh {
+/** The two round faces, `h` in front of and behind the middle. */
+function buildFaces(segments: number, radius: number, h: number): CoinMesh {
   const vertices: V3[] = [];
   const normals: V3[] = [];
   const texcoords: V2[] = [];
   const faces: number[] = [];
-  const rim: number[] = [];
-  const h = thickness / 2;
 
   // Faces: a centre vertex + ring, front (+Z) and back (−Z).
   for (const side of [1, -1] as const) {
@@ -53,6 +54,15 @@ export function buildCoin(segments = 48, radius = PIN_RADIUS_M, thickness = PIN_
     }
   }
 
+  return { vertices, normals, texcoords, triangleIndices: [faces] };
+}
+
+export function buildCoin(segments = 48, radius = PIN_RADIUS_M, thickness = PIN_THICKNESS_M): { body: CoinMesh; faces: CoinMesh } {
+  const h = thickness / 2;
+  const body = buildFaces(segments, radius, h - BACKING_GAP_M);
+  const { vertices, normals, texcoords } = body;
+  const rim: number[] = [];
+
   // Rim: a band of quads with outward normals.
   const rimStart = vertices.length;
   for (let i = 0; i <= segments; i++) {
@@ -71,5 +81,6 @@ export function buildCoin(segments = 48, radius = PIN_RADIUS_M, thickness = PIN_
     rim.push(f0, b0, f1, f1, b0, b1);
   }
 
-  return { vertices, normals, texcoords, triangleIndices: [faces, rim] };
+  body.triangleIndices.push(rim);
+  return { body, faces: buildFaces(segments, radius, h) };
 }

@@ -9,9 +9,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArPermissionGate, type PermState } from "~/components/ar/ArPermissionGate";
 import { ArWorld, PIN_SIZE, type ArWorldProps, type PlacedPin } from "~/components/ar/ArWorld";
 import { Reticle } from "~/components/ar/ArHud";
-import { LiveCompass, LiveEdgeArrows, LiveRadar, useArPose, type Pose } from "~/components/ar/LiveHud";
+import { LiveCompass, LiveEdgeArrows, LiveRadar, poseMoved, useArPose, type Pose } from "~/components/ar/LiveHud";
 import { CameraModeSwitch } from "~/components/ar/CameraModeSwitch";
 import { CollectButton } from "~/components/ar/CollectButton";
+import { PinGame } from "~/components/ar/PinGame";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
 import { HuntCompleteSheet } from "~/components/hunts/HuntCompleteSheet";
 import { HuntClue, HuntOverlay } from "~/components/hunts/HuntOverlay";
@@ -169,6 +170,15 @@ function ArSession({
   const [huntOnly, setHuntOnly] = useState(false);
   /** The pin being collected: its button stays on screen until the server answers, wherever you aim. */
   const [capturing, setCapturing] = useState<ArPin | null>(null);
+  /** The pin whose collect game is on screen (docs/collect-games). */
+  const [playing, setPlaying] = useState<ArPin | null>(null);
+  /** Pins whose game is won but not collected yet: a failed collect is retried, never replayed. */
+  const [won, setWon] = useState<ReadonlySet<string>>(() => new Set());
+  /** The game covers the camera: what's aimed at stays as it was, and the HUD rests. */
+  const playingRef = useRef(false);
+  useEffect(() => {
+    playingRef.current = playing !== null;
+  }, [playing]);
 
   // Same rule as the web: only what you can take now, or the one ?pin=.
   // Everything that can be in the scene right now (look-ups for placed pins).
@@ -213,11 +223,17 @@ function ArSession({
   const onCamera = useCallback((t: ViroCameraTransform) => {
     const p = { position: t.position as number[], forward: t.forward as number[] };
     poseRef.current = p;
+    if (playingRef.current) {
+      // The game stands still in the world: it needs every move of the phone.
+      useArPose.setState({ pose: { ...p, up: t.up as number[] } });
+      return;
+    }
     const now = Date.now();
     const before = aim.current.focused;
     aim.current = stepAim(aim.current, pickAimed(p, aimTargets.current, aim.current, preferRef.current), now);
     if (aim.current.focused !== before) showFocus(aim.current.focused);
-    if (now - lastPoseUpdate.current > 100) {
+    // The radar, arrows and compass redraw only when the phone really moved.
+    if (now - lastPoseUpdate.current > 100 && poseMoved(useArPose.getState().pose, p)) {
       lastPoseUpdate.current = now;
       useArPose.setState({ pose: p });
     }
@@ -295,10 +311,11 @@ function ArSession({
         piece: pieces.get(pin.id) ?? null,
         // Hunt only: kept in the scene but not drawn. Taking pins out and putting them back made
         // Viro replay their pop-in, move them and could hang the camera view.
-        hidden: huntOnly && !pieces.has(pin.id),
+        // So is every pin while a game is on screen: the pin is in the game then.
+        hidden: playing !== null || (huntOnly && !pieces.has(pin.id)),
       };
     });
-  }, [cal, fix, pool, focusPinId, scenePinIds, textures, pieces, huntOnly]);
+  }, [cal, fix, pool, focusPinId, scenePinIds, textures, pieces, huntOnly, playing]);
 
   // What can be aimed at (hidden pins can't): each pin's centre and how wide it is on screen.
   useEffect(() => {
@@ -357,6 +374,7 @@ function ArSession({
     (pin: ArPin) => {
       const run = () => {
         if (!fix) {
+          setPlaying(null);
           setCaptureError("Waiting for a location fix before capturing.");
           return;
         }
@@ -367,6 +385,12 @@ function ArSession({
           {
             onSuccess: () => {
               feedback.captured(pin.rarity);
+              // Collected: nothing left to try again.
+              setWon((prev) => {
+                const next = new Set(prev);
+                next.delete(pin.id);
+                return next;
+              });
               const hunt = hunts.find((h) => h.spots.some((s) => s.pinId === pin.id));
               const spot = hunt?.spots.find((s) => s.pinId === pin.id);
               if (!hunt || !spot) {
@@ -378,15 +402,47 @@ function ArSession({
               setTaken({ huntId: hunt.id, index: spot.position - 1 });
             },
             onError: (err) => setCaptureError(err.message),
-            onSettled: () => setCapturing(null),
+            onSettled: () => {
+              setCapturing(null);
+              // The game stays up, showing the pin it won, until the server has answered.
+              setPlaying(null);
+            },
           },
         );
       };
-      if (!requireAuth("ar", run)) return;
+      if (!requireAuth("ar", run)) {
+        setPlaying(null); // signed out while playing: the sign-in sheet needs the screen
+        return;
+      }
       run();
     },
     [fix, collect, feedback, requireAuth, hunts],
   );
+
+  /** The button: opens the pin's game first. A hunt's piece, or a pin already won, goes straight on. */
+  const start = useCallback(
+    (pin: ArPin) => {
+      if (!pin.game || won.has(pin.id)) return capture(pin);
+      // Signed in and located before the game, so nobody plays for a pin they can't take.
+      const open = () => {
+        if (!fix) {
+          setCaptureError("Waiting for a location fix before capturing.");
+          return;
+        }
+        setCaptureError(null);
+        setPlaying(pin);
+      };
+      if (!requireAuth("ar", open)) return;
+      open();
+    },
+    [won, capture, fix, requireAuth],
+  );
+  const onWin = useCallback(() => {
+    if (!playing) return;
+    setWon((prev) => new Set(prev).add(playing.id));
+    capture(playing);
+  }, [playing, capture]);
+  const closeGame = useCallback(() => setPlaying(null), []);
 
   // Kept the same object until the scene really changes: a new one every pose tick (10 a second)
   // made the whole 3D scene re-render and re-send every coin to the native side.
@@ -399,6 +455,8 @@ function ArSession({
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       <ViroARSceneNavigator style={StyleSheet.absoluteFill} autofocus worldAlignment="Gravity" initialScene={{ scene: ArWorld as never }} viroAppProps={viroProps} />
 
+      {/* The camera's own controls step aside while a game is played over it. */}
+      {!playing && (<>
       <Reticle locked={Boolean(target)} armed={armed} />
       {cal && <LiveEdgeArrows placed={placed} focusedId={focusedId} rc={rc} />}
       <LiveCompass cal={cal} heading={heading} top={insetsTop + 64} />
@@ -435,7 +493,7 @@ function ArSession({
         ) : target && (
           <Animated.View key={target.pin.id} entering={FadeInDown.springify().stiffness(420).damping(32)} exiting={FadeOutDown} style={{ alignSelf: "center", width: "100%", maxWidth: 304 }}>
             {armed ? (
-              <CollectButton pin={target.pin} onCollect={capture} />
+              <CollectButton pin={target.pin} retry={won.has(target.pin.id)} onCollect={start} />
             ) : (
               <Glass style={{ borderRadius: 22, paddingVertical: 12, paddingHorizontal: 16, alignItems: "center" }}>
                 <Text className="font-hud text-[12px] font-bold uppercase tracking-[1.3px] text-ar-text" numberOfLines={1}>
@@ -509,7 +567,11 @@ function ArSession({
           </Glass>
         </Pressable>
       )}
+      </>)}
       {finished && <HuntCompleteSheet hunt={finished} open onClose={() => setFinishedId(null)} />}
+
+      {/* There before it's needed, once a pin here has a game: it opens without a wait. */}
+      {(playing ?? pins.some((p) => p.game && !p.collected)) && <PinGame pin={playing} onWin={onWin} onClose={closeGame} />}
 
       {celebrating && (
         <CollectCelebration

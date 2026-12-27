@@ -20,6 +20,7 @@ type Hotspot = {
   autoCollect: boolean;
   shape: string;
   geoJson: unknown;
+  collectGame?: string | null;
 };
 
 type Group = {
@@ -31,6 +32,7 @@ type Group = {
   createdAt: Date;
   locations: number;
   title: string;
+  collectGame?: string | null;
 };
 
 const circle = {
@@ -74,7 +76,12 @@ function group(over: Partial<Group> = {}): Group {
 
 /** Just enough of the database for the drop code, kept in memory. */
 function fakeDb(hotspots: Hotspot[], groups: Group[], failFor: string[] = []) {
-  const created: { hotspotId: string; locations: number; startDate: Date }[] = [];
+  const created: {
+    hotspotId: string;
+    locations: number;
+    startDate: Date;
+    collectGame?: string | null;
+  }[] = [];
   const byCreated = (a: Group, b: Group) => a.startDate.getTime() - b.startDate.getTime();
   const db = {
     hotspot: {
@@ -125,6 +132,7 @@ function fakeDb(hotspots: Hotspot[], groups: Group[], failFor: string[] = []) {
           startDate: Date;
           endDate: Date;
           title: string;
+          collectGame?: string | null;
           locations: { createMany: { data: unknown[] } };
         };
       }) => {
@@ -141,6 +149,7 @@ function fakeDb(hotspots: Hotspot[], groups: Group[], failFor: string[] = []) {
           hotspotId: made.hotspotId,
           locations: made.locations,
           startDate: made.startDate,
+          collectGame: data.collectGame,
         });
         return made;
       },
@@ -158,6 +167,12 @@ describe("dropDueHotspots: the worker's look at every hotspot", () => {
     expect(created[0]).toMatchObject({ hotspotId: "h1", locations: 4 });
     expect(created[0]!.startDate).toEqual(at("2026-11-03T00:02:00Z"));
     expect(summary).toMatchObject({ checked: 1, dropped: 1, released: 0, ended: 0, failed: 0 });
+  });
+
+  it("gives the new drop the hotspot's collect game", async () => {
+    const { db, created } = fakeDb([hotspot({ collectGame: "safe" })], [group()]);
+    await dropDueHotspots(db, at("2026-11-03T00:02:00Z"));
+    expect(created[0]).toMatchObject({ collectGame: "safe" });
   });
 
   it("looking again, now or minutes later, does not drop a second time", async () => {

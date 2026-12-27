@@ -757,6 +757,9 @@ model Hotspot {
     autoCollect Boolean @default(false) // if true then it will automatically collect from users when they come in the geo fence, otherwise they need to manually click collect button
     multiPin    Boolean @default(false) // if true then it will drop multiple pins in the geo fence, otherwise it will drop only one pin
 
+    /// the game fans play to collect its pins in AR (docs/collect-games); null = no game
+    collectGame String?
+
     // Geo
     shape   String // "circle" | "square" | "polygon"
     geoJson Json // GeoJSON Feature
@@ -937,6 +940,8 @@ model LocationGroup {
     aiUrlDescriptions String[] @default([])
 
     multiPin Boolean @default(false)
+    /// the game fans play to collect it in AR (docs/collect-games); null = no game
+    collectGame String?
     type     PinType @default(OTHER) // EVENT, LANDMARK, BOUNTY, EXPERIENCE, LAUNCH, OTHER
 
     // Pin look (see @wadzzo/schemas/pin-look): a built-in shape or one of the brand's own,

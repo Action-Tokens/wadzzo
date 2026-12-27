@@ -2,6 +2,9 @@
 
 import type { z } from "zod";
 
+import type { CollectGameChoice } from "@wadzzo/ar-core/ar/games";
+import { collectGameSchema } from "@wadzzo/schemas/collect-game";
+import { CollectGameField, collectionLabel } from "~/components/pins/collect-game-field";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
 import {
@@ -143,6 +146,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
     startDate: now,
     endDate: new Date(now.getTime() + DAY_MINUTES * 60_000),
     multiPin: false,
+    collectGame: null as CollectGameChoice | null,
     type: PinType.OTHER,
     url: "",
     tier: undefined as string | undefined,
@@ -319,6 +323,8 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
     setValue("startDate", toDate(prevData.startDate) ?? today);
     setValue("endDate", toDate(prevData.endDate) ?? tomorrow);
     setCollectionMode(prevData.autoCollect ? "auto" : "manual");
+    const game = collectGameSchema.safeParse(prevData.collectGame);
+    setValue("collectGame", game.success ? game.data : null);
     if (prevData.lat && prevData.lng) {
       setValue("lat", prevData.lat);
       setValue("lng", prevData.lng);
@@ -749,7 +755,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Collection mode">
             {(
               [
-                ["manual", "Manual collect", "Fans tap to collect when they're in range."],
+                ["manual", "Manual collect", "Fans play a short game when they're in range."],
                 ["auto", "Auto collect", "Collected automatically when fans enter the area."],
               ] as const
             ).map(([id, label, text]) => (
@@ -771,6 +777,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
               </button>
             ))}
           </div>
+          {collectionMode === "manual" && <CollectGameField />}
           {card && (
             // In a card the radius is here (the page has it by its map).
             <Field
@@ -933,7 +940,7 @@ function Summary({
         {values.title?.trim() ? values.title : "Untitled pin"}
       </p>
       <div className="mt-2 divide-y">
-        {row("Collection", mode === "auto" ? "Auto" : "Manual")}
+        {row("Collection", collectionLabel(mode, values.collectGame))}
         {row("Type", values.type ? pinTypeLabel(values.type) : "—")}
         {row("Pins", values.pinNumber ?? 1)}
         {row("Limit per pin", formatLimit(values.pinCollectionLimit))}

@@ -12,6 +12,7 @@ export const PIN_STEP_FIELDS = {
   look: ["image"],
   collect: [
     "autoCollect",
+    "collectGame",
     "radius",
     "pinCollectionLimit",
     "pinNumber",
@@ -26,7 +27,7 @@ export const PIN_STEP_FIELDS = {
 export const EDIT_PIN_STEP_FIELDS = {
   details: ["lat", "lng", "title", "description", "url"],
   look: ["image", "look"],
-  collect: ["autoCollect", "multiPin", "pinRemainingLimit"],
+  collect: ["autoCollect", "collectGame", "multiPin", "pinRemainingLimit"],
   schedule: ["startDate", "endDate"],
 } as const satisfies StepFields;
 
@@ -35,6 +36,7 @@ export const HOTSPOT_STEP_FIELDS = {
   look: ["image", "look"],
   collect: [
     "autoCollect",
+    "collectGame",
     "pinNumber",
     "pinCollectionLimit",
     "token",
@@ -48,7 +50,7 @@ export const HOTSPOT_STEP_FIELDS = {
 export const EDIT_HOTSPOT_STEP_FIELDS = {
   details: ["title", "description", "url"],
   look: ["image"],
-  collect: ["autoCollect", "limit", "multiPin"],
+  collect: ["autoCollect", "collectGame", "limit", "multiPin"],
   schedule: ["dropEveryDays", "pinDurationDays", "hotspotStartDate", "hotspotEndDate", "scope"],
 } as const satisfies StepFields;
 

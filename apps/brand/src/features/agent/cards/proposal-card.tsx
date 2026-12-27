@@ -15,6 +15,7 @@ import type {
   PinLookChoice,
   ProposedAction,
 } from "@wadzzo/agent-contract";
+import { collectGameLabel } from "@wadzzo/ar-core/ar/games";
 import { pictureKey } from "@wadzzo/geo/hunt-paper";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
@@ -53,6 +54,7 @@ import {
   ANNOUNCEMENT_FIELDS,
   DraftFields,
   EVENT_FIELDS,
+  GameRow,
   HOTSPOT_FIELDS,
   PinSettings,
   PlacePicker,
@@ -488,6 +490,14 @@ function Body({
             onChange={setDraft}
             disabled={locked}
           />
+          {!draft?.autoCollect && (
+            <GameRow
+              className="px-3 pb-2.5"
+              value={draft?.collectGame as string | null | undefined}
+              onChange={(collectGame) => setDraft({ ...draft!, collectGame })}
+              disabled={locked}
+            />
+          )}
           <PinLookRow
             creatorId={creatorId}
             value={draft?.look as PinLookChoice | undefined}
@@ -630,6 +640,7 @@ const LABEL: Record<string, string> = {
   image: "Image",
   collectionLimit: "Collection limit",
   autoCollect: "Auto-collect",
+  collectGame: "Collect game",
   look: "Pin shape",
   dropEveryDays: "Drop every",
   pinDurationDays: "Each drop lasts",
@@ -643,6 +654,7 @@ const LABEL: Record<string, string> = {
 };
 
 function show(key: string, value: unknown): string {
+  if (key === "collectGame") return value ? collectGameLabel(value as string) : "No game";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) return dayTime(value);
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return day(value);

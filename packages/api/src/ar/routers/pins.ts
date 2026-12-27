@@ -1,3 +1,4 @@
+import { resolvePinGame } from "@wadzzo/ar-core/ar/games";
 import { ItemPrivacy, PinType, Prisma } from "@wadzzo/db";
 import type { Db } from "@wadzzo/db";
 import { z } from "zod";
@@ -331,6 +332,7 @@ function toPin(
     rarity: facts.rarity,
 
     autoCollect: location.autoCollect,
+    game: group.huntStops[0] ? null : resolvePinGame(group.collectGame, location.id),
     look: { ...facts.look, autoBadge: facts.look.autoBadge && location.autoCollect },
     // No column backs this yet — every drop the reference system can produce
     // is claimed by standing near it.

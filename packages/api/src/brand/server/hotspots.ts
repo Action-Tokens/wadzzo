@@ -5,6 +5,7 @@
 
 import { ItemPrivacy, PinType, Prisma } from "@wadzzo/db";
 import type { Db } from "@wadzzo/db";
+import type { CollectGameChoice } from "@wadzzo/ar-core/ar/games";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { generateRandomLocations } from "@wadzzo/geo";
 import { DAY_MS, START_TOLERANCE_MS, isPendingFirstDrop } from "@wadzzo/geo/hotspot-schedule";
@@ -29,6 +30,8 @@ export interface CreateHotspotInput {
   /** At least 1; UNLIMITED_COLLECTIONS (999 999) = no cap. */
   pinCollectionLimit: number;
   autoCollect: boolean;
+  /** The game fans collect its pins with in AR; null/absent = no game. */
+  collectGame?: CollectGameChoice | null;
   multiPin?: boolean;
   hotspotShape: "circle" | "rectangle" | "polygon";
   geoJson?: unknown;
@@ -47,6 +50,8 @@ export interface UpdateHotspotInput {
   dropEveryDays?: number;
   pinDurationDays?: number;
   autoCollect?: boolean;
+  /** null = no game; left out = unchanged. */
+  collectGame?: CollectGameChoice | null;
   multiPin?: boolean;
   /** Which existing drops the collection settings apply to. */
   scope?: "future_drops" | "all_drops";
@@ -116,6 +121,7 @@ export function hotspots(db: Db) {
           creatorId,
           platformId,
           autoCollect: input.autoCollect,
+          collectGame: input.collectGame ?? null,
           dropEveryDays: input.dropEveryDays,
           pinDurationDays: input.pinDurationDays,
           hotspotStartDate,
@@ -136,6 +142,7 @@ export function hotspots(db: Db) {
               type: (input.type as PinType | undefined) ?? "OTHER",
               privacy,
               multiPin: input.multiPin ?? false,
+              collectGame: input.collectGame ?? null,
               assetId,
               pageAsset,
               latitude: 0,
@@ -230,6 +237,7 @@ export function hotspots(db: Db) {
           pinDurationDays: input.pinDurationDays,
           autoCollect: input.autoCollect,
           multiPin: input.multiPin,
+          collectGame: input.collectGame,
           ...(input.look ? lookData(input.look) : {}),
           ...(input.layerId !== undefined && { layerId: input.layerId }),
         },
@@ -263,10 +271,10 @@ export function hotspots(db: Db) {
           data: { autoCollect: input.autoCollect },
         });
       }
-      if (input.multiPin !== undefined) {
+      if (input.multiPin !== undefined || input.collectGame !== undefined) {
         await db.locationGroup.updateMany({
           where: groupScope,
-          data: { multiPin: input.multiPin },
+          data: { multiPin: input.multiPin, collectGame: input.collectGame },
         });
       }
       return { ok: true, hotspotId: hotspot.id };

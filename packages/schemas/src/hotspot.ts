@@ -3,6 +3,7 @@ import type { Feature } from "geojson";
 import { z } from "zod";
 
 import { BADWORDS } from "./banned-word";
+import { collectGameInput } from "./collect-game";
 import { layerIdInput } from "./layer";
 import { pinLookInputSchema } from "./pin-look";
 
@@ -21,6 +22,8 @@ export const createHotspotFormSchema = z.object({
   image: z.url().optional(),
   url: z.url("Please enter a valid URL").optional().or(z.literal("")),
   autoCollect: z.boolean().default(false),
+  /** The game fans collect its pins with in AR (null = no game). */
+  collectGame: collectGameInput,
   token: z.number().optional(),
   tokenAmount: z.number().nonnegative().optional(),
   pinNumber: z.number().nonnegative().min(1, "Number of pins must be at least 1").default(1),
@@ -68,6 +71,8 @@ export const updateHotspotFormSchema = z.object({
     .int()
     .min(1, "Collection limit must be greater than 0"),
   autoCollect: z.boolean().default(false),
+  /** The game fans collect its pins with in AR (null = no game). */
+  collectGame: collectGameInput,
   multiPin: z.boolean().default(false),
   dropEveryDays: z.number().min(1, "Must be at least 1 day").default(1),
   pinDurationDays: z.number().min(1, "Must be at least 1 day").default(3),

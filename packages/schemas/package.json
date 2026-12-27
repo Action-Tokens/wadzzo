@@ -13,6 +13,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@wadzzo/ar-core": "workspace:*",
     "@wadzzo/db": "workspace:*",
     "@wadzzo/geo": "workspace:*",
     "@wadzzo/map-style": "workspace:*",

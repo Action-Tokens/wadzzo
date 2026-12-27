@@ -2,6 +2,7 @@
 
 import type { z } from "zod";
 
+import { CollectGameField, collectionLabel } from "~/components/pins/collect-game-field";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
 import { Calendar, ImageIcon, Loader2, MapPin, Settings, Sparkles, UserRound } from "lucide-react";
@@ -403,7 +404,7 @@ export default function AdminNewPinPage() {
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Collection mode">
             {(
               [
-                ["manual", "Manual collect", "Fans tap to collect when they're in range."],
+                ["manual", "Manual collect", "Fans play a short game when they're in range."],
                 ["auto", "Auto collect", "Collected automatically when fans enter the area."],
               ] as const
             ).map(([id, label, text]) => (
@@ -425,6 +426,7 @@ export default function AdminNewPinPage() {
               </button>
             ))}
           </div>
+          {collectionMode === "manual" && <CollectGameField />}
           <TiersOptions creatorId={selectedCreatorId} />
           {assetsQuery.data && (
             <CollectionInputs
@@ -509,7 +511,7 @@ function Summary({
       <p className="font-hud text-sm font-semibold">{values.title ?? "Untitled pin"}</p>
       <div className="mt-2 divide-y">
         {creatorName && row("Creator", creatorName)}
-        {row("Collection", mode === "auto" ? "Auto" : "Manual")}
+        {row("Collection", collectionLabel(mode, values.collectGame))}
         {row("Type", values.type ? pinTypeLabel(values.type) : "—")}
         {row("Pins", values.pinNumber ?? 1)}
         {row("Limit per pin", formatLimit(values.pinCollectionLimit))}

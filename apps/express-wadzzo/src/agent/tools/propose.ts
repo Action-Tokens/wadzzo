@@ -6,6 +6,7 @@
 // app does that when the person confirms, after checking everything again.
 
 import { z } from "zod";
+import { collectGameSchema, PIN_GAMES, type CollectGameInput } from "@wadzzo/schemas/collect-game";
 import { MAX_CLUE, MAX_HUNT_SPOTS, MAX_HUNT_TITLE, MIN_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 import { db } from "../../lib/db";
 import {
@@ -86,6 +87,44 @@ const shapeArg = z
     "Pin shape id from list_pin_shapes: how the pins look on the map. Leave out for the brand's default look.",
   );
 
+/** The `game` argument: what fans play to collect the pins (docs/collect-games). */
+const gameArg = z
+  .enum(["none", ...collectGameSchema.options])
+  .optional()
+  .describe(
+    "Collect game: fans must win it in the camera view to collect the pin. Only when the person asks for a game; " +
+      'left out = a plain tap on Collect. "surprise" gives each pin a different one, "none" takes the game away. ' +
+      PIN_GAMES.map((g) => `${g.id}: ${g.name}`).join(", "),
+  );
+
+/** The game as it is stored (null = none), and nothing when it wasn't mentioned. */
+const gameFrom = (game?: "none" | NonNullable<CollectGameInput>) =>
+  game === undefined ? undefined : game === "none" ? null : game;
+
+/** Auto-collected pins are taken from the map, so nobody would play their game. */
+function checkGame(game: CollectGameInput, autoCollect?: boolean) {
+  if (game && autoCollect)
+    throw new Error(
+      "A pin that is collected automatically can't have a game: fans would never play it. Ask which one they want.",
+    );
+}
+
+/** What changing the game means: adding one also stops automatic collecting. */
+function gameChanges(
+  game: Parameters<typeof gameFrom>[0],
+  autoCollect?: boolean,
+): Pick<PinChanges, "collectGame" | "autoCollect"> {
+  const collectGame = gameFrom(game);
+  if (collectGame === undefined) return {};
+  checkGame(collectGame, autoCollect);
+  return { collectGame, ...(collectGame && { autoCollect: false }) };
+}
+
+const changedWords = (changes: object) =>
+  Object.keys(changes)
+    .map((k) => (k === "collectGame" ? "game" : k))
+    .join(", ");
+
 const done = (run: Run, summary: string) => ({
   model: {
     proposed: true,
@@ -138,6 +177,7 @@ export const proposeTools = [
         .enum(["per-location", "single-group"])
         .optional()
         .describe("One pin per place (default) or all places in one pin"),
+      game: gameArg,
       shape: shapeArg,
     }),
     label: (a, run) => {
@@ -165,11 +205,14 @@ export const proposeTools = [
         : addDays(start, a.durationDays ?? habits?.durationDays ?? 30);
       checkRange(start, end, "The pins");
 
+      const collectGame = gameFrom(a.game);
+      checkGame(collectGame, a.autoCollect);
       const defaults: PinDefaults = {
         type: (a.type ?? (allEvents ? "EVENT" : (habits?.type ?? "LANDMARK"))) as PinTypeName,
         startDate: isoDay(start),
         endDate: isoDay(end),
-        autoCollect: a.autoCollect ?? habits?.autoCollect ?? false,
+        autoCollect: a.autoCollect ?? (collectGame ? false : (habits?.autoCollect ?? false)),
+        ...(collectGame && { collectGame }),
         pinNumber: a.pinNumber ?? 1,
         radius: a.radiusMetres ?? 2,
         collectionLimit: a.collectionLimit ?? UNLIMITED_COLLECTIONS,
@@ -201,6 +244,7 @@ export const proposeTools = [
           image: httpUrl.optional(),
           collectionLimit: z.number().int().min(1).max(UNLIMITED_COLLECTIONS).optional(),
           autoCollect: z.boolean().optional(),
+          game: gameArg,
           shape: shapeArg,
         })
         .optional(),
@@ -216,8 +260,8 @@ export const proposeTools = [
         run.propose({ type: "hide_pins", pins }, summary);
         return done(run, summary);
       }
-      const { shape, ...c } = a.changes ?? {};
-      const changes: PinChanges = { ...c };
+      const { shape, game, ...c } = a.changes ?? {};
+      const changes: PinChanges = { ...c, ...gameChanges(game, c.autoCollect) };
       const look = await pinLookFor(run.brand.creatorId, shape);
       if (look) changes.look = look;
       if (c.startDate) changes.startDate = isoDay(parseDate(c.startDate, "startDate"));
@@ -225,7 +269,7 @@ export const proposeTools = [
       if (changes.startDate && changes.endDate)
         checkRange(new Date(changes.startDate), new Date(changes.endDate), "The pins");
       if (Object.keys(changes).length === 0) throw new Error("No changes given.");
-      const what = Object.keys(changes).join(", ");
+      const what = changedWords(changes);
       const summary = `Change ${what} on ${plural(pins.length, "pin")}`;
       run.propose({ type: "update_pins", pins, changes }, summary);
       return done(run, summary);
@@ -257,6 +301,7 @@ export const proposeTools = [
       dropEveryDays: z.number().int().min(1).max(365).optional(),
       pinDurationDays: z.number().int().min(1).max(365).optional(),
       autoCollect: z.boolean().optional(),
+      game: gameArg,
       shape: shapeArg,
     }),
     label: (a) =>
@@ -274,10 +319,11 @@ export const proposeTools = [
           if (a.dropEveryDays) changes.dropEveryDays = a.dropEveryDays;
           if (a.pinDurationDays) changes.pinDurationDays = a.pinDurationDays;
           if (a.autoCollect !== undefined) changes.autoCollect = a.autoCollect;
+          Object.assign(changes, gameChanges(a.game, a.autoCollect));
           const look = await pinLookFor(run.brand.creatorId, a.shape);
           if (look) changes.look = look;
           if (Object.keys(changes).length === 0) throw new Error("No changes given.");
-          const summary = `Change ${Object.keys(changes).join(", ")} on hotspot “${hotspot.title}”`;
+          const summary = `Change ${changedWords(changes)} on hotspot “${hotspot.title}”`;
           run.propose({ type: "update_hotspot", hotspot, changes }, summary);
           return done(run, summary);
         }
@@ -300,6 +346,8 @@ export const proposeTools = [
       const start = a.startDate ? parseDate(a.startDate, "startDate") : new Date();
       const end = a.endDate ? parseDate(a.endDate, "endDate") : addDays(start, 90);
       checkRange(start, end, "The hotspot");
+      const collectGame = gameFrom(a.game);
+      checkGame(collectGame, a.autoCollect);
       const hotspot = {
         title: a.title,
         description: a.description,
@@ -313,7 +361,9 @@ export const proposeTools = [
         pinDurationDays: a.pinDurationDays ?? 7,
         pinNumber: a.pinNumber ?? 1,
         collectionLimit: a.collectionLimit ?? UNLIMITED_COLLECTIONS,
-        autoCollect: a.autoCollect ?? run.brand.habits?.autoCollect ?? false,
+        autoCollect:
+          a.autoCollect ?? (collectGame ? false : (run.brand.habits?.autoCollect ?? false)),
+        ...(collectGame && { collectGame }),
         look: await pinLookFor(run.brand.creatorId, a.shape),
       };
       const summary = `Create hotspot “${a.title}” (${hotspot.radiusMetres} m), dropping every ${plural(hotspot.dropEveryDays, "day")}`;

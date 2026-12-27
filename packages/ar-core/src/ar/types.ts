@@ -1,3 +1,5 @@
+import type { ArPinGame } from "./games";
+
 /**
  * ── Wadzzo AR domain types ─────────────────────────────────────────────────
  *
@@ -71,6 +73,11 @@ export interface ArPin {
    * draw the default circle with the brand's image.
    */
   look?: PinMarkerLook;
+  /**
+   * The game a fan plays to collect it in the camera view (docs/collect-games). Null for a hunt's
+   * spot, which is taken as its puzzle piece. Optional: older servers don't send it.
+   */
+  game?: ArPinGame | null;
   detection: DetectionMethod;
 
   /** ISO. Null means the drop never expires. */

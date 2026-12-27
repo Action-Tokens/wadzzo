@@ -113,6 +113,7 @@ export async function findPins(
       approved: true,
       image: true,
       hotspotId: true,
+      collectGame: true,
       locations: {
         where: { hidden: false },
         select: { _count: { select: { consumers: { where: { hidden: false } } } } },
@@ -139,6 +140,7 @@ export async function findPins(
       collected: r.locations.reduce((s, l) => s + l._count.consumers, 0),
       image: r.image,
       hotspotId: r.hotspotId,
+      collectGame: r.collectGame,
     })),
   };
 }
@@ -263,6 +265,7 @@ export async function findHotspots(
       hotspotStartDate: true,
       hotspotEndDate: true,
       autoCollect: true,
+      collectGame: true,
       geoJson: true,
       locationGroups: { orderBy: { createdAt: "desc" }, select: { title: true } },
     },
@@ -276,6 +279,7 @@ export async function findHotspots(
     startDate: h.hotspotStartDate.toISOString(),
     endDate: h.hotspotEndDate.toISOString(),
     autoCollect: h.autoCollect,
+    collectGame: h.collectGame,
     drops: h.locationGroups.length,
     geoJson: h.geoJson,
   }));

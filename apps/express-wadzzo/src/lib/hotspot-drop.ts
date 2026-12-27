@@ -194,6 +194,8 @@ export async function dropPinsForHotspot(
       markerAutoBadge: hotspot.markerAutoBadge,
       // The map layer: the hotspot's (the brand may have changed it since).
       layerId: hotspot.layerId,
+      // The game fans collect with, too.
+      collectGame: hotspot.collectGame,
       startDate: now,
       endDate: pinEndDate,
       locations: {

@@ -72,6 +72,11 @@ export interface ArPin {
   /** Claimed without tapping Capture, if the collector opted in. */
   autoCollect: boolean;
   /**
+   * The game that collects this pin (docs/collect-games); `verb` is the button's text. Null for a
+   * hunt's piece. Optional: older servers don't send it, and the pin is then taken with a tap.
+   */
+  game?: { id: string; name: string; verb: string } | null;
+  /**
    * How the brand chose to draw the pin, resolved by the server. Optional:
    * older servers don't send it, and the map then draws the default circle.
    */
