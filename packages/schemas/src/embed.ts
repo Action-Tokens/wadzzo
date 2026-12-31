@@ -87,7 +87,7 @@ export const heroSnippet = (
     <h1 style="pointer-events:auto">Explore our county</h1>
   </div>
 </section>
-<script async src="${WADZZO_AR_URL}/embed.js"></script>`;
+<script async src="app.wadzzo.com/embed.js"></script>`;
 
 export const PIN_TYPE_LABEL: Record<PinType, string> = {
   EVENT: "Events",
