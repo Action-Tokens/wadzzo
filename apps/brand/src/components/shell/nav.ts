@@ -4,9 +4,9 @@ import {
   Building2,
   Smartphone,
   CalendarDays,
+  ClipboardCheck,
   Code2,
   FileText,
-  Flag,
   Frame,
   Gift,
   Map,
@@ -22,7 +22,7 @@ import {
   Radar,
   ImagePlus,
   ScrollText,
-  Snowflake,
+  Palette,
   type LucideIcon,
   MapPinned,
   LayoutTemplate,
@@ -54,6 +54,7 @@ export type NavItem = {
 
 export type NavGroup = { label: string; items: NavItem[] };
 
+/** The creator view's menu, in three sections: the map and its tools, what fans get, the numbers. */
 export const BRAND_NAV: NavGroup[] = [
   {
     label: "Drops",
@@ -70,21 +71,12 @@ export const BRAND_NAV: NavGroup[] = [
         shortLabel: "Pins",
         icon: MapPin,
       },
+      // Fans' finds on the brand's platform, the same for all its brands (docs/mural-review).
+      { href: "/murals", label: "Mural review", shortLabel: "Murals", icon: Frame },
       { href: "/events", label: "Events", icon: CalendarDays },
-    ],
-  },
-  {
-    // Helpers for making and running drops.
-    label: "Tools",
-    items: [
       { href: "/pins/templates", label: "Templates", icon: LayoutTemplate },
       { href: "/pins/studio", label: "Pin shapes", icon: Shapes },
-      {
-        href: "/embeds",
-        label: "Website Map",
-        shortLabel: "Embeds",
-        icon: Code2,
-      },
+      { href: "/embeds", label: "Embed", icon: Code2 },
       { href: "/redeem", label: "Redeem", icon: Ticket },
     ],
   },
@@ -93,11 +85,6 @@ export const BRAND_NAV: NavGroup[] = [
     items: [
       { href: "/posts", label: "Posts", icon: FileText, gated: true },
       { href: "/bounties", label: "Bounties", icon: Target, gated: true },
-    ],
-  },
-  {
-    label: "Commerce",
-    items: [
       { href: "/stores", label: "Stores", icon: Store, gated: true },
       { href: "/gifts", label: "Gifts", icon: Gift, gated: true },
       { href: "/membership", label: "Membership", icon: Wallet2, gated: true },
@@ -112,68 +99,77 @@ export const BRAND_NAV: NavGroup[] = [
   },
 ];
 
-export const ADMIN_NAV: NavGroup = {
-  label: "Admin",
-  // The admin map first (as a brand's Map), then review queues, then people, then platform-wide.
-  items: [
-    { href: "/admin/maps", label: "All maps", shortLabel: "Maps", icon: Map },
-    {
-      href: "/admin/home-area",
-      label: "Home area",
-      shortLabel: "Area",
-      icon: MapPinned,
-    },
-    {
-      href: "/admin/pins",
-      label: "Pin review",
-      shortLabel: "Review",
-      icon: MapPin,
-    },
-    // No "Hunt review": hunts go live without review (docs/hunts). The page is still at /admin/hunts.
-    {
-      href: "/admin/event-finder",
-      label: "Event finder",
-      shortLabel: "Events",
-      icon: CalendarSearch,
-    },
-    {
-      href: "/admin/murals",
-      label: "Mural review",
-      shortLabel: "Murals",
-      icon: Frame,
-    },
-    {
-      href: "/admin/reports",
-      label: "Collection reports",
-      shortLabel: "Reports",
-      icon: Flag,
-    },
-    { href: "/admin/ai", label: "AI usage", shortLabel: "AI", icon: Sparkles },
-    { href: "/admin/creators", label: "Creators", icon: UserCheck },
-    { href: "/admin/users", label: "Users", icon: Users },
-    { href: "/admin/admins", label: "Admins", icon: Shield },
-    {
-      href: "/admin/audit",
-      label: "Audit log",
-      shortLabel: "Audit",
-      icon: ScrollText,
-    },
-    { href: "/admin/holidays", label: "Holidays", icon: Snowflake },
-    {
-      href: "/admin/platforms",
-      label: "Platforms",
-      icon: Building2,
-      superAdmin: true,
-    },
-    {
-      href: "/admin/app-releases",
-      label: "App releases",
-      shortLabel: "Releases",
-      icon: Smartphone,
-      superAdmin: true,
-    },
-  ],
-};
+/**
+ * The admin view's menu, in four sections: what's on the map and what fans get (named as in the
+ * brand menu), the people, and running the platform.
+ */
+export const ADMIN_NAV: NavGroup[] = [
+  {
+    label: "Drops",
+    items: [
+      { href: "/admin/maps", label: "Map", icon: Map },
+      // For the brands chosen at the bottom of the menu, named as in the creator view.
+      { href: "/admin/pins/manage", label: "Pin management", shortLabel: "Pins", icon: MapPin },
+      // No "Hunt review": hunts go live without review (docs/hunts). The page is still at /admin/hunts.
+      {
+        href: "/admin/pins",
+        label: "Pin review",
+        shortLabel: "Review",
+        icon: ClipboardCheck,
+        exclude: ["/admin/pins/manage", "/admin/pins/templates", "/admin/pins/studio"],
+      },
+      { href: "/admin/murals", label: "Mural review", shortLabel: "Murals", icon: Frame },
+      {
+        href: "/admin/event-finder",
+        label: "Auto event pins",
+        shortLabel: "Auto events",
+        icon: CalendarSearch,
+      },
+      { href: "/admin/events", label: "Events", icon: CalendarDays },
+      { href: "/admin/pins/templates", label: "Templates", icon: LayoutTemplate },
+      { href: "/admin/pins/studio", label: "Pin shapes", icon: Shapes },
+      { href: "/admin/embeds", label: "Embed", icon: Code2 },
+      { href: "/admin/redeem", label: "Redeem", icon: Ticket },
+      { href: "/admin/home-area", label: "Home area", shortLabel: "Area", icon: MapPinned },
+    ],
+  },
+  {
+    // The chosen brands' own pages (docs/admin-brand-pages). No Gifts: they come out of the
+    // brand's own wallet.
+    label: "Content",
+    items: [
+      { href: "/admin/posts", label: "Posts", icon: FileText },
+      { href: "/admin/bounties", label: "Bounties", icon: Target },
+      { href: "/admin/stores", label: "Stores", icon: Store },
+      { href: "/admin/membership", label: "Membership", icon: Wallet2 },
+    ],
+  },
+  {
+    label: "People",
+    items: [
+      { href: "/admin/creators", label: "Creators", icon: UserCheck },
+      { href: "/admin/users", label: "Users", icon: Users },
+      { href: "/admin/admins", label: "Admins", icon: Shield },
+    ],
+  },
+  {
+    label: "Administrative",
+    items: [
+      { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+      { href: "/admin/ai", label: "AI usage", shortLabel: "AI", icon: Sparkles },
+      { href: "/admin/audit", label: "Audit log", shortLabel: "Audit", icon: ScrollText },
+      { href: "/admin/holidays", label: "Themes", icon: Palette },
+      { href: "/admin/platforms", label: "Platforms", icon: Building2, superAdmin: true },
+      {
+        href: "/admin/app-releases",
+        label: "App releases",
+        shortLabel: "Releases",
+        icon: Smartphone,
+        superAdmin: true,
+      },
+    ],
+  },
+];
 
 /**
  * An admin without a working brand only sees admin screens, so give them a way to their own brand:
@@ -205,12 +201,12 @@ export function brandEntryGroup(entry: BrandEntry): NavGroup {
   return { label: "Brand", items: [item] };
 }
 
-/** The admin group as this admin sees it: Wadzzo-only items need a Wadzzo admin. */
-export function adminNavFor(isSuperAdmin: boolean): NavGroup {
-  return {
-    ...ADMIN_NAV,
-    items: ADMIN_NAV.items.filter((i) => !i.superAdmin || isSuperAdmin),
-  };
+/** The admin menu as this admin sees it: Wadzzo-only items need a Wadzzo admin. */
+export function adminNavFor(isSuperAdmin: boolean): NavGroup[] {
+  return ADMIN_NAV.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => !i.superAdmin || isSuperAdmin),
+  })).filter((g) => g.items.length);
 }
 
 /** Phone tab bar: Map · Stores · [AR] · Bounties · Pins (decided; Create and Menu are in the header). */

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBrand } from "~/utils/admin-brand";
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Send } from "lucide-react";
@@ -22,6 +23,7 @@ export const CommentSchema = z.object({
 
 export function AddPostComment({ postId }: { postId: number }) {
   const { data: session } = useSession();
+  const acting = useAdminBrand();
   const [isFocused, setIsFocused] = useState(false);
 
   const commentMutation = api.fan.post.createComment.useMutation({
@@ -56,7 +58,7 @@ export function AddPostComment({ postId }: { postId: number }) {
       transition={{ duration: 0.3 }}
     >
       <div className="shrink-0">
-        <CustomAvatar url={session?.user.image ?? ""} />
+        <CustomAvatar url={(acting ? acting.image : session?.user.image) ?? ""} />
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="flex-1">

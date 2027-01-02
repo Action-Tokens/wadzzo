@@ -18,6 +18,7 @@ import type {
 import { collectGameLabel } from "@wadzzo/ar-core/ar/games";
 import { pictureKey } from "@wadzzo/geo/hunt-paper";
 import { cn } from "@wadzzo/ui/lib/cn";
+import { MAX_COPIES } from "~/store/admin-brands";
 import { api } from "~/utils/api";
 
 import { paperJpeg } from "~/features/hunts/paper-canvas";
@@ -64,10 +65,19 @@ type Proposal = Extract<AgentBlock, { kind: "proposal" }>;
 
 const DESTRUCTIVE: ProposedAction["type"][] = ["hide_pins", "delete_event", "delete_announcement"];
 
+/** What can be made once for each of several brands (the server's rule too). */
+const ONE_PER_BRAND: ProposedAction["type"][] = [
+  "create_pins",
+  "create_hotspot",
+  "create_event",
+  "create_announcement",
+];
+
 /** A change the agent prepared. Nothing happens until the person confirms here. */
 export function ProposalCard({
   block,
   creatorId,
+  brandCount = 1,
   state,
   busy,
   cancelling,
@@ -78,6 +88,8 @@ export function ProposalCard({
   block: Proposal;
   /** The brand the chat acts for (an admin's pick); omitted for the signed-in brand. */
   creatorId?: string;
+  /** How many brands an admin has picked: what is made is made once for each. */
+  brandCount?: number;
   state: ActionState | undefined;
   /** Confirming right now. */
   busy: boolean;
@@ -182,7 +194,15 @@ export function ProposalCard({
 
   // The brand's wallet signs here; an admin's for a brand is paid by the platform on the server.
   const payer = walletFor(action.type === "run_action" && action.action.wallet, creatorId);
-  const confirmLabel =
+  const several = brandCount > 1;
+  const notForSeveral = !several
+    ? null
+    : !ONE_PER_BRAND.includes(action.type)
+      ? "This is for one brand only. Choose just that brand in the menu, then confirm."
+      : brandCount > MAX_COPIES
+        ? `${brandCount} brands are selected. Choose up to ${MAX_COPIES} to make this for them all.`
+        : null;
+  const oneLabel =
     action.type === "run_action"
       ? (payer.label ?? "Confirm")
       : action.type === "create_hunt"
@@ -204,6 +224,8 @@ export function ProposalCard({
                     ? "Post"
                     : "Create"
                   : "Save changes";
+  const confirmLabel =
+    several && !notForSeveral ? `${oneLabel} for ${brandCount} brands` : oneLabel;
 
   const confirm = async () => {
     if (action.type === "run_action" && payer.signs) {
@@ -308,6 +330,7 @@ export function ProposalCard({
         <Body
           action={action}
           creatorId={creatorId}
+          builtinOnly={several}
           keep={keep}
           setKeep={setKeep}
           defaults={defaults}
@@ -330,7 +353,13 @@ export function ProposalCard({
           </p>
         )}
 
-        {open && layerLead && (
+        {open && notForSeveral && (
+          <p role="alert" className="text-warning px-3 pt-2 text-xs">
+            {notForSeveral}
+          </p>
+        )}
+
+        {open && layerLead && !several && (
           <div className="px-3 pt-2">
             <LayerNote
               layerId={layerId}
@@ -354,6 +383,7 @@ export function ProposalCard({
                 onClick={() => void confirm()}
                 disabled={
                   busy ||
+                  notForSeveral !== null ||
                   cancelling ||
                   drawing ||
                   signing ||
@@ -394,7 +424,9 @@ export function ProposalCard({
               <span className="text-success inline-flex items-center gap-1.5 text-xs font-medium">
                 <Check className="size-3.5" /> {state?.result?.message ?? "Done"}
               </span>
-              {state?.result?.pinJobId && <PinJobProgress jobId={state.result.pinJobId} />}
+              {state?.result?.pinJobId && (
+                <PinJobProgress jobId={state.result.pinJobIds ?? state.result.pinJobId} />
+              )}
             </div>
           )}
           {status === "cancelled" && (
@@ -417,6 +449,7 @@ export function ProposalCard({
 function Body({
   action,
   creatorId,
+  builtinOnly,
   keep,
   setKeep,
   defaults,
@@ -430,6 +463,8 @@ function Body({
 }: {
   action: ProposedAction;
   creatorId?: string;
+  /** For several brands: only the pin shapes every brand has. */
+  builtinOnly: boolean;
   keep: Set<string>;
   setKeep: (k: Set<string>) => void;
   defaults: PinDefaults | null;
@@ -455,6 +490,7 @@ function Body({
           />
           <PinLookRow
             creatorId={creatorId}
+            builtinOnly={builtinOnly}
             value={defaults!.look}
             onChange={(look) => setDefaults({ ...defaults!, look })}
             autoCollect={defaults!.autoCollect}
@@ -500,6 +536,7 @@ function Body({
           )}
           <PinLookRow
             creatorId={creatorId}
+            builtinOnly={builtinOnly}
             value={draft?.look as PinLookChoice | undefined}
             onChange={(look) => setDraft({ ...draft!, look })}
             autoCollect={Boolean(draft?.autoCollect)}
@@ -684,8 +721,8 @@ function Changes({ changes, creatorId }: { changes: Record<string, unknown>; cre
   );
 }
 
-/** Live progress of a confirmed bulk pin creation. */
-function PinJobProgress({ jobId }: { jobId: string }) {
+/** Live progress of a confirmed bulk pin creation (one job per brand). */
+function PinJobProgress({ jobId }: { jobId: string | string[] }) {
   const utils = api.useUtils();
   const job = api.agent.pinJob.useQuery(
     { jobId },

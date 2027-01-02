@@ -1,5 +1,6 @@
 "use client";
 
+import { useHref, useInAdmin } from "~/utils/admin-brand";
 import { format } from "date-fns";
 import {
   CheckCircle2,
@@ -34,6 +35,8 @@ const platform = PLATFORM_ASSET.code.toUpperCase();
  * in storage, how much is listed), then each sale listing as a card.
  */
 export function PageAssetTab() {
+  const to = useHref();
+  const inAdmin = useInAdmin();
   const overview = api.fan.creator.profileOverview.useQuery(undefined, {
     refetchOnWindowFocus: false,
   });
@@ -66,13 +69,19 @@ export function PageAssetTab() {
       <EmptyState
         icon={Coins}
         title="No page asset yet"
-        description="Set up your page asset first — fans use it for memberships and you can sell it here."
+        description={
+          inAdmin
+            ? "The brand sets up its page asset in its own Settings."
+            : "Set up your page asset first — fans use it for memberships and you can sell it here."
+        }
         action={
-          <Button asChild>
-            <Link href="/settings?tab=page-asset">
-              <Settings2 /> Set up page asset
-            </Link>
-          </Button>
+          !inAdmin && (
+            <Button asChild>
+              <Link href="/settings?tab=page-asset">
+                <Settings2 /> Set up page asset
+              </Link>
+            </Button>
+          )
         }
       />
     );
@@ -185,7 +194,7 @@ export function PageAssetTab() {
           action={
             !pa.pending && (
               <Button asChild>
-                <Link href="/stores/page-asset/new">
+                <Link href={to("/stores/page-asset/new")}>
                   <Plus /> New listing
                 </Link>
               </Button>
@@ -235,6 +244,7 @@ function ListingCard({
   art: string | null;
   onDelete: () => void;
 }) {
+  const to = useHref();
   return (
     <article
       className={cn(
@@ -299,7 +309,7 @@ function ListingCard({
           </Button>
           {!l.isSold && (
             <Button variant="outline" size="sm" asChild>
-              <Link href={`/stores/page-asset/${l.id}`}>
+              <Link href={to(`/stores/page-asset/${l.id}`)}>
                 <Pencil /> Edit
               </Link>
             </Button>

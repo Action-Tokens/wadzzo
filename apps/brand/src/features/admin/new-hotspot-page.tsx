@@ -113,7 +113,7 @@ export default function AdminNewHotspotPage() {
         <EmptyState
           icon={Hexagon}
           title="Draw the area first"
-          description="On All maps, choose Draw hotspot and outline where pins should drop."
+          description="On the admin Map, choose Draw hotspot and outline where pins should drop."
           action={
             <Button asChild>
               <Link href="/admin/maps?draw=1">Draw on the map</Link>
@@ -300,7 +300,7 @@ function HotspotForm({
       <FormPage
         title="New hotspot for a brand"
         description="An area that keeps dropping pins on a schedule, on a brand's behalf. Each drop lands somewhere inside it."
-        back={{ href: "/admin/maps", label: "All maps" }}
+        back={{ href: "/admin/maps", label: "Map" }}
         onSubmit={(e) => void onSubmit(e)}
         actions={actions}
         aside={

@@ -2,10 +2,14 @@ import type { MuralStatus } from "@wadzzo/db";
 
 import type { RouterOutputs } from "~/utils/api";
 
-export type MuralRow = RouterOutputs["admin"]["murals"]["list"]["murals"][number];
-export type MuralDetail = RouterOutputs["admin"]["murals"]["byId"];
+export type MuralRow =
+  | RouterOutputs["admin"]["murals"]["list"]["murals"][number]
+  | RouterOutputs["murals"]["list"]["murals"][number];
+/** What an admin sees of a mural; a brand sees no people, scan spots or coins. */
+export type MuralDetail =
+  RouterOutputs["admin"]["murals"]["byId"] | RouterOutputs["murals"]["byId"];
 
-/** Tabs on Admin › Mural review. `settings` isn't a status. */
+/** Tabs on Mural review. `settings` isn't a status. */
 export type View = "pending" | "gathering" | "approved" | "rejected" | "insights" | "settings";
 
 export const VIEW_STATUS: Record<Exclude<View, "settings" | "insights">, MuralStatus> = {

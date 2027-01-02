@@ -422,7 +422,7 @@ export default function AdminPinsPage() {
         if (selectedIds.length) askReject(selectedIds);
         else if (focused) reject([focused.id]);
       },
-      edit: () => focused && router.push(`/pins/${focused.id}/edit`),
+      edit: () => focused && router.push(`/admin/pins/manage/${focused.id}/edit?from=review`),
       locations: () => focused && toggleExpanded(focused.id),
       escape: () => !previewOpen && setSelected(new Set()),
       help: () => setHelpOpen(true),
@@ -948,7 +948,7 @@ function PinRow({
 
   const menu: RowAction[] = [
     { label: "Preview", icon: Eye, onSelect: onOpen },
-    { label: "Edit pin", icon: Pencil, href: `/pins/${g.id}/edit` },
+    { label: "Edit pin", icon: Pencil, href: `/admin/pins/manage/${g.id}/edit?from=review` },
     {
       label: expanded ? "Hide locations" : "Show locations",
       icon: MapPin,

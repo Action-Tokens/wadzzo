@@ -89,6 +89,7 @@ describe("Portal Access Rules", () => {
           .flatMap((g) => g.items)
           .map((i) => `${i.label} -> ${i.href}`);
       const base = {
+        view: "admin" as const,
         isAdmin: true,
         isApprovedCreator: false,
         navPermission: false,
@@ -103,6 +104,7 @@ describe("Portal Access Rules", () => {
       );
       expect(
         labels({
+          view: "creator",
           isAdmin: false,
           isApprovedCreator: false,
           navPermission: false,
@@ -113,16 +115,18 @@ describe("Portal Access Rules", () => {
 
     it("only shows ADMIN_NAV if user is an admin without approved creator profile", () => {
       const groups = getVisibleNavGroups({
+        view: "admin",
         isAdmin: true,
         isApprovedCreator: false,
         navPermission: false,
       });
-      expect(groups).toHaveLength(1);
-      expect(groups[0]?.label).toBe(ADMIN_NAV.label);
+      expect(groups.map((g) => g.label)).toEqual(ADMIN_NAV.map((g) => g.label));
+      expect(groups.flatMap((g) => g.items).every((i) => i.href.startsWith("/admin/"))).toBe(true);
     });
 
     it("shows BRAND_NAV for approved creators", () => {
       const groups = getVisibleNavGroups({
+        view: "creator",
         isAdmin: false,
         isApprovedCreator: true,
         navPermission: true,
@@ -131,13 +135,15 @@ describe("Portal Access Rules", () => {
       expect(groups.map((g) => g.label)).toEqual(BRAND_NAV.map((g) => g.label));
     });
 
-    it("shows both BRAND_NAV and ADMIN_NAV for approved creator who is also admin", () => {
-      const groups = getVisibleNavGroups({
+    it("shows an approved creator who is also admin one menu at a time, by view", () => {
+      const both = {
         isAdmin: true,
         isApprovedCreator: true,
         navPermission: true,
-      });
-      expect(groups.length).toBe(BRAND_NAV.length + 1);
+        isSuperAdmin: true,
+      };
+      expect(getVisibleNavGroups({ ...both, view: "creator" })).toEqual(BRAND_NAV);
+      expect(getVisibleNavGroups({ ...both, view: "admin" })).toEqual(ADMIN_NAV);
     });
   });
 });

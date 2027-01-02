@@ -1,5 +1,6 @@
 "use client";
 
+import { useHref } from "~/utils/admin-brand";
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@wadzzo/ui/poster/button";
@@ -88,7 +89,8 @@ export default function PostCard({
   const [showAllMedia, setShowAllMedia] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [deletePostId, setDeletePostId] = useState<number | null>(null);
-  const postUrl = `/posts/${post.id}`;
+  const to = useHref();
+  const postUrl = to(`/posts/${post.id}`);
   const { data: liked } = api.fan.post.isLiked.useQuery(post.id);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [data, setData] = useState<string>("");

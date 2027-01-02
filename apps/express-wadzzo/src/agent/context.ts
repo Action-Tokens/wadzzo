@@ -158,6 +158,21 @@ function habitsOf(
   };
 }
 
+/**
+ * The brands an admin chats for together, in the order the portal sent them (it checked each);
+ * empty when the chat is for one brand.
+ */
+export async function loadBrands(ids: string[] | undefined): Promise<BrandRef[]> {
+  if (!ids || ids.length < 2) return [];
+  const rows = await db.creator.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, name: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+export type BrandRef = { id: string; name: string };
+
 /** The map layer the brand is working in (docs/layers), with what's in it. */
 export type LayerContext = {
   id: string;

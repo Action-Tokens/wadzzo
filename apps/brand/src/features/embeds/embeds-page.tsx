@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Badge } from "@wadzzo/ui/components/badge";
 import { Button } from "@wadzzo/ui/poster/button";
@@ -33,6 +33,7 @@ import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
+import { useAdminBrands } from "~/store/admin-brands";
 import { api } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -44,10 +45,15 @@ import { platformBranding } from "@wadzzo/platform/branding";
  * itself is served by the AR app; changes saved here go live without touching
  * the website.
  */
-export default function EmbedsPage() {
+export default function EmbedsPage({ admin = false }: { admin?: boolean } = {}) {
   const router = useRouter();
   const utils = api.useUtils();
-  const list = api.embeds.list.useQuery();
+  // Admin › Embed: those of the brands chosen at the bottom of the Admin menu.
+  const { picked } = useAdminBrands(admin);
+  const base = admin ? "/admin/embeds" : "/embeds";
+  const several = admin && picked.length > 1;
+  const creatorIds = useMemo(() => (admin ? picked.map((b) => b.id) : undefined), [admin, picked]);
+  const list = api.embeds.list.useQuery({ creatorIds }, { enabled: !admin || picked.length > 0 });
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
 
   const refresh = () => void utils.embeds.list.invalidate();
@@ -82,20 +88,31 @@ export default function EmbedsPage() {
   return (
     <PageBody>
       <PageHeader
-        eyebrow="Tools"
-        title="Website Map"
+        eyebrow="Drops"
+        title="Embed"
         description={`Put the ${platformBranding.name} map on your own website — a homepage hero, a visitors page, anywhere. Paste one snippet; settings you change here update the live map.`}
         actions={
-          <Button asChild>
-            <Link href="/embeds/new">
+          several ? (
+            // An embed is one brand's: with several picked there is nobody to make it for.
+            <Button
+              aria-disabled
+              className="opacity-60"
+              onClick={() => toast("Choose just one brand in the menu to make an embed for it.")}
+            >
               <Plus /> New map
-            </Link>
-          </Button>
+            </Button>
+          ) : (
+            <Button asChild>
+              <Link href={`${base}/new`}>
+                <Plus /> New map
+              </Link>
+            </Button>
+          )
         }
       />
 
       <div className="mt-6">
-        {list.isLoading ? (
+        {list.isPending ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 3 }, (_, i) => (
               <Skeleton key={i} className="h-48 rounded-xl" />
@@ -113,14 +130,16 @@ export default function EmbedsPage() {
         ) : !list.data?.length ? (
           <EmptyState
             icon={Code2}
-            title="No website maps yet"
+            title="No embeds yet"
             description="Create one, set where it opens and how it looks, then paste the snippet into your site. Visitors see every drop nearby and open them in Wadzzo."
             action={
-              <Button asChild>
-                <Link href="/embeds/new">
-                  <Plus /> Create your first map
-                </Link>
-              </Button>
+              several ? undefined : (
+                <Button asChild>
+                  <Link href={`${base}/new`}>
+                    <Plus /> Create your first map
+                  </Link>
+                </Button>
+              )
             }
           />
         ) : (
@@ -141,12 +160,13 @@ export default function EmbedsPage() {
                   />
                   <div className="min-w-0 flex-1">
                     <Link
-                      href={`/embeds/${e.id}`}
+                      href={`${base}/${e.id}`}
                       className="block truncate font-semibold hover:underline"
                     >
                       {e.name}
                     </Link>
                     <div className="mt-1 flex flex-wrap gap-1.5">
+                      {several && <Badge variant="secondary">{e.creator.name}</Badge>}
                       {e.enabled ? <Badge>Live</Badge> : <Badge variant="secondary">Off</Badge>}
                       <Badge variant="outline" className="gap-1">
                         <Globe className="h-3 w-3" />
@@ -164,7 +184,7 @@ export default function EmbedsPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => void router.push(`/embeds/${e.id}`)}>
+                      <DropdownMenuItem onClick={() => void router.push(`${base}/${e.id}`)}>
                         <Pencil className="mr-2 h-4 w-4" /> Edit
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => copy(e.id)}>
@@ -213,7 +233,7 @@ export default function EmbedsPage() {
                     <Copy /> Copy snippet
                   </Button>
                   <Button className="flex-1" asChild>
-                    <Link href={`/embeds/${e.id}`}>
+                    <Link href={`${base}/${e.id}`}>
                       <Pencil /> Edit
                     </Link>
                   </Button>

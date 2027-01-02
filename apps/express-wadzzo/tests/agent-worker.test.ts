@@ -454,6 +454,7 @@ describe("the agent loop", () => {
     vi.doMock("../src/agent/context", () => ({
       loadBrandContext: vi.fn(async () => brand()),
       loadLayer: vi.fn(async () => null),
+      loadBrands: vi.fn(async () => []),
     }));
     const saveAnswer = vi.fn(async (run: RunT, _text: string) => {
       seenSteps.push(...run.steps);
@@ -525,6 +526,7 @@ describe("the agent loop", () => {
     vi.doMock("../src/agent/context", () => ({
       loadBrandContext: vi.fn(async () => brand()),
       loadLayer: vi.fn(async () => null),
+      loadBrands: vi.fn(async () => []),
     }));
     const saveAnswer = vi.fn(async () => "msg_1");
     vi.doMock("../src/agent/store", () => ({

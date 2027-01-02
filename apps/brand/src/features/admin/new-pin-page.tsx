@@ -212,7 +212,7 @@ export default function AdminNewPinPage() {
       <FormPage
         title="New pin for a brand"
         description="Drop a pin on a brand's behalf. Pins you create as an admin go live right away — no review."
-        back={{ href: "/admin/maps", label: "All maps" }}
+        back={{ href: "/admin/maps", label: "Map" }}
         onSubmit={(e) => void onSubmit(e)}
         actions={actions}
         aside={

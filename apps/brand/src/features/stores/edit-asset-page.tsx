@@ -13,7 +13,6 @@ import {
   Pencil,
   Tag,
 } from "lucide-react";
-import { useSession } from "next-auth/react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,6 +28,7 @@ import { Field, FormPage, FormSection } from "~/ui/form-page";
 import { FormSkeleton } from "@wadzzo/ui/patterns/skeleton";
 import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { Dropzone } from "~/ui/upload/dropzone";
+import { useActorId, useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 import { abbreviateAddress } from "@wadzzo/utils/address";
 
@@ -47,6 +47,7 @@ const MEDIA = {
 
 /** Stores › one item: what fans get, and its price. */
 export default function EditAssetPage({ id }: { id: number }) {
+  const to = useHref();
   const item = api.fan.asset.getMyMarketAsset.useQuery(id, {
     enabled: Number.isFinite(id),
     retry: false,
@@ -61,7 +62,7 @@ export default function EditAssetPage({ id }: { id: number }) {
           description={item.error?.message}
           action={
             <Button asChild>
-              <Link href="/stores">Back to Stores</Link>
+              <Link href={to("/stores")}>Back to Stores</Link>
             </Button>
           }
         />
@@ -71,8 +72,9 @@ export default function EditAssetPage({ id }: { id: number }) {
 }
 
 function EditForm({ item }: { item: Item }) {
+  const to = useHref();
   const router = useRouter();
-  const session = useSession();
+  const me = useActorId();
   const a = item.asset;
   const media = MEDIA[a.mediaType] ?? MEDIA.IMAGE;
   const copies = api.marketplace.market.getMarketAssetAvailableCopy.useQuery(
@@ -80,7 +82,7 @@ function EditForm({ item }: { item: Item }) {
     { refetchOnWindowFocus: false },
   );
   // Brands edit their own items fully; admin-placed items only by price.
-  const mine = a.creatorId != null && a.creatorId === session.data?.user.id;
+  const mine = a.creatorId != null && a.creatorId === me;
 
   const [name, setName] = useState(a.name);
   const [description, setDescription] = useState(a.description ?? "");
@@ -100,7 +102,7 @@ function EditForm({ item }: { item: Item }) {
     void utils.fan.asset.getMyMarketAsset.invalidate(item.id);
     void utils.marketplace.market.getACreatorNfts.invalidate();
     toast.success("Item updated");
-    router.push("/stores");
+    router.push(to("/stores"));
   };
   const updatePrice = api.fan.asset.updateAsset.useMutation({
     onSuccess: onSaved,
@@ -163,11 +165,11 @@ function EditForm({ item }: { item: Item }) {
           ? "Edit the details, supply, royalty and price."
           : "What fans get when they buy it, and what it costs."
       }
-      back={{ href: "/stores", label: "Stores" }}
+      back={{ href: to("/stores"), label: "Stores" }}
       onSubmit={submit}
       actions={
         <>
-          <Button type="button" variant="ghost" onClick={() => router.push("/stores")}>
+          <Button type="button" variant="ghost" onClick={() => router.push(to("/stores"))}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving || uploading || !dirty}>

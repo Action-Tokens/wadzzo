@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { PinType } from "@wadzzo/db";
 import { CalendarClock, Hexagon, Loader2, Repeat, Tag } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import toast from "react-hot-toast";
@@ -58,8 +58,16 @@ const CARD_TABS = [
 ];
 type Hotspot = NonNullable<RouterOutputs["maps"]["pin"]["hotspotForEdit"]>;
 
+/** The map and list this page goes back to: the admin ones when it is opened in Admin. */
+function useHotspotHome() {
+  return (usePathname() ?? "").startsWith("/admin/")
+    ? { map: "/admin/maps", manage: "/admin/pins/manage?type=hotspot" }
+    : { map: "/pins", manage: "/pins/manage?type=hotspot" };
+}
+
 /** Edit a hotspot, on its own page or in a floating card on the base map (~/ui/form-card). */
 export default function EditHotspotPage({ hotspotId }: { hotspotId: string }) {
+  const { manage } = useHotspotHome();
   const hotspotQuery = api.maps.pin.hotspotForEdit.useQuery(hotspotId);
   const card = useFormCard();
 
@@ -105,7 +113,7 @@ export default function EditHotspotPage({ hotspotId }: { hotspotId: string }) {
           description="This hotspot may have been removed or you may not have permission to edit it."
           action={
             <Button asChild>
-              <Link href="/pins/manage?tab=hotspot">Back to hotspots</Link>
+              <Link href={manage}>Back to hotspots</Link>
             </Button>
           }
         />
@@ -120,6 +128,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
   const router = useRouter();
   const card = useFormCard();
   const utils = api.useUtils();
+  const { manage, map } = useHotspotHome();
 
   const template = h.template;
   const [look, setLook] = useState<PinLookValue>(() => toLookValue(h.look));
@@ -165,7 +174,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
       void utils.maps.pin.getCreatorHotspots.invalidate();
       void utils.maps.layer.list.invalidate();
       if (card) card.onDone();
-      else router.push(`/pins?hotspot=${h.id}`);
+      else router.push(`${map}?hotspot=${h.id}`);
     },
     onError: (err) => {
       toast.error(err.message || "Failed to update hotspot");
@@ -215,7 +224,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
         data-cancel
         type="button"
         variant="ghost"
-        onClick={() => (card ? card.onClose() : router.push(`/pins?hotspot=${h.id}`))}
+        onClick={() => (card ? card.onClose() : router.push(`${map}?hotspot=${h.id}`))}
       >
         Cancel
       </Button>
@@ -232,7 +241,7 @@ function EditHotspotForm({ hotspot: h }: { hotspot: Hotspot }) {
         title={`Edit ${template?.title ?? "hotspot"}`}
         icon={Hexagon}
         description="Update the drop schedule, collection rules, or pin template."
-        back={{ href: "/pins/manage?tab=hotspot", label: "Hotspots" }}
+        back={{ href: manage, label: "Hotspots" }}
         actions={actions}
         cardTabs={CARD_TABS}
         validateStep={(id) => methods.trigger([...EDIT_HOTSPOT_STEP_FIELDS[id as StepId]] as never)}

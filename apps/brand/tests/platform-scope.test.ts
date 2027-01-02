@@ -85,6 +85,7 @@ describe("brandWorksOnPlatform", () => {
 describe("admin nav", () => {
   const adminItems = (isSuperAdmin: boolean) =>
     getVisibleNavGroups({
+      view: "admin",
       isAdmin: true,
       isApprovedCreator: false,
       navPermission: false,

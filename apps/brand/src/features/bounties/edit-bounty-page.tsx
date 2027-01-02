@@ -16,6 +16,7 @@ import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 import { Field, FormPage, FormSection } from "~/ui/form-page";
 import { FormSkeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Dropzone } from "~/ui/upload/dropzone";
+import { useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 
 const MAX_IMAGES = 4;
@@ -24,6 +25,7 @@ type Bounty = NonNullable<RouterOutputs["bounty"]["Bounty"]["getBountyByID"]>;
 
 /** Bounties › Edit: title, description, entry requirement and images. The prize is fixed once funded. */
 export default function EditBountyPage({ id }: { id: number }) {
+  const to = useHref();
   const bounty = api.bounty.Bounty.getBountyByID.useQuery(
     { BountyId: id },
     { enabled: Number.isFinite(id) },
@@ -39,7 +41,7 @@ export default function EditBountyPage({ id }: { id: number }) {
           title="Bounty not found"
           action={
             <Button asChild>
-              <Link href="/bounties">Back to bounties</Link>
+              <Link href={to("/bounties")}>Back to bounties</Link>
             </Button>
           }
         />
@@ -49,8 +51,9 @@ export default function EditBountyPage({ id }: { id: number }) {
 }
 
 function EditForm({ bounty }: { bounty: Bounty }) {
+  const to = useHref();
   const router = useRouter();
-  const back = `/bounties/${bounty.id}`;
+  const back = to(`/bounties/${bounty.id}`);
   const [title, setTitle] = useState(bounty.title);
   const [content, setContent] = useState(bounty.description);
   const [requiredBalance, setRequiredBalance] = useState(String(bounty.requiredBalance ?? 0));

@@ -39,3 +39,17 @@ describe("the chat job the brand app queued", () => {
     expect(validatePayload(base).admin).toBe(false);
   });
 });
+
+describe("a chat for several brands", () => {
+  const brandIds = ["b1", "b2"];
+
+  it("is kept for an admin, when the conversation's brand is one of them", () => {
+    expect(validatePayload({ ...base, admin: true, brandIds }).brandIds).toEqual(brandIds);
+  });
+
+  it("is dropped for a brand itself, a wrong list, or one without the conversation's brand", () => {
+    expect(validatePayload({ ...base, brandIds }).brandIds).toBeUndefined();
+    for (const wrong of ["b1,b2", ["b1"], ["b1", 2], ["b2", "b3"]])
+      expect(validatePayload({ ...base, admin: true, brandIds: wrong }).brandIds).toBeUndefined();
+  });
+});

@@ -37,6 +37,13 @@ export type PinFilter = {
   limit: number;
 };
 
+/** The brand whose things are looked up, or every brand of a chat for several. */
+export type Owner = string | string[];
+export const ownerWhere = (owner: Owner) => (Array.isArray(owner) ? { in: owner } : owner);
+/** The brand's name on an item, when the list is of several brands. */
+export const brandOf = (owner: Owner, name: string) =>
+  Array.isArray(owner) ? { brand: name } : {};
+
 export function pinStatus(
   p: { approved: boolean | null; startDate: Date; endDate: Date },
   now = new Date(),
@@ -74,12 +81,12 @@ const boxWhere = (box: Box) => ({
 
 /** The brand's pins matching `filter`, newest first, and how many matched in total. */
 export async function findPins(
-  creatorId: string,
+  owner: Owner,
   filter: PinFilter,
 ): Promise<{ items: PinItem[]; total: number }> {
   const now = new Date();
   const where: Prisma.LocationGroupWhereInput = {
-    creatorId,
+    creatorId: ownerWhere(owner),
     hidden: false,
     ...statusWhere(filter.ids ? "any" : filter.status, now),
     ...(filter.ids && { id: { in: filter.ids } }),
@@ -114,6 +121,7 @@ export async function findPins(
       image: true,
       hotspotId: true,
       collectGame: true,
+      creator: { select: { name: true } },
       locations: {
         where: { hidden: false },
         select: { _count: { select: { consumers: { where: { hidden: false } } } } },
@@ -141,6 +149,7 @@ export async function findPins(
       image: r.image,
       hotspotId: r.hotspotId,
       collectGame: r.collectGame,
+      ...brandOf(owner, r.creator.name),
     })),
   };
 }
@@ -209,9 +218,15 @@ export const builtInShapes = BUILTIN_SHAPE_IDS.map((id) => ({
 export async function pinLookFor(
   creatorId: string,
   shape: string | undefined,
+  /** False for several brands at once: a brand's own shape can't be used for the others. */
+  ownShapes = true,
 ): Promise<PinLookChoice | undefined> {
   if (!shape) return undefined;
   if (isBuiltinShape(shape)) return { shape };
+  if (!ownShapes)
+    throw new Error(
+      "Only the built-in shapes work for several brands at once. Use list_pin_shapes.",
+    );
   const own = await db.pinShape.findFirst({
     where: { id: shape, creatorId, archived: false },
     select: { id: true },
@@ -232,7 +247,7 @@ export async function ownPins(creatorId: string, ids: string[]) {
 }
 
 export async function findHotspots(
-  creatorId: string,
+  owner: Owner,
   opts: {
     ids?: string[];
     text?: string;
@@ -244,7 +259,7 @@ export async function findHotspots(
 ): Promise<HotspotItem[]> {
   const rows = await db.hotspot.findMany({
     where: {
-      creatorId,
+      creatorId: ownerWhere(owner),
       hidden: false,
       ...(opts.ids && { id: { in: opts.ids } }),
       ...(opts.layerId !== undefined && { layerId: opts.layerId }),
@@ -267,6 +282,7 @@ export async function findHotspots(
       autoCollect: true,
       collectGame: true,
       geoJson: true,
+      creator: { select: { name: true } },
       locationGroups: { orderBy: { createdAt: "desc" }, select: { title: true } },
     },
   });
@@ -282,13 +298,19 @@ export async function findHotspots(
     collectGame: h.collectGame,
     drops: h.locationGroups.length,
     geoJson: h.geoJson,
+    ...brandOf(owner, h.creator.name),
   }));
 }
 
 /** Pins within `metres` of a point, to flag places the brand already covers. */
-export async function pinsNear(creatorId: string, box: Box) {
+export async function pinsNear(owner: Owner, box: Box) {
   return db.locationGroup.findMany({
-    where: { creatorId, hidden: false, endDate: { gte: new Date() }, ...boxWhere(box) },
+    where: {
+      creatorId: ownerWhere(owner),
+      hidden: false,
+      endDate: { gte: new Date() },
+      ...boxWhere(box),
+    },
     select: { latitude: true, longitude: true },
     take: 5000,
   });

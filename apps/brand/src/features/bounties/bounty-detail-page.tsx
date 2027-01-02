@@ -41,6 +41,7 @@ import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
+import { useHref, useInAdmin } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 import { abbreviateAddress } from "@wadzzo/utils/address";
 
@@ -48,7 +49,10 @@ import { bountyStatus } from "./bounty-status";
 
 type Tab = "details" | "submissions" | "chat" | "comments";
 const TABS: Tab[] = ["details", "submissions", "chat", "comments"];
-const back = { href: "/bounties", label: "Bounties" };
+const useBack = () => {
+  const to = useHref();
+  return { href: to("/bounties"), label: "Bounties" };
+};
 
 type Bounty = NonNullable<RouterOutputs["bounty"]["Bounty"]["getBountyByID"]>;
 type Submission = RouterOutputs["bounty"]["Bounty"]["getBountyAllSubmission"][number];
@@ -89,6 +93,7 @@ function SafeHTML({ html, className }: { html: string; className?: string }) {
 
 /** One bounty, for the brand that runs it: brief, entries, winners, chat and comments. */
 export default function BountyDetailPage() {
+  const back = useBack();
   const id = Number(useParams<{ id: string }>()?.id);
   const valid = Number.isInteger(id) && id > 0;
   const owner = api.bounty.Bounty.isOwnerOfBounty.useQuery(
@@ -127,6 +132,8 @@ export default function BountyDetailPage() {
 }
 
 function BountyView({ bounty: b }: { bounty: Bounty }) {
+  const to = useHref();
+  const back = useBack();
   const router = useRouter();
   const search = useSearchParams();
   const pathname = usePathname() ?? "";
@@ -148,13 +155,15 @@ function BountyView({ bounty: b }: { bounty: Bounty }) {
   const status = bountyStatus(b);
   const hasWinners = b.currentWinnerCount > 0;
   const [deleting, setDeleting] = useState(false);
+  // Deleting and picking winners move the prize: the brand's to do, not an admin's.
+  const inAdmin = useInAdmin();
 
   // Refund the prize (signed by the platform, submitted here), then delete.
   const remove = api.bounty.Bounty.deleteBounty.useMutation({
     onSuccess: () => {
       toast.success("Bounty deleted and prize refunded");
       void utils.bounty.Bounty.invalidate();
-      router.push("/bounties");
+      router.push(to("/bounties"));
     },
     onError: (e) => toast.error(e.message),
   });
@@ -180,19 +189,21 @@ function BountyView({ bounty: b }: { bounty: Bounty }) {
         actions={
           <>
             <Button variant="outline" asChild>
-              <Link href={`/bounties/${b.id}/edit`}>
+              <Link href={to(`/bounties/${b.id}/edit`)}>
                 <Pencil /> Edit
               </Link>
             </Button>
-            <Button
-              variant="outline"
-              className="text-destructive hover:text-destructive"
-              disabled={hasWinners || deletingBusy}
-              title={hasWinners ? "Bounties with winners can't be deleted" : undefined}
-              onClick={() => setDeleting(true)}
-            >
-              <Trash2 /> Delete
-            </Button>
+            {!inAdmin && (
+              <Button
+                variant="outline"
+                className="text-destructive hover:text-destructive"
+                disabled={hasWinners || deletingBusy}
+                title={hasWinners ? "Bounties with winners can't be deleted" : undefined}
+                onClick={() => setDeleting(true)}
+              >
+                <Trash2 /> Delete
+              </Button>
+            )}
           </>
         }
       />
@@ -296,6 +307,7 @@ function Submissions({ bounty: b, onChanged }: { bounty: Bounty; onChanged: () =
   });
   const [attachments, setAttachments] = useState<SubmissionAttachment[] | null>(null);
   const [crowning, setCrowning] = useState<Submission | null>(null);
+  const inAdmin = useInAdmin();
 
   const setStatus = api.bounty.Bounty.updateBountySubmissionStatus.useMutation({
     onSuccess: () => void list.refetch(),
@@ -347,6 +359,11 @@ function Submissions({ bounty: b, onChanged }: { bounty: Bounty; onChanged: () =
 
   return (
     <>
+      {inAdmin && (
+        <p className="text-muted-foreground mb-3 text-sm">
+          You can review entries. Only the brand picks winners, because that pays the prize.
+        </p>
+      )}
       <ul className="space-y-3">
         {list.data.map((s) => {
           const won = winners.has(s.user.id);
@@ -418,7 +435,7 @@ function Submissions({ bounty: b, onChanged }: { bounty: Bounty; onChanged: () =
                   <Paperclip />{" "}
                   {s.medias.length ? `Attachments (${s.medias.length})` : "No attachments"}
                 </Button>
-                {!won && (
+                {!won && !inAdmin && (
                   <Button
                     size="sm"
                     disabled={full || crowningBusy}
@@ -539,6 +556,8 @@ function Stat({
 }
 
 function NotFound() {
+  const to = useHref();
+  const back = useBack();
   return (
     <PageBody className="max-w-5xl">
       <PageHeader title="Bounty" back={back} />
@@ -549,7 +568,7 @@ function NotFound() {
         description="It may have been deleted."
         action={
           <Button variant="outline" asChild>
-            <Link href="/bounties">Back to bounties</Link>
+            <Link href={to("/bounties")}>Back to bounties</Link>
           </Button>
         }
       />
@@ -558,6 +577,7 @@ function NotFound() {
 }
 
 function Failed({ message, retry }: { message: string; retry: () => void }) {
+  const back = useBack();
   return (
     <PageBody className="max-w-5xl">
       <PageHeader title="Bounty" back={back} />

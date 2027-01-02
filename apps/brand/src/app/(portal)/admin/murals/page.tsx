@@ -8,7 +8,7 @@ export const metadata = { title: "Mural review" };
 export default function Route() {
   return (
     <Suspense fallback={<CenteredSpinner />}>
-      <Page />
+      <Page admin />
     </Suspense>
   );
 }

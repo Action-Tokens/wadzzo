@@ -1,11 +1,11 @@
 "use client";
 
+import { useActorId } from "~/utils/admin-brand";
 import { useState, type ReactElement } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { formatPostCreatedAt } from "~/utils/format-date";
 import { type Comment } from "@wadzzo/db";
 import { Button } from "@wadzzo/ui/poster/button";
-import { useSession } from "next-auth/react";
 import { api } from "~/utils/api";
 import { cn } from "@wadzzo/ui/lib/cn";
 import Link from "next/link";
@@ -233,12 +233,12 @@ function CommentContextMenu({
   commentorId: string;
   commentId: number;
 }) {
-  const { data: session } = useSession();
+  const me = useActorId();
   const deleteComment = api.fan.post.deleteComment.useMutation();
 
   const handleDelete = () => deleteComment.mutate(commentId);
 
-  if (session?.user?.id === commentorId) {
+  if (me === commentorId) {
     return (
       <ContextMenu
         bg="bg-base-300"

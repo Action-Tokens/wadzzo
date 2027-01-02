@@ -26,7 +26,7 @@ import type { Db } from "@wadzzo/db";
 import { createOptimizedImage } from "@wadzzo/storage";
 import { BADWORDS } from "@wadzzo/schemas/banned-word";
 import { collectGameInput } from "@wadzzo/schemas/collect-game";
-import { pinLookInputSchema } from "@wadzzo/schemas/pin-look";
+import { isBuiltinShape, pinLookInputSchema } from "@wadzzo/schemas/pin-look";
 import { MIN_HUNT_SPOTS, plainHuntMap, saveHuntSchema, submitProblems } from "@wadzzo/schemas/hunt";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 import { checkLayer } from "../../../shared/layers";
@@ -42,7 +42,13 @@ import {
 } from "../../assistant/run";
 
 export type ActingBrand = { creatorId: string; platformId: string };
-export type ActionResult = { message: string; pinJobId?: string; id?: string };
+export type ActionResult = {
+  message: string;
+  pinJobId?: string;
+  /** Made for several brands: every brand's pin job. */
+  pinJobIds?: string[];
+  id?: string;
+};
 
 const DAY = 86_400_000;
 const bad = (text: string) =>
@@ -194,6 +200,61 @@ export async function executeAction(
       // A proposal from an older chat: trails were replaced by hunts (docs/hunts).
       throw badRequest("Trails are now hunts. Make one under Drops › Hunts.");
   }
+}
+
+/** What can be made once for each of several brands; anything else belongs to one brand. */
+const ONE_PER_BRAND: ProposedAction["type"][] = [
+  "create_pins",
+  "create_hotspot",
+  "create_event",
+  "create_announcement",
+];
+
+/**
+ * Carries out a confirmed proposal for several brands (an admin with more than one picked): one
+ * copy each, in no layer. A problem with the first one stops before anything is made; a later one
+ * is reported, and the rest still go ahead.
+ */
+export async function executeForBrands(
+  db: Db,
+  brands: (ActingBrand & { name: string })[],
+  action: ProposedAction,
+  edits: ActionEdits = {},
+): Promise<ActionResult & { made: ActingBrand[] }> {
+  if (!ONE_PER_BRAND.includes(action.type))
+    throw badRequest("This is for one brand only. Choose just that brand, then ask again.");
+  const look =
+    action.type === "create_pins"
+      ? { ...action.defaults, ...edits.defaults }.look
+      : action.type === "create_hotspot"
+        ? ({ ...action.hotspot, ...edits.draft } as typeof action.hotspot).look
+        : undefined;
+  if (look?.shape && !isBuiltinShape(look.shape))
+    throw badRequest("That pin shape belongs to one brand. Choose a built-in shape.");
+
+  const made: ActingBrand[] = [];
+  const failed: string[] = [];
+  const pinJobIds: string[] = [];
+  let message = "";
+  for (const brand of brands) {
+    try {
+      const result = await executeAction(db, brand, action, edits);
+      made.push(brand);
+      message ||= result.message;
+      if (result.pinJobId) pinJobIds.push(result.pinJobId);
+    } catch (err) {
+      if (made.length === 0) throw err;
+      console.error("[agent.confirm] one of several brands", err);
+      failed.push(brand.name);
+    }
+  }
+  return {
+    message: failed.length
+      ? `${message} Made for ${made.length} of ${brands.length} brands; it didn't work for ${failed.join(", ")}.`
+      : `${message} One copy for each of ${brands.length} brands.`,
+    ...(pinJobIds.length && { pinJobId: pinJobIds[0], pinJobIds }),
+    made,
+  };
 }
 
 // ─── Pins ────────────────────────────────────────────────────────────────────

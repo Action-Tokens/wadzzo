@@ -61,7 +61,7 @@ async function flagPinned(run: Run, items: PlaceItem[]): Promise<PlaceItem[]> {
   const lats = items.map((i) => i.lat);
   const lngs = items.map((i) => i.lng);
   const pad = 0.002;
-  const pins = await pinsNear(run.brand.creatorId, {
+  const pins = await pinsNear(run.owner, {
     south: Math.min(...lats) - pad,
     north: Math.max(...lats) + pad,
     west: Math.min(...lngs) - pad,

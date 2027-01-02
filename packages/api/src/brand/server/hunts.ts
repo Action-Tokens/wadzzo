@@ -548,12 +548,12 @@ export function hunts(db: Db) {
     get,
     save,
 
-    async list(where: Prisma.HuntWhereInput) {
+    async list(where: Prisma.HuntWhereInput, brands = 1) {
       const rows = await db.hunt.findMany({
         where: { hidden: false, ...where },
         select: HUNT_SELECT,
         orderBy: { updatedAt: "desc" },
-        take: MAX_HUNTS_PER_BRAND,
+        take: MAX_HUNTS_PER_BRAND * brands,
       });
       return rows.map(toHunt);
     },

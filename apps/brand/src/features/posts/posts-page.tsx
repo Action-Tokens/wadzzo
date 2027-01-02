@@ -1,7 +1,6 @@
 "use client";
 
 import { FileText, Plus } from "lucide-react";
-import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Fragment } from "react";
 
@@ -12,23 +11,25 @@ import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
+import { useActorId, useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 
 /** Posts: everything the brand has published to followers. */
 export default function PostsPage() {
-  const session = useSession();
+  const to = useHref();
+  const me = useActorId();
   const posts = api.fan.post.getPosts.useInfiniteQuery(
-    { pubkey: session.data?.user.id ?? "", limit: 10 },
+    { pubkey: me ?? "", limit: 10 },
     {
       getNextPageParam: (last) => last.nextCursor,
-      enabled: Boolean(session.data?.user.id),
+      enabled: Boolean(me),
     },
   );
   const items = posts.data?.pages.flatMap((p) => p.posts) ?? [];
 
   const newPost = (
     <Button asChild>
-      <Link href="/posts/new">
+      <Link href={to("/posts/new")}>
         <Plus /> New post
       </Link>
     </Button>

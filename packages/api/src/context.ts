@@ -4,6 +4,7 @@ import type { Session } from "next-auth";
 import { getServerAuthSession } from "@wadzzo/auth";
 import type { Db, Platform } from "@wadzzo/db";
 import { db } from "@wadzzo/db/server";
+import type { ErrorCode } from "@wadzzo/errors";
 import { getCurrentPlatform } from "@wadzzo/platform/server";
 
 /** What every procedure can rely on. */
@@ -12,6 +13,19 @@ export interface TrpcContext {
   /** The white-label platform this deployment serves. */
   platform: Platform;
   db: Db;
+  /** Set when an admin's page acts for a brand: `session` is the brand's (brand/acting.ts). */
+  acting?: Acting;
+}
+
+/** What a request made as a brand may do. */
+export interface Acting {
+  /** The admin behind it. */
+  actorId?: string;
+  allows: (path: string) => boolean;
+  /** Why nothing may be called at all. */
+  refused?: { code: ErrorCode; message: string };
+  /** Called after each change that worked. */
+  onChange?: (path: string) => Promise<void>;
 }
 
 /** A context from a session and platform already in hand (tests, server-side callers). */

@@ -1,5 +1,6 @@
 "use client";
 
+import { useHref, useInAdmin } from "~/utils/admin-brand";
 import { Coins, DollarSign, FileText, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,10 +18,15 @@ import { api, type RouterOutputs } from "~/utils/api";
 
 type Listing = RouterOutputs["fan"]["asset"]["getMySellPageAsset"];
 const platform = PLATFORM_ASSET.code.toUpperCase();
-const back = { href: "/stores?tab=page-asset", label: "Page asset" };
+const useBack = () => {
+  const to = useHref();
+  return { href: to("/stores?tab=page-asset"), label: "Page asset" };
+};
 
 /** Stores › Page asset › new listing, or edit one (`id`). */
 export default function PageAssetSalePage({ id }: { id?: number }) {
+  const back = useBack();
+  const inAdmin = useInAdmin();
   const editing = id !== undefined;
   const listing = api.fan.asset.getMySellPageAsset.useQuery(id ?? 0, {
     enabled: editing && Number.isFinite(id),
@@ -50,15 +56,17 @@ export default function PageAssetSalePage({ id }: { id?: number }) {
           }
           description={
             !pa
-              ? "Set it up in Settings first."
+              ? inAdmin
+                ? "The brand sets it up in its own Settings."
+                : "Set it up in Settings first."
               : pa.pending
                 ? "An admin issues it after approving it — then you can sell it."
                 : listing.error?.message
           }
           action={
             <Button asChild>
-              <Link href={!pa ? "/settings?tab=page-asset" : back.href}>
-                {!pa ? "Set up page asset" : "Back to page asset"}
+              <Link href={!pa && !inAdmin ? "/settings?tab=page-asset" : back.href}>
+                {!pa && !inAdmin ? "Set up page asset" : "Back to page asset"}
               </Link>
             </Button>
           }
@@ -103,6 +111,7 @@ function SaleForm({
   art: string | null;
   balance?: number;
 }) {
+  const back = useBack();
   const router = useRouter();
   const [title, setTitle] = useState(listing?.title ?? "");
   const [description, setDescription] = useState(listing?.description ?? "");

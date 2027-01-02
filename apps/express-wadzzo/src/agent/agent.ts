@@ -21,7 +21,7 @@ import {
   type AgentRunPayload,
   type AgentRunResult,
 } from "@wadzzo/agent-contract";
-import { loadBrandContext, loadLayer } from "./context";
+import { loadBrands, loadBrandContext, loadLayer } from "./context";
 import { AGENT_MODEL } from "./model";
 import { systemPrompt } from "./prompt";
 import { Run, StoppedError, type ResultSet } from "./run";
@@ -83,6 +83,12 @@ export function validatePayload(p: unknown): AgentRunPayload {
     // The brand's portal functions only on a real yes (docs/assistant).
     engine: o.engine === true,
     admin: o.admin === true,
+    // Several brands only for an admin, and always with the conversation's own brand.
+    ...(o.admin === true &&
+      Array.isArray(o.brandIds) &&
+      o.brandIds.length > 1 &&
+      o.brandIds.every((id) => typeof id === "string") &&
+      o.brandIds.includes(o.creatorId) && { brandIds: o.brandIds }),
     ...(typeof o.walletType === "string" && { walletType: o.walletType }),
   };
 }
@@ -120,7 +126,10 @@ function validZone(tz: unknown): string | undefined {
 }
 
 export async function runAgent(jobId: string, payload: AgentRunPayload): Promise<AgentRunResult> {
-  const brand = await loadBrandContext(payload.creatorId, payload.platformId);
+  const [brand, brands] = await Promise.all([
+    loadBrandContext(payload.creatorId, payload.platformId),
+    loadBrands(payload.brandIds),
+  ]);
   // The layer the brand is working in; one that's gone or not the brand's means Regular.
   const layer = await loadLayer(
     payload.creatorId,
@@ -130,12 +139,16 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
   const run = new Run(jobId, brand, payload.conversationId, {
     engine: payload.engine === true,
     admin: payload.admin === true,
+    brands,
     page,
     layerId: layer?.id ?? null,
     timeZone: payload.timeZone,
   });
   // The brand's portal functions only when the brand itself is chatting (docs/assistant).
-  const offered = agentTools(run.options.engine, { admin: run.options.admin });
+  const offered = agentTools(run.options.engine, {
+    admin: run.options.admin,
+    several: run.several,
+  });
   const byName = new Map(offered.map((t) => [t.name, t]));
   const reading = run.step("Understanding your request…");
 
@@ -149,6 +162,7 @@ export async function runAgent(jobId: string, payload: AgentRunPayload): Promise
         layer,
         engine: run.options.engine,
         admin: run.options.admin,
+        brands: run.several ? brands : undefined,
       }),
     ),
     ...turns.map((t) => (t.role === "user" ? new HumanMessage(t.text) : new AIMessage(t.text))),

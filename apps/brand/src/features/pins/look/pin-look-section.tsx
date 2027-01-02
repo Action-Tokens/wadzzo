@@ -167,6 +167,8 @@ type PinLookProps = {
   creatorId?: string;
   /** The brand's logo when it isn't the signed-in brand (admin). */
   brandImage?: string | null;
+  /** For several brands at once: only the built-in shapes, which every brand has. */
+  builtinOnly?: boolean;
 };
 
 /** "Pin look" as a form section. */
@@ -206,6 +208,7 @@ export function PinLookEditor({
   pinImage,
   creatorId,
   brandImage: brandImageOverride,
+  builtinOnly = false,
   compact = false,
 }: PinLookProps & {
   /** A smaller preview, for narrow places such as a chat card. */
@@ -330,9 +333,9 @@ export function PinLookEditor({
         <ControlGroup title="Shape">
           <ShapePicker
             value={value.shape}
-            own={shapes.data ?? []}
+            own={builtinOnly ? [] : (shapes.data ?? [])}
             onChange={(shape) => set({ shape })}
-            onNew={() => setStudio({ open: true, editId: null })}
+            onNew={builtinOnly ? undefined : () => setStudio({ open: true, editId: null })}
             onEdit={(id) => setStudio({ open: true, editId: id })}
             color={color}
             imageUrl={imageUrl}

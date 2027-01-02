@@ -55,6 +55,8 @@ export type PinItem = {
   hotspotId?: string | null;
   /** The game fans win to collect it (docs/collect-games): a game's id or "surprise"; null = none. */
   collectGame?: string | null;
+  /** Whose it is, when the chat covers several brands. */
+  brand?: string;
 };
 
 export type HotspotItem = {
@@ -71,6 +73,8 @@ export type HotspotItem = {
   drops: number;
   /** Stored [lat, lng] polygon Feature (map kit format). */
   geoJson: unknown;
+  /** Whose it is, when the chat covers several brands. */
+  brand?: string;
 };
 
 export type EventItem = {
@@ -83,6 +87,8 @@ export type EventItem = {
   lat?: number | null;
   lng?: number | null;
   rsvps: number;
+  /** Whose it is, when the chat covers several brands. */
+  brand?: string;
 };
 
 export type AnnouncementItem = {
@@ -441,6 +447,12 @@ export type AgentRunPayload = {
   engine?: boolean;
   /** An admin of the platform is chatting for the brand (Admin › All maps): no portal pages. */
   admin?: boolean;
+  /**
+   * An admin chatting for several brands at once (Admin's brand picker): every brand, `creatorId`
+   * first, each checked by the portal. Lookups cover them all, and what is made is made once per
+   * brand. Left out for one brand.
+   */
+  brandIds?: string[];
   /** The person's wallet type, for the session portal functions run with. No secrets. */
   walletType?: string;
   ai?: JobAiRoutePayload;

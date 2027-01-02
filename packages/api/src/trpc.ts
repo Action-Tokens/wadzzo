@@ -59,6 +59,18 @@ const requireOwnSigner = t.middleware(async ({ ctx, getRawInput, next }) => {
   return next();
 });
 
+/** A request made as a brand by an admin's page calls only what is listed for it (brand/acting.ts). */
+const onlyWhatActingAllows = t.middleware(async ({ ctx, path, type, next }) => {
+  const { acting } = ctx;
+  if (!acting) return next();
+  if (acting.refused) throw new AppError(acting.refused.code, { message: acting.refused.message });
+  if (!acting.allows(path))
+    throw new AppError(ErrorCodes.AUTH_FORBIDDEN, { message: "Only the brand itself can do this" });
+  const result = await next();
+  if (type === "mutation" && result.ok) await acting.onChange?.(path);
+  return result;
+});
+
 /**
  * A procedure anyone can call (the session is available when they are signed in).
  * An `AppError` thrown anywhere below becomes the matching tRPC error, and a
@@ -66,6 +78,7 @@ const requireOwnSigner = t.middleware(async ({ ctx, getRawInput, next }) => {
  */
 export const publicProcedure = t.procedure
   .use(t.middleware(appErrorMiddleware))
+  .use(onlyWhatActingAllows)
   .use(requireOwnSigner);
 
 /** A procedure for signed-in users: `ctx.session.user` is guaranteed. */

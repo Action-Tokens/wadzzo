@@ -26,6 +26,7 @@ import { Field, FormPage, FormSection } from "~/ui/form-page";
 import { MAX_THUMB, MEDIA_KINDS } from "./media-kinds";
 import { useCreateItem } from "./use-create-item";
 import { Dropzone } from "~/ui/upload/dropzone";
+import { useAdminBrand, useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 import { uploadToIpfs } from "~/ui/upload/ipfs";
 import { ipfsHashToPinataGatewayUrl } from "@wadzzo/utils/ipfs";
@@ -59,6 +60,7 @@ type Errors = Partial<Record<keyof Form, string>>;
  * (first item) and any copies minted now — shown before you sign.
  */
 export default function NewAssetPage() {
+  const to = useHref();
   const router = useRouter();
   const tiers = api.fan.member.getAllMembership.useQuery({});
 
@@ -111,6 +113,8 @@ export default function NewAssetPage() {
   });
   const q = quote.data;
 
+  // An admin making it for a brand: the platform pays, and there is nothing to sign.
+  const platformPays = Boolean(useAdminBrand()?.acting);
   const { create: createItem, step } = useCreateItem();
   const busy = step !== "idle";
 
@@ -152,12 +156,12 @@ export default function NewAssetPage() {
     });
     if (id == null) return;
     toast.success("Item created");
-    router.push("/stores");
+    router.push(to("/stores"));
   };
 
   const actions = (
     <>
-      <Button type="button" variant="ghost" onClick={() => router.push("/stores")}>
+      <Button type="button" variant="ghost" onClick={() => router.push(to("/stores"))}>
         Cancel
       </Button>
       <Button type="submit" disabled={busy || uploading || (q != null && !q.ok)}>
@@ -187,7 +191,7 @@ export default function NewAssetPage() {
       <FormPage
         title="New item"
         description="An item for your store — image, video, music or 3D. Buyers unlock the content; the thumbnail is what everyone sees."
-        back={{ href: "/stores", label: "Stores" }}
+        back={{ href: to("/stores"), label: "Stores" }}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -234,7 +238,7 @@ export default function NewAssetPage() {
             </div>
             <div className="bg-surface-2 mt-4 rounded-lg p-3">
               <p className="text-muted-foreground mb-1 text-xs font-semibold tracking-wide uppercase">
-                You pay now
+                {platformPays ? "The platform pays now" : "You pay now"}
               </p>
               {!q ? (
                 <p className="text-muted-foreground text-sm">Calculating…</p>
@@ -558,7 +562,9 @@ export default function NewAssetPage() {
                 {
                   id: "now",
                   title: "Mint now",
-                  text: "Mint copies into your storage now — handy for gifts and pins. You pay the storage reserve and fee.",
+                  text: platformPays
+                    ? "Mint copies into the brand's storage now — handy for gifts and pins. The platform pays the storage reserve and fee."
+                    : "Mint copies into your storage now — handy for gifts and pins. You pay the storage reserve and fee.",
                 },
               ] as const
             ).map((m) => (

@@ -111,6 +111,55 @@ export async function resolveActingBrand(ctx: AuthCtx, requestedId?: string | nu
   return { creatorId, platformId: creator.platformId };
 }
 
+/** How many brands one change may be made for at once (one copy each). */
+export const MAX_BRANDS_PER_CHANGE = 50;
+
+/**
+ * The brands an admin picked together (Admin view, docs/layers), each checked to be one this
+ * deployment may manage: all of them or NOT_FOUND, in the order asked, without repeats.
+ */
+export async function assertCreatorsInScope(ctx: AuthCtx, creatorIds: string[]) {
+  const ids = [...new Set(creatorIds)];
+  const rows = await ctx.db.creator.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, name: true, platformId: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => {
+    const c = byId.get(id);
+    if (!c || !isInPlatformScope(ctx, c.platformId))
+      throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Brand not found" });
+    return c;
+  });
+}
+
+/** `assertCreatorsInScope` for a change made once per brand: also not for too many at once. */
+export async function brandsForChange(ctx: AuthCtx, creatorIds: string[]) {
+  if (new Set(creatorIds).size > MAX_BRANDS_PER_CHANGE)
+    throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+      message: `Choose up to ${MAX_BRANDS_PER_CHANGE} brands to make something for at once`,
+    });
+  return assertCreatorsInScope(ctx, creatorIds);
+}
+
+/**
+ * Whose things a list shows: the caller's own, or (an admin with brands picked) those brands'.
+ * For a Prisma `creatorId` filter.
+ */
+export async function listedBrands(ctx: AuthCtx, creatorIds?: string[]) {
+  if (!creatorIds) return ctx.session.user.id;
+  return { in: (await resolveActingBrands(ctx, creatorIds)).map((c) => c.id) };
+}
+
+/** Several brands a request acts for together: only an admin may, and each must be in scope. */
+export async function resolveActingBrands(ctx: AuthCtx, creatorIds: string[]) {
+  if (!(await isAdmin(ctx)))
+    throw new AppError(ErrorCodes.AUTH_ADMIN_ONLY, {
+      message: "Only an admin can act for other brands",
+    });
+  return assertCreatorsInScope(ctx, creatorIds);
+}
+
 /** Checks the user joined this deployment's platform (always true on the root platform). */
 export async function assertUserInScope(ctx: AuthCtx, userId: string) {
   if (ctx.platform.isRoot) return;

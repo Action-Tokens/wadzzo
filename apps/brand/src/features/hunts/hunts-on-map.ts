@@ -6,6 +6,8 @@ export type HuntOnMap = {
   id: string;
   title: string;
   coverImage: string | null;
+  /** Whose hunt it is, for its picture when the map shows several brands. */
+  creatorId?: string;
   map: HuntMap | null;
   /** In order; `id` is the pin the spot is (null: an old trail's own pin). */
   spots: { id: string | null; lat: number; lng: number }[];
@@ -34,6 +36,7 @@ export function huntsOnMap(hunts: HuntOnMap[], openId: string | null) {
     end: boolean;
     count: number;
     cover: string | null;
+    creatorId?: string;
     lat: number;
     lng: number;
   }[] = [];
@@ -54,6 +57,7 @@ export function huntsOnMap(hunts: HuntOnMap[], openId: string | null) {
         end: i === h.spots.length - 1,
         count: h.spots.length,
         cover: h.coverImage,
+        creatorId: h.creatorId,
         lat: s.lat,
         lng: s.lng,
       });

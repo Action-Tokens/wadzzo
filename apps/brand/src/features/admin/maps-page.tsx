@@ -1,75 +1,65 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 
-import {
-  useSelectCreatorStore,
-  type SelectedCreator,
-} from "~/components/store/creator-selection-store";
+import { useSelectCreatorStore } from "~/components/store/creator-selection-store";
 import MapView from "~/features/pins/map-view";
+import { useAdminBrands } from "~/store/admin-brands";
+import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 import { CenteredSpinner } from "@wadzzo/ui/patterns/spinner";
-
-import { api } from "~/utils/api";
-
-import { BrandPicker } from "./brand-picker";
+import { Store } from "lucide-react";
 
 /**
- * Admin › All maps: pick a brand, then work on its map exactly as the brand does on its own
- * (the brand Map, acting for it): its pins, hotspots, hunts and map layers; new pins and
- * hotspots open as floating cards and are made for the brand; hunts are built for it; its
- * layers can be made, edited and picked. Templates stay the signed-in brand's own.
- * The chosen brand is kept in the URL (?brand=…) so links and Back keep it.
+ * Admin › Map: the map of the brands chosen at the bottom of the Admin menu.
+ *
+ * One brand: its map exactly as the brand has it (the brand Map, acting for it): its pins,
+ * hotspots, hunts and layers, and what is made here is made for it. Several: all their pins,
+ * hotspots and hunts together, and a new pin or hotspot is made once for each of them.
+ * A link with `?brand=<id>` (the map editor's way back, a creator's page) chooses that brand.
  */
 export default function AdminMapsPage() {
   const router = useRouter();
   const pathname = usePathname() ?? "/admin/maps";
   const search = useSearchParams();
+  const { all, picked, setPick, loading } = useAdminBrands();
   const { data: stored, setData: setStored } = useSelectCreatorStore();
 
-  // ── Which brand: ?brand= → last picked → first brand ────────────────────
-  const brands = api.fan.creator.getCreators.useQuery(undefined, {
-    refetchOnWindowFocus: false,
-  });
-  const urlBrand = search?.get("brand");
-  const brand =
-    brands.data?.find((b) => b.id === urlBrand) ??
-    (stored && brands.data?.find((b) => b.id === stored.id)) ??
-    brands.data?.[0];
-
-  const pickBrand = (b: SelectedCreator) => {
-    setStored(b);
-    router.replace(`${pathname}?brand=${encodeURIComponent(b.id)}`, { scroll: false });
-  };
+  const linked = search?.get("brand");
   useEffect(() => {
-    if (brand && stored?.id !== brand.id) setStored(brand);
-  }, [brand, stored?.id, setStored]);
+    if (!linked || !all) return;
+    if (all.some((b) => b.id === linked)) setPick([linked]);
+    const rest = new URLSearchParams(search?.toString());
+    rest.delete("brand");
+    const qs = rest.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [linked, all, search, pathname, router, setPick]);
 
-  // One object per brand, so the map doesn't see a "new" brand on every render.
-  const acting = useMemo(
-    () => brand && { id: brand.id, name: brand.name, profileUrl: brand.profileUrl ?? null },
-    [brand],
-  );
-
-  const picker = (
-    <BrandPicker
-      className="pointer-events-auto w-56 shrink-0 sm:w-64 lg:w-52"
-      brands={brands.data}
-      value={brand}
-      onChange={pickBrand}
-      loading={brands.isPending}
-    />
-  );
+  // The admin New pin and New hotspot pages start from the same brand.
+  const lead = picked[0];
+  useEffect(() => {
+    if (lead && stored?.id !== lead.id) setStored(lead);
+  }, [lead, stored?.id, setStored]);
 
   return (
     <div className="relative h-[calc(100dvh-4rem-4rem-var(--safe-bottom))] w-full overflow-hidden lg:h-dvh">
-      {acting ? (
-        // A fresh map per brand: its own pins, framing, layer and builder state.
-        <MapView key={acting.id} brand={acting} toolbarStart={picker} />
-      ) : brands.isPending ? (
+      {lead && !linked ? (
+        // A fresh map per choice: its own pins, framing, layer and builder state.
+        <MapView
+          key={picked.map((b) => b.id).join()}
+          brand={lead}
+          brands={picked.length > 1 ? picked : undefined}
+        />
+      ) : loading || linked ? (
         <CenteredSpinner />
       ) : (
-        <div className="p-6">{picker}</div>
+        <div className="p-6">
+          <EmptyState
+            icon={Store}
+            title="No brands yet"
+            description="Approved brands show up here with their maps."
+          />
+        </div>
       )}
     </div>
   );

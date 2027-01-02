@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Calendar, Loader2, MapPin, Settings, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import { Controller, FormProvider, useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import type { z } from "zod";
@@ -112,8 +112,11 @@ function EditPinForm({ pin }: { pin: Pin }) {
   const card = useFormCard();
   const [look, setLook] = useState<PinLookValue>(() => toLookValue(pin.look));
   const { isAdmin } = usePortalAccess();
-  const backHref = isAdmin ? "/admin/pins" : "/pins";
-  const backLabel = isAdmin ? "Pin review" : "Pins";
+  // Opened in Admin, it goes back to the page it came from.
+  const review = useSearchParams()?.get("from") === "review";
+  const managing = (usePathname() ?? "").startsWith("/admin/") && !review;
+  const backHref = managing ? "/admin/pins/manage" : isAdmin ? "/admin/pins" : "/pins";
+  const backLabel = managing ? "Pin management" : isAdmin ? "Pin review" : "Pins";
 
   const methods = useForm<z.input<typeof updateMapFormSchema>, unknown, EditForm>({
     resolver: zodResolver(updateMapFormSchema),

@@ -51,6 +51,7 @@ function useBrandImage(creatorId: string | undefined) {
  */
 export function PinLookRow({
   creatorId,
+  builtinOnly,
   value,
   onChange,
   autoCollect,
@@ -59,6 +60,8 @@ export function PinLookRow({
 }: {
   /** The brand whose shapes to offer (an admin's pick); omitted for the signed-in brand. */
   creatorId?: string;
+  /** For several brands at once: only the built-in shapes. */
+  builtinOnly?: boolean;
   /** The look the agent suggested, or none. */
   value: PinLookChoice | undefined;
   onChange: (look: PinLookChoice) => void;
@@ -110,6 +113,7 @@ export function PinLookRow({
             autoCollect={autoCollect}
             pinImage={pinImage}
             creatorId={creatorId}
+            builtinOnly={builtinOnly}
             brandImage={brandImage}
           />
         </div>

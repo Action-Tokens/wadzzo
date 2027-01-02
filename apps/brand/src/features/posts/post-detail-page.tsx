@@ -12,7 +12,6 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
-import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,12 +38,18 @@ import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
+import { useActorId, useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 
-const back = { href: "/posts", label: "Posts" };
+const useBack = () => {
+  const to = useHref();
+  return { href: to("/posts"), label: "Posts" };
+};
 
 /** One post: the full text and media, likes, and the comment thread. */
 export default function PostDetailPage() {
+  const to = useHref();
+  const back = useBack();
   const id = Number(useParams<{ id: string }>()?.id);
   const post = api.fan.post.getAPost.useQuery(id, {
     enabled: Number.isInteger(id),
@@ -74,7 +79,7 @@ export default function PostDetailPage() {
           description="It may have been deleted, or it's for a membership tier you don't hold."
           action={
             <Button asChild variant="outline">
-              <Link href="/posts">Back to posts</Link>
+              <Link href={to("/posts")}>Back to posts</Link>
             </Button>
           }
         />
@@ -86,10 +91,12 @@ export default function PostDetailPage() {
 type PostData = Exclude<NonNullable<RouterOutputs["fan"]["post"]["getAPost"]>, false>;
 
 function PostView({ post }: { post: PostData }) {
+  const to = useHref();
+  const back = useBack();
   const router = useRouter();
-  const session = useSession();
+  const me = useActorId();
   const utils = api.useUtils();
-  const isOwner = session.data?.user.id === post.creatorId;
+  const isOwner = me === post.creatorId;
 
   const liked = api.fan.post.isLiked.useQuery(post.id);
   const [likes, setLikes] = useState(post._count.likes);
@@ -107,7 +114,7 @@ function PostView({ post }: { post: PostData }) {
     onSuccess: () => {
       toast.success("Post deleted");
       void utils.fan.post.getPosts.invalidate();
-      router.push("/posts");
+      router.push(to("/posts"));
     },
     onError: (e) => toast.error(e.message),
   });

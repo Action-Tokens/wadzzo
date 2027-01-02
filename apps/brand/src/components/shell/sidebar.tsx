@@ -13,13 +13,15 @@ import {
 } from "@wadzzo/ui/components/tooltip";
 import { cn } from "@wadzzo/ui/lib/cn";
 
-import { getPortalLandingRoute, getVisibleNavGroups } from "./access-rules";
+import { getVisibleNavGroups, type PortalView } from "./access-rules";
+import { AdminBrandPicker } from "./admin-brand-picker";
 import { NotificationBell } from "~/components/notification/notification-bell";
 
 import { CreateMenu } from "./create-menu";
 import { isActive, type NavItem, type BrandEntry } from "./nav";
 import { ArLaunchButton, MarketLaunchButton } from "./launch-tiles";
 import { SidebarFooter } from "./sidebar-footer";
+import { SwitchViewButton } from "./switch-view-button";
 import { UserMenu } from "./user-menu";
 import { WalletBalance } from "./wallet-balance";
 import { platformBranding } from "@wadzzo/platform/branding";
@@ -88,6 +90,8 @@ export function PortalMark({
 export function Sidebar({
   collapsed,
   onToggle,
+  view,
+  homeHref,
   isAdmin,
   navPermission,
   isApprovedCreator = false,
@@ -96,6 +100,8 @@ export function Sidebar({
 }: {
   collapsed: boolean;
   onToggle: () => void;
+  view: PortalView;
+  homeHref: string;
   isAdmin: boolean;
   navPermission: boolean;
   isApprovedCreator?: boolean;
@@ -104,15 +110,16 @@ export function Sidebar({
 }) {
   const pathname = usePathname() ?? "";
   const groups = getVisibleNavGroups({
+    view,
     isAdmin,
     isApprovedCreator,
     navPermission,
     isSuperAdmin,
     brandEntry,
   });
-  const homeHref = getPortalLandingRoute({ isAdmin, isApprovedCreator });
-  const isPureAdmin = isAdmin && !isApprovedCreator;
-  const tagline = isPureAdmin ? "admin portal" : "brand portal";
+  const inAdmin = view === "admin";
+  const canSwitch = isAdmin && isApprovedCreator;
+  const tagline = inAdmin ? "admin portal" : "brand portal";
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -127,8 +134,8 @@ export function Sidebar({
         {collapsed ? (
           <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-5 pb-3">
             <PortalMark href={homeHref} tagline={tagline} compact />
-            {!isPureAdmin && <CreateMenu navPermission={navPermission} collapsed />}
-            {isApprovedCreator && (
+            {!inAdmin && <CreateMenu navPermission={navPermission} collapsed />}
+            {isApprovedCreator && !inAdmin && (
               <NotificationBell className="size-10" side="right" align="start" />
             )}
           </div>
@@ -136,8 +143,8 @@ export function Sidebar({
           <div className="flex shrink-0 items-center justify-between gap-2 px-5 pt-6 pb-4">
             <PortalMark href={homeHref} tagline={tagline} />
             <div className="flex shrink-0 items-center gap-2">
-              {!isPureAdmin && <CreateMenu navPermission={navPermission} />}
-              {isApprovedCreator && (
+              {!inAdmin && <CreateMenu navPermission={navPermission} />}
+              {isApprovedCreator && !inAdmin && (
                 <NotificationBell className="size-10" side="right" align="start" />
               )}
             </div>
@@ -191,16 +198,25 @@ export function Sidebar({
             </div>
           )}
 
-          <WalletBalance collapsed={collapsed} className={collapsed ? "w-11" : undefined} />
+          {/* the brand's wallet belongs to the creator view; an admin without a brand keeps theirs here */}
+          {!(inAdmin && canSwitch) && (
+            <WalletBalance collapsed={collapsed} className={collapsed ? "w-11" : undefined} />
+          )}
         </div>
 
         {/* fixed footer */}
         {collapsed ? (
-          <div className="flex shrink-0 justify-center px-2 pt-3 pb-4">
+          <div className="flex shrink-0 flex-col items-center gap-3 px-2 pt-3 pb-4">
+            {inAdmin && <AdminBrandPicker collapsed />}
+            {canSwitch && <SwitchViewButton view={view} collapsed />}
             <UserMenu collapsed />
           </div>
         ) : (
           <div className="shrink-0 px-5 pt-3 pb-[max(1rem,var(--safe-bottom))]">
+            <div className="mb-2 flex items-stretch gap-2 empty:hidden">
+              {inAdmin && <AdminBrandPicker />}
+              {canSwitch && <SwitchViewButton view={view} />}
+            </div>
             <SidebarFooter />
           </div>
         )}

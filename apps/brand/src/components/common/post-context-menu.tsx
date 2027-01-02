@@ -1,4 +1,4 @@
-import { useSession } from "next-auth/react";
+import { useActorId } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 import ContextMenu from "./context-menu";
 
@@ -11,7 +11,7 @@ export function PostContextMenu({
   postId: number;
   setDeletePostId: (postId: number) => void;
 }) {
-  const { data } = useSession();
+  const me = useActorId();
   const deletePost = api.fan.post.deletePost.useMutation();
 
   const handleDelete = () => {
@@ -19,7 +19,7 @@ export function PostContextMenu({
     deletePost.mutate(postId);
   };
 
-  if (data?.user?.id === creatorId) {
+  if (me === creatorId) {
     return <ContextMenu handleDelete={handleDelete} isLoading={deletePost.isPending} />;
   }
 }

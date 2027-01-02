@@ -1,5 +1,6 @@
 "use client";
 
+import { useInAdmin } from "~/utils/admin-brand";
 import type { Subscription } from "@wadzzo/db";
 import { Check, Crown, Loader2, Pencil, Plus, Star, Trash2, X } from "lucide-react";
 import Link from "next/link";
@@ -96,7 +97,8 @@ export function MembershipTiers({
       <Plus /> New tier
     </Button>
   );
-  const setUp = onSetUpPageAsset ? (
+  const inAdmin = useInAdmin();
+  const setUp = inAdmin ? undefined : onSetUpPageAsset ? (
     <Button onClick={onSetUpPageAsset}>Set up page asset</Button>
   ) : (
     <Button asChild>
@@ -117,8 +119,12 @@ export function MembershipTiers({
       ) : !code ? (
         <EmptyState
           icon={Crown}
-          title="Set up your page asset first"
-          description="Membership tiers are priced in your page asset. Create a new one or connect one you already have, then add tiers."
+          title={inAdmin ? "No page asset yet" : "Set up your page asset first"}
+          description={
+            inAdmin
+              ? "Tiers are priced in the brand's page asset, which the brand sets up in its own Settings."
+              : "Membership tiers are priced in your page asset. Create a new one or connect one you already have, then add tiers."
+          }
           action={setUp}
         />
       ) : list.length === 0 ? (

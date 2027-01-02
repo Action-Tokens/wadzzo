@@ -56,6 +56,7 @@ import { CardTab, Field, FormPage, FormSection } from "~/ui/form-page";
 
 import { AreaPreview, AreaSize, DROP_EVERY, LIFETIME, toInput } from "./hotspot-parts";
 import { toastFormErrors } from "~/utils/form-errors";
+import { useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 
 import {
@@ -66,6 +67,7 @@ import {
   type PinLookValue,
 } from "./look/pin-look-section";
 import { LayerNote } from "./layers/layer-field";
+import { SeveralBrandsNote, tooManyBrands } from "./several-brands-note";
 import { AreaDrawDialog } from "./templates/area-draw-dialog";
 import {
   hotspotFormToTemplate,
@@ -102,7 +104,7 @@ export default function NewHotspotPage({
   const { feature, shape, set: setDraft } = useHotspotDraft();
   const search = useSearchParams();
   const card = useFormCard();
-  const templateId = editTemplate ? null : (search?.get("template") ?? null);
+  const templateId = editTemplate ? null : (card?.templateId ?? search?.get("template") ?? null);
   const linked = api.maps.template.get.useQuery(
     { id: templateId ?? "" },
     { enabled: Boolean(templateId), retry: false },
@@ -177,11 +179,14 @@ function HotspotForm({
   editTemplate?: HotspotTemplateRow;
 }) {
   const router = useRouter();
+  const to = useHref();
   const search = useSearchParams();
   // On the base map's card (~/ui/form-card), or its own page.
   const card = useFormCard();
   // An admin acting for a brand on Admin › All maps: that brand's tokens, tiers and shapes.
   const brand = card?.brand;
+  // More than one brand picked: a copy for each, with only what every brand has.
+  const several = card?.brands;
   const editing = Boolean(editTemplate);
   const [area, setArea] = useState<{ feature: StoredFeature; shape: DrawShape } | null>(
     initialFeature ? { feature: initialFeature, shape: initialShape } : null,
@@ -300,7 +305,7 @@ function HotspotForm({
       void utils.maps.template.list.invalidate();
       void utils.maps.template.get.invalidate({ id: t.id });
       toast.success("Template saved");
-      router.push("/pins/templates");
+      router.push(to("/pins/templates"));
     },
     onError: (e) => toast.error(e.message),
   });
@@ -342,26 +347,23 @@ function HotspotForm({
   const myAssets = api.fan.asset.myAssets.useQuery(undefined, { enabled: !brand });
   const brandAssets = api.fan.asset.getCreatorPageAsset.useQuery(
     { creatorId: brand?.id ?? "" },
-    { enabled: Boolean(brand) },
+    { enabled: Boolean(brand) && !several },
   );
-  const assetsQuery = (brand ? { data: brandAssets.data ?? undefined } : myAssets) as Parameters<
-    typeof CollectionInputs
-  >[0]["assetsQuery"];
+  const assetsQuery = (
+    brand ? { data: (!several && brandAssets.data) || undefined } : myAssets
+  ) as Parameters<typeof CollectionInputs>[0]["assetsQuery"];
 
   useEffect(() => {
     setRemainingBalance(selectedToken ? selectedToken.bal - (values.pinCollectionLimit ?? 0) : 0);
   }, [values.pinCollectionLimit, selectedToken]);
 
   const clearDraft = useHotspotDraft((st) => st.clear);
-  const create = api.maps.pin.createHotspot.useMutation({
+  const created = {
     onSuccess: () => {
       clearDraft();
       if (!brand) saveLastLook(look);
-      toast.success(
-        brand
-          ? `Hotspot created for ${brand.name} — the first pins drop on schedule`
-          : "Hotspot created — the first pins drop on schedule",
-      );
+      const whose = several ? ` for ${several.length} brands` : brand ? ` for ${brand.name}` : "";
+      toast.success(`Hotspot created${whose} — the first pins drop on schedule`);
       if (card) {
         void utils.maps.pin.myHotspots.invalidate();
         void utils.maps.pin.getCreatorHotspots.invalidate();
@@ -371,8 +373,11 @@ function HotspotForm({
         card.onDone();
       } else router.push("/pins");
     },
-    onError: (e) => toast.error(e.message),
-  });
+    onError: (e: { message: string }) => toast.error(e.message),
+  };
+  const create = api.maps.pin.createHotspot.useMutation(created);
+  const createForBrands = api.maps.pin.createHotspotForBrands.useMutation(created);
+  const creating = create.isPending || createForBrands.isPending;
 
   const onSubmit = handleSubmit((data) => {
     if (!feature) {
@@ -390,6 +395,21 @@ function HotspotForm({
         message: "Collection limit can't be more than your token balance",
       });
       toast.error("Collection limit can't be more than your token balance");
+      return;
+    }
+    if (several) {
+      const { token: _token, layerId: _layer, tier, ...shared } = data;
+      createForBrands.mutate({
+        ...shared,
+        creatorIds: several.map((b) => b.id),
+        tier: tier === "private" ? "private" : "public",
+        autoCollect: collectionMode === "auto",
+        look,
+        description: data.description ?? "",
+        url: data.url ?? "",
+        hotspotShape: shape,
+        geoJson: feature,
+      });
       return;
     }
     create.mutate({
@@ -418,7 +438,7 @@ function HotspotForm({
         data-cancel
         type="button"
         variant="ghost"
-        onClick={() => router.push("/pins/templates")}
+        onClick={() => router.push(to("/pins/templates"))}
       >
         Cancel
       </Button>
@@ -448,9 +468,13 @@ function HotspotForm({
           <span className="sm:hidden">Template</span>
         </Button>
       )}
-      <Button type="submit" disabled={create.isPending || remainingBalance < 0}>
-        {create.isPending && <Loader2 className="animate-spin" />}
-        {create.isPending ? "Creating…" : "Create hotspot"}
+      <Button type="submit" disabled={creating || remainingBalance < 0 || tooManyBrands(several)}>
+        {creating && <Loader2 className="animate-spin" />}
+        {creating
+          ? "Creating…"
+          : several
+            ? `Create for ${several.length} brands`
+            : "Create hotspot"}
       </Button>
     </>
   );
@@ -529,7 +553,7 @@ function HotspotForm({
         }
         back={
           editing
-            ? { href: "/pins/templates", label: "Templates" }
+            ? { href: to("/pins/templates"), label: "Templates" }
             : { href: "/pins", label: "Pins" }
         }
         onSubmit={(e) => {
@@ -647,6 +671,11 @@ function HotspotForm({
             <LayerNote layerId={values.layerId} creatorId={brand?.id} what="hotspot and its pins" />
           </CardTab>
         )}
+        {several && (
+          <CardTab tab="details">
+            <SeveralBrandsNote brands={several} what="hotspot" />
+          </CardTab>
+        )}
         {/* In a map card, Fill with AI comes first. */}
         {card && <CardTab tab="details">{aiFill}</CardTab>}
         {card && (
@@ -756,6 +785,7 @@ function HotspotForm({
           pinImage={values.image}
           creatorId={brand?.id}
           brandImage={brand ? brand.profileUrl : undefined}
+          builtinOnly={Boolean(several)}
         >
           <ImageUploadField
             value={values.image}
@@ -797,7 +827,7 @@ function HotspotForm({
           </div>
           {collectionMode === "manual" && <CollectGameField />}
           <CollectionInputs
-            tier={<TiersOptions creatorId={brand?.id} />}
+            tier={<TiersOptions creatorId={brand?.id} shared={Boolean(several)} />}
             setSelectedToken={setSelectedToken}
             setRemainingBalance={setRemainingBalance}
             assetsQuery={assetsQuery}

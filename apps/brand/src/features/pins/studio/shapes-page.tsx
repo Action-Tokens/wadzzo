@@ -26,6 +26,7 @@ import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@wadzzo/ui/poster/tabs";
 
+import { useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 
 import { ShapeStudio } from "./shape-studio";
@@ -38,6 +39,7 @@ type Shape = RouterOutputs["maps"]["shape"]["list"][number];
  * nothing uses.
  */
 export default function ShapesPage() {
+  const to = useHref();
   const [tab, setTab] = useState<"active" | "archived">("active");
   const [studio, setStudio] = useState<{ open: boolean; shape: Shape | null }>({
     open: false,
@@ -56,7 +58,7 @@ export default function ShapesPage() {
         eyebrow="Tools"
         title="Pin shapes"
         description="Your own pin shapes. Pick them in any pin's Pin look, alongside the built-in ones."
-        back={{ href: "/pins", label: "Map" }}
+        back={{ href: to("/pins"), label: "Map" }}
         actions={
           <Button onClick={() => setStudio({ open: true, shape: null })}>
             <Plus /> New shape

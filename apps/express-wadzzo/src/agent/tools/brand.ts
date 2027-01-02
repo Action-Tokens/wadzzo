@@ -14,6 +14,8 @@ import {
   listPinShapes,
   matchShapes,
   PIN_TYPES,
+  brandOf,
+  ownerWhere,
 } from "./scope";
 import { resolveArea } from "./search";
 import { collectGameLabel } from "@wadzzo/schemas/collect-game";
@@ -40,6 +42,9 @@ const STATUS_WORD: Record<(typeof STATUSES)[number], string> = {
 /** The end of a pin's or hotspot's line when fans play a game for it. */
 const gameWords = (game?: string | null) => (game ? ` | game: ${collectGameLabel(game)}` : "");
 
+/** " | brand: X" on a line, when the chat is for several brands. */
+const brandWords = (brand?: string) => (brand ? ` | brand: ${brand}` : "");
+
 export const brandTools = [
   defineTool({
     name: "list_pin_shapes",
@@ -58,7 +63,8 @@ export const brandTools = [
     }),
     label: () => "Looking at your pin shapes…",
     run: async (a, run) => {
-      const own = await listPinShapes(run.brand.creatorId);
+      // A shape is one brand's, so several brands share only the built-in ones.
+      const own = run.several ? [] : await listPinShapes(run.brand.creatorId);
       const all = [...own, ...builtInShapes];
       const matches = a.words ? matchShapes(a.words, all) : [];
       return {
@@ -139,7 +145,7 @@ export const brandTools = [
         }
       }
       const { allLayers, ...rest } = a;
-      const { items, total } = await findPins(run.brand.creatorId, {
+      const { items, total } = await findPins(run.owner, {
         ...rest,
         status: a.status as PinStatus | "current" | "any",
         area,
@@ -157,7 +163,7 @@ export const brandTools = [
           returned: items.length,
           pins: items.map(
             (p) =>
-              `${p.id} | ${p.title} | ${p.type} | ${p.status} | ${p.collected} collections | ${p.startDate.slice(0, 10)}→${p.endDate.slice(0, 10)}${gameWords(p.collectGame)}`,
+              `${p.id} | ${p.title} | ${p.type} | ${p.status} | ${p.collected} collections | ${p.startDate.slice(0, 10)}→${p.endDate.slice(0, 10)}${gameWords(p.collectGame)}${brandWords(p.brand)}`,
           ),
         },
         detail:
@@ -186,7 +192,7 @@ export const brandTools = [
     label: () => "Checking your hotspots…",
     run: async (a, run) => {
       const { allLayers, ...rest } = a;
-      const items = await findHotspots(run.brand.creatorId, {
+      const items = await findHotspots(run.owner, {
         ...rest,
         layerId: run.layerFilter(allLayers),
       });
@@ -196,7 +202,7 @@ export const brandTools = [
           ref,
           hotspots: items.map(
             (h) =>
-              `${h.id} | ${h.title} | ${h.isActive ? "active" : "paused"} | drops every ${h.dropEveryDays}d, each lasts ${h.pinDurationDays}d | ${h.startDate.slice(0, 10)}→${h.endDate.slice(0, 10)} | ${h.drops} drops so far${gameWords(h.collectGame)}`,
+              `${h.id} | ${h.title} | ${h.isActive ? "active" : "paused"} | drops every ${h.dropEveryDays}d, each lasts ${h.pinDurationDays}d | ${h.startDate.slice(0, 10)}→${h.endDate.slice(0, 10)} | ${h.drops} drops so far${gameWords(h.collectGame)}${brandWords(h.brand)}`,
           ),
         },
         detail: `Found ${plural(items.length, "hotspot")}`,
@@ -258,7 +264,7 @@ export const brandTools = [
       const now = new Date();
       const rows = await db.creatorEvent.findMany({
         where: {
-          creatorId: run.brand.creatorId,
+          creatorId: ownerWhere(run.owner),
           ...(a.when === "upcoming" && { endDate: { gte: now } }),
           ...(a.when === "past" && { endDate: { lt: now } }),
           ...(a.text && { title: { contains: a.text, mode: "insensitive" } }),
@@ -274,6 +280,7 @@ export const brandTools = [
           address: true,
           latitude: true,
           longitude: true,
+          creator: { select: { name: true } },
           _count: { select: { rsvps: true } },
         },
       });
@@ -287,6 +294,7 @@ export const brandTools = [
         lat: e.latitude,
         lng: e.longitude,
         rsvps: e._count.rsvps,
+        ...brandOf(run.owner, e.creator.name),
       }));
       const ref = run.addResult({
         kind: "events",
@@ -298,7 +306,7 @@ export const brandTools = [
           ref,
           events: items.map(
             (e) =>
-              `${e.id} | ${e.title} | ${e.startDate.slice(0, 16)}→${e.endDate.slice(0, 16)} | ${e.venueName ?? e.address ?? "online"} | ${e.rsvps} RSVPs`,
+              `${e.id} | ${e.title} | ${e.startDate.slice(0, 16)}→${e.endDate.slice(0, 16)} | ${e.venueName ?? e.address ?? "online"} | ${e.rsvps} RSVPs${brandWords(e.brand)}`,
           ),
         },
         detail: `Found ${plural(items.length, "event")}`,
@@ -318,7 +326,7 @@ export const brandTools = [
     run: async (a, run) => {
       const rows = await db.creatorAnnouncement.findMany({
         where: {
-          creatorId: run.brand.creatorId,
+          creatorId: ownerWhere(run.owner),
           ...(a.text && { title: { contains: a.text, mode: "insensitive" } }),
         },
         orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],

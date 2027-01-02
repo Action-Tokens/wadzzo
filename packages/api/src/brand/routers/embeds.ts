@@ -2,14 +2,15 @@ import { EmbedGesture, EmbedPinSource, EmbedTheme, PinType } from "@wadzzo/db";
 import type { Db } from "@wadzzo/db";
 import { z } from "zod";
 
-import { createTRPCRouter, creatorProcedure } from "../trpc";
+import { listedBrands, resolveActingBrand } from "../access";
+import { createTRPCRouter, protectedProcedure } from "../trpc";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
 /**
  * Website map embeds (`MapEmbed`). The map itself is served by the AR app at
  * `/embed/[id]`; this router only manages the saved settings and reads the
- * daily counters the AR app writes. Every write is scoped to the caller's own
- * creator row.
+ * daily counters the AR app writes. Every call is for the caller's own brand, or
+ * for a brand an admin of its platform may manage (`resolveActingBrand`).
  */
 
 const httpUrl = z
@@ -72,19 +73,18 @@ export const EmbedInput = z.object({
     }),
 });
 
-async function creatorIdOf(db: Db, userId: string) {
-  const c = await db.creator.findUnique({
-    where: { id: userId },
-    select: { id: true },
-  });
-  if (!c)
-    throw new AppError(ErrorCodes.AUTH_FORBIDDEN, { message: "Only brands can create map embeds" });
-  return c.id;
-}
+type Ctx = Parameters<typeof resolveActingBrand>[0];
 
-async function own(db: Db, creatorId: string, id: string) {
-  const row = await db.mapEmbed.findFirst({ where: { id, creatorId } });
-  if (!row) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Embed not found" });
+/** The embed, if it is the caller's own brand's or an admin may manage its brand. */
+async function own(ctx: Ctx, id: string) {
+  const notFound = () =>
+    new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Embed not found" });
+  const row = await ctx.db.mapEmbed.findUnique({ where: { id } });
+  if (!row) throw notFound();
+  // Someone else's reads as not found, so its existence isn't revealed.
+  await resolveActingBrand(ctx, row.creatorId).catch(() => {
+    throw notFound();
+  });
   return row;
 }
 
@@ -108,13 +108,22 @@ const ZERO: Totals = {
   bountiesClicks: 0,
 };
 
+const ListInput = z
+  .object({ creatorIds: z.array(z.string()).min(1).max(2000).optional() })
+  .optional();
+
 export const embedsRouter = createTRPCRouter({
-  list: creatorProcedure.query(async ({ ctx }) => {
-    const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
+  /** The caller's own, or those of the brands an admin has picked. */
+  list: protectedProcedure.input(ListInput).query(async ({ ctx, input }) => {
+    if (!input?.creatorIds) await resolveActingBrand(ctx);
+    const creatorId = await listedBrands(ctx, input?.creatorIds);
     const rows = await ctx.db.mapEmbed.findMany({
       where: { creatorId },
       orderBy: { createdAt: "desc" },
-      include: { stats: { where: { day: { gte: utcDay(29) } } } },
+      include: {
+        creator: { select: { name: true } },
+        stats: { where: { day: { gte: utcDay(29) } } },
+      },
     });
     const since7 = utcDay(6).getTime();
     return rows.map(({ stats, ...row }) => {
@@ -137,13 +146,12 @@ export const embedsRouter = createTRPCRouter({
     });
   }),
 
-  get: creatorProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
-    const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-    return own(ctx.db, creatorId, input.id);
+  get: protectedProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
+    return own(ctx, input.id);
   }),
 
   /** Daily counters for the last `days` days, oldest first, gaps filled with zeros. */
-  stats: creatorProcedure
+  stats: protectedProcedure
     .input(
       z.object({
         id: z.string(),
@@ -151,8 +159,7 @@ export const embedsRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-      await own(ctx.db, creatorId, input.id);
+      await own(ctx, input.id);
       const rows = await ctx.db.mapEmbedDailyStat.findMany({
         where: { embedId: input.id, day: { gte: utcDay(input.days - 1) } },
       });
@@ -177,19 +184,27 @@ export const embedsRouter = createTRPCRouter({
       });
     }),
 
-  create: creatorProcedure.input(EmbedInput).mutation(async ({ ctx, input }) => {
-    const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-    return ctx.db.mapEmbed.create({
-      data: { ...input, creatorId, platformId: ctx.platform.id },
-      select: { id: true },
-    });
-  }),
+  /** `creatorId`: the brand an admin makes it for; left out = the caller's own. */
+  create: protectedProcedure
+    .input(EmbedInput.extend({ creatorId: z.string().optional() }))
+    .mutation(async ({ ctx, input: { creatorId: forBrand, ...data } }) => {
+      const brand = await resolveActingBrand(ctx, forBrand);
+      const own = brand.creatorId === ctx.session.user.id;
+      return ctx.db.mapEmbed.create({
+        data: {
+          ...data,
+          creatorId: brand.creatorId,
+          // An admin's goes on the brand's platform, as everything else made for a brand.
+          platformId: own ? ctx.platform.id : brand.platformId,
+        },
+        select: { id: true },
+      });
+    }),
 
-  update: creatorProcedure
+  update: protectedProcedure
     .input(z.object({ id: z.string(), data: EmbedInput }))
     .mutation(async ({ ctx, input }) => {
-      const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-      await own(ctx.db, creatorId, input.id);
+      await own(ctx, input.id);
       return ctx.db.mapEmbed.update({
         where: { id: input.id },
         data: input.data,
@@ -197,11 +212,10 @@ export const embedsRouter = createTRPCRouter({
       });
     }),
 
-  setEnabled: creatorProcedure
+  setEnabled: protectedProcedure
     .input(z.object({ id: z.string(), enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-      await own(ctx.db, creatorId, input.id);
+      await own(ctx, input.id);
       return ctx.db.mapEmbed.update({
         where: { id: input.id },
         data: { enabled: input.enabled },
@@ -209,26 +223,21 @@ export const embedsRouter = createTRPCRouter({
       });
     }),
 
-  duplicate: creatorProcedure
+  duplicate: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-      const {
-        id: _id,
-        createdAt: _c,
-        updatedAt: _u,
-        ...rest
-      } = await own(ctx.db, creatorId, input.id);
+      const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = await own(ctx, input.id);
       return ctx.db.mapEmbed.create({
         data: { ...rest, name: `${rest.name} (copy)`.slice(0, 80) },
         select: { id: true },
       });
     }),
 
-  delete: creatorProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
-    const creatorId = await creatorIdOf(ctx.db, ctx.session.user.id);
-    await own(ctx.db, creatorId, input.id);
-    await ctx.db.mapEmbed.delete({ where: { id: input.id } });
-    return { deleted: true };
-  }),
+  delete: protectedProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await own(ctx, input.id);
+      await ctx.db.mapEmbed.delete({ where: { id: input.id } });
+      return { deleted: true };
+    }),
 });

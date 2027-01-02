@@ -24,10 +24,13 @@ import { HuntLines } from "./maker-map";
 export function HuntsOnMapLayer({
   shown,
   tappable,
+  brands,
 }: {
   shown: ReturnType<typeof huntsOnMap>;
   /** Off while a hunt is being made: taps there place its spots. */
   tappable: boolean;
+  /** The brands on the map when it shows several: each hunt gets its own brand's picture. */
+  brands?: { id: string; profileUrl: string | null }[];
 }) {
   // The acting brand's picture when an admin works for a brand, else the signed-in brand's.
   const brand = useHuntBrand();
@@ -74,7 +77,11 @@ export function HuntsOnMapLayer({
           >
             <PuzzlePieceMark
               piece={puzzles.get(s.count)!.pieces[s.index] ?? puzzles.get(s.count)!.pieces[0]!}
-              image={piecePicture(s.cover, me.data?.profileUrl, platformBranding.assets.logo)}
+              image={piecePicture(
+                s.cover,
+                brands ? brands.find((b) => b.id === s.creatorId)?.profileUrl : me.data?.profileUrl,
+                platformBranding.assets.logo,
+              )}
               size={44}
               badge={s.end ? <X className="size-3" strokeWidth={3.5} /> : s.index + 1}
               badgeClassName={s.end ? "bg-[#b3261e]" : undefined}
@@ -122,7 +129,10 @@ export function HuntTitle({
 /** The map's zoom and bearing, kept up to date when a move ends (labels follow then, not every frame). */
 function useMapView() {
   const { current: map } = useMap();
-  const [view, setView] = useState(() => ({ zoom: map?.getZoom() ?? 16, bearing: map?.getBearing() ?? 0 }));
+  const [view, setView] = useState(() => ({
+    zoom: map?.getZoom() ?? 16,
+    bearing: map?.getBearing() ?? 0,
+  }));
   useEffect(() => {
     if (!map) return;
     const update = () => setView({ zoom: map.getZoom(), bearing: map.getBearing() });

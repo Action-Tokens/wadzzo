@@ -68,6 +68,9 @@ function ctxFor(site: Site, callerId: string, adminOf: Site | null = null) {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         BRANDS[where.id] ? { ...BRANDS[where.id], name: where.id, profileUrl: null } : null,
       ),
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.filter((id) => BRANDS[id]).map((id) => ({ ...BRANDS[id], id, name: id })),
+      ),
     },
     admin: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
@@ -137,15 +140,18 @@ function ctxFor(site: Site, callerId: string, adminOf: Site | null = null) {
       update: vi.fn(async () => ({})),
     },
     locationGroupJob: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
-        id: where.id,
-        creatorId: "CLINTON_BRAND",
-        status: "completed",
-        total: 1,
-        completed: 1,
-        log: [],
-        error: null,
-      })),
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({
+          id,
+          creatorId: "CLINTON_BRAND",
+          status: "completed",
+          total: 1,
+          completed: 1,
+          log: [],
+          error: null,
+          updatedAt: new Date(),
+        })),
+      ),
     },
   };
   return { session: { user: { id: callerId } }, platform: site, db };
@@ -395,5 +401,47 @@ describe("a signed-in user who is neither the brand nor an admin", () => {
     await expect(
       caller(ctxFor(CLINTON, "FAN")).overview!({ creatorId: "CLINTON_BRAND" }),
     ).rejects.toMatchObject(forbidden);
+  });
+});
+
+describe("an admin chatting for several brands", () => {
+  const admin = () => ctxFor(CLINTON, "CLINTON_ADMIN", CLINTON);
+  const both = ["CLINTON_BRAND", "OTHER_CLINTON_BRAND"];
+
+  it("sends every brand to the worker, without a layer or the portal functions", async () => {
+    await caller(admin()).send!({
+      ...ask,
+      creatorId: "CLINTON_BRAND",
+      brandIds: both,
+      layerId: "layer_1",
+    });
+    expect(taskClient.enqueue).toHaveBeenCalledWith(
+      "agent_run",
+      "CLINTON_BRAND",
+      expect.objectContaining({ brandIds: both, engine: false, admin: true, layerId: null }),
+      1,
+    );
+  });
+
+  it("refuses when one brand is another platform's, and refuses a brand doing it", async () => {
+    await expect(
+      caller(admin()).send!({
+        ...ask,
+        creatorId: "CLINTON_BRAND",
+        brandIds: ["CLINTON_BRAND", "WADZZO_BRAND"],
+      }),
+    ).rejects.toMatchObject(notFound);
+    await expect(
+      caller(ctxFor(CLINTON, "CLINTON_BRAND")).send!({ ...ask, brandIds: both }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(taskClient.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("never claims a proposal when a brand isn't theirs", async () => {
+    const ctx = ctxFor(CLINTON, "CLINTON_BRAND");
+    await expect(caller(ctx).confirm!({ actionId: "act_1", brandIds: both })).rejects.toMatchObject(
+      { code: "FORBIDDEN" },
+    );
+    expect(ctx.db.agentAction.updateMany).not.toHaveBeenCalled();
   });
 });

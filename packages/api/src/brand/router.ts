@@ -20,6 +20,7 @@ import { tagRouter } from "./routers/tags";
 import { eventsRouter } from "./routers/events";
 import { embedsRouter } from "./routers/embeds";
 import { homeAreaRouter } from "./routers/home-area";
+import { muralsRouter } from "./routers/murals";
 /**
  * This is the primary router for your server.
  *
@@ -49,6 +50,7 @@ export const appRouter = createTRPCRouter({
   events: eventsRouter,
   embeds: embedsRouter,
   homeArea: homeAreaRouter,
+  murals: muralsRouter,
 });
 import { onboardingRouter } from "../shared/onboarding";
 

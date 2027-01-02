@@ -140,6 +140,9 @@ export type CreateItemQuote = {
   problems: string[];
 };
 
+/** The platform's main account, which pays when an admin makes an item for a brand. */
+export const platformPayer = () => Keypair.fromSecret(env.MOTHER_SECRET).publicKey();
+
 /** What creating an item will cost the creator in XLM, and whether it can go through. */
 export async function quoteCreateItem(
   db: DbClient,

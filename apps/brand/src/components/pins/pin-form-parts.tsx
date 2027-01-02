@@ -641,11 +641,19 @@ export function MultiPinRow() {
   );
 }
 
-export function TiersOptions({ creatorId }: { creatorId?: string } = {}) {
-  const tiersQuery = api.fan.member.getAllMembership.useQuery({ creatorId });
+export function TiersOptions({
+  creatorId,
+  shared = false,
+}: {
+  creatorId?: string;
+  /** For several brands at once: only the choices every brand has (a paid tier is one brand's). */
+  shared?: boolean;
+} = {}) {
+  const tiersQuery = api.fan.member.getAllMembership.useQuery({ creatorId }, { enabled: !shared });
   const { control } = useFormContext<CreatePinType>();
   if (tiersQuery.isLoading) return <div className="skeleton h-10 w-20"></div>;
-  if (tiersQuery.data) {
+  const tiers = shared ? [] : tiersQuery.data;
+  if (tiers) {
     return (
       <Field label="Access">
         <Controller
@@ -664,7 +672,7 @@ export function TiersOptions({ creatorId }: { creatorId?: string } = {}) {
               <SelectContent>
                 <SelectItem value="public">Public</SelectItem>
                 <SelectItem value="private">Only Followers</SelectItem>
-                {tiersQuery.data.map((model) => (
+                {tiers.map((model) => (
                   <SelectItem key={model.id} value={model.id.toString()}>
                     {`${model.name} : ${model.price} ${model.creator.pageAsset?.code}`}
                   </SelectItem>

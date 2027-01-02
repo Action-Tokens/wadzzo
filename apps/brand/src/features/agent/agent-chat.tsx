@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
 import { Button } from "@wadzzo/ui/poster/button";
@@ -27,8 +27,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@wadzzo/ui/poster/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@wadzzo/ui/poster/popover";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
+import type { ActingBrand } from "~/ui/form-card";
 
 import { useAgentMap } from "./agent-map";
 import { GuidedDock } from "./cards/guided-dock";
@@ -41,6 +43,13 @@ import { useAgentChat } from "./use-agent-chat";
 import { useStored } from "./use-stored";
 import { guidedProposal } from "./waiting-question";
 import { WorkingIn } from "./working-in";
+
+/** Questions to start from when an admin has picked several brands. */
+const SEVERAL_ASKS = [
+  "Compare these brands this month",
+  "How many pins does each brand have?",
+  "Which pins end this week?",
+];
 
 /** The three big starts (docs/assistant): each sends its sentence and the assistant leads. */
 const STARTS = [
@@ -72,9 +81,12 @@ const STARTS = [
  */
 export function AgentChat({
   creatorId,
+  brands: several,
   placement = "map",
 }: {
   creatorId?: string;
+  /** Every brand an admin has picked, when it is more than one (`creatorId` is the first). */
+  brands?: ActingBrand[];
   placement?: "map" | "page";
 }) {
   const pathname = usePathname() ?? "";
@@ -82,7 +94,8 @@ export function AgentChat({
   const open = openSaved === "1";
   const setOpen = (o: boolean) => setOpenSaved(o ? "1" : "0");
 
-  const chat = useAgentChat(creatorId);
+  const brandIds = useMemo(() => several?.map((b) => b.id), [several]);
+  const chat = useAgentChat(creatorId, brandIds);
   useChatOnMap(chat);
   const overview = api.agent.overview.useQuery(
     { creatorId, page: pathname },
@@ -170,11 +183,11 @@ export function AgentChat({
           <Sparkles className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-hud truncate text-sm font-semibold">
-            Assistant
-            {overview.data && isAdminView ? ` · ${overview.data.brand.name}` : ""}
-          </p>
-          {home ? (
+          <AssistantFor
+            brands={several ?? (overview.data ? [overview.data.brand] : [])}
+            maps={Boolean(several)}
+          />
+          {several ? null : home ? (
             <p
               className="text-muted-foreground flex items-center gap-1 truncate text-[11px]"
               title={home.source === "platform" ? "Your platform's default area" : "Your home area"}
@@ -189,7 +202,7 @@ export function AgentChat({
               <MapPinOff className="size-3 shrink-0" /> No home area yet — set one
             </Link>
           ) : null}
-          <WorkingIn creatorId={creatorId} />
+          {!several && <WorkingIn creatorId={creatorId} />}
         </div>
         <Conversations
           creatorId={creatorId}
@@ -223,9 +236,10 @@ export function AgentChat({
       <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
         {empty ? (
           <Welcome
-            suggestions={(overview.data?.suggestions ?? []).slice(0, 3)}
+            suggestions={several ? SEVERAL_ASKS : (overview.data?.suggestions ?? []).slice(0, 3)}
             onPick={(s) => void chat.send(s)}
-            brandName={overview.data?.brand.name}
+            brandName={several ? undefined : overview.data?.brand.name}
+            hunts={!several}
           />
         ) : (
           <MessageList chat={chat} linkable={!isAdminView} />
@@ -269,6 +283,7 @@ export function AgentChat({
           )}
           <Composer
             onSend={(t) => void chat.send(t)}
+            several={Boolean(several)}
             busy={chat.working}
             onStop={() => void chat.stop()}
             canStop={chat.canStop}
@@ -279,14 +294,53 @@ export function AgentChat({
   );
 }
 
+/**
+ * Who the assistant works for: "Assistant for Wadzzo", "Assistant for Wadzzo, Clinton", and for
+ * more "Assistant for Multiple Maps", where tapping "Multiple Maps" lists the brands.
+ */
+function AssistantFor({ brands, maps }: { brands: { id: string; name: string }[]; maps: boolean }) {
+  const title = "font-hud text-sm font-semibold";
+  if (!maps || brands.length <= 2)
+    return (
+      <p className={cn(title, "truncate")} title={brands.map((b) => b.name).join(", ")}>
+        {brands.length ? `Assistant for ${brands.map((b) => b.name).join(", ")}` : "Assistant"}
+      </p>
+    );
+  return (
+    <p className={cn(title, "truncate")}>
+      Assistant for{" "}
+      <Popover>
+        <PopoverTrigger className="decoration-primary underline decoration-2 underline-offset-4">
+          Multiple Maps
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-60 p-0">
+          <p className="text-muted-foreground border-b px-3 py-2 text-xs">
+            Working for {brands.length} brands
+          </p>
+          <ul className="max-h-64 overflow-y-auto px-3 py-2 text-sm">
+            {brands.map((b) => (
+              <li key={b.id} className="truncate py-1">
+                {b.name}
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+    </p>
+  );
+}
+
 function Welcome({
   suggestions,
   onPick,
   brandName,
+  hunts,
 }: {
   suggestions: string[];
   onPick: (s: string) => void;
   brandName?: string;
+  /** Hunts are made for one brand: not offered with several. */
+  hunts: boolean;
 }) {
   return (
     <div className="flex min-h-full flex-col justify-end gap-4 px-4 py-6">
@@ -300,7 +354,7 @@ function Welcome({
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        {STARTS.map((b) => (
+        {STARTS.filter((b) => hunts || b.label !== "Make a hunt").map((b) => (
           <button
             key={b.say}
             type="button"
@@ -341,8 +395,11 @@ function Composer({
   busy,
   onStop,
   canStop,
+  several,
 }: {
   onSend: (text: string) => void;
+  /** An admin is asking about several brands. */
+  several: boolean;
   busy: boolean;
   /** While an answer runs, the send button is a Stop button. */
   onStop: () => void;
@@ -386,7 +443,11 @@ function Composer({
           }}
           rows={1}
           maxLength={2000}
-          placeholder={busy ? "Working on it…" : "Ask anything about your brand…"}
+          placeholder={
+            busy
+              ? "Working on it…"
+              : `Ask anything about ${several ? "these brands" : "your brand"}…`
+          }
           className="placeholder:text-faint max-h-36 min-h-6 flex-1 resize-none bg-transparent text-sm outline-none"
           aria-label="Message the assistant"
         />

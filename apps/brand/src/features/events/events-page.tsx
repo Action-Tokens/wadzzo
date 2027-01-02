@@ -44,6 +44,7 @@ import { Skeleton } from "@wadzzo/ui/components/skeleton";
 import { EngagementDialog } from "~/components/events/engagement-dialog";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
+import { useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -68,6 +69,7 @@ type Deleting = { kind: "event" | "announcement"; id: string; title: string };
  * the map — so there's no draft/review state to manage here, just the posts.
  */
 export default function CreatorEventsPage() {
+  const to = useHref();
   const router = useRouter();
   const search = useSearchParams();
   const [tab, setTabState] = useState<Tab>(
@@ -75,7 +77,7 @@ export default function CreatorEventsPage() {
   );
   const setTab = (t: Tab) => {
     setTabState(t);
-    router.replace(t === "announcements" ? "/events?tab=announcements" : "/events", {
+    router.replace(t === "announcements" ? to("/events?tab=announcements") : to("/events"), {
       scroll: false,
     });
   };
@@ -119,7 +121,7 @@ export default function CreatorEventsPage() {
         actions={
           <Button
             onClick={() =>
-              router.push(tab === "events" ? "/events/new" : "/events/announcements/new")
+              router.push(tab === "events" ? to("/events/new") : to("/events/announcements/new"))
             }
           >
             <Plus />
@@ -185,7 +187,7 @@ export default function CreatorEventsPage() {
             icon={when === "past" ? CalendarX2 : CalendarDays}
             title={when === "past" ? "No past events" : "No upcoming events"}
             body={`Events show up for fans on ${platformBranding.name} with the date, venue, RSVPs and directions.`}
-            action={when === "upcoming" ? () => router.push("/events/new") : undefined}
+            action={when === "upcoming" ? () => router.push(to("/events/new")) : undefined}
             actionLabel="Create your first event"
           />
         ) : (
@@ -194,7 +196,7 @@ export default function CreatorEventsPage() {
               <EventTile
                 key={e.id}
                 event={e}
-                onEdit={() => router.push(`/events/${e.id}/edit`)}
+                onEdit={() => router.push(to(`/events/${e.id}/edit`))}
                 onEngagement={(t) =>
                   setEngagement({
                     kind: "event",
@@ -219,7 +221,7 @@ export default function CreatorEventsPage() {
           icon={Megaphone}
           title="No announcements yet"
           body="Share news, drops and offers. Fans see them in the News feed."
-          action={() => router.push("/events/announcements/new")}
+          action={() => router.push(to("/events/announcements/new"))}
           actionLabel="Post an announcement"
         />
       ) : (
@@ -228,7 +230,7 @@ export default function CreatorEventsPage() {
             <AnnouncementTile
               key={a.id}
               post={a}
-              onEdit={() => router.push(`/events/announcements/${a.id}/edit`)}
+              onEdit={() => router.push(to(`/events/announcements/${a.id}/edit`))}
               onComments={() =>
                 setEngagement({
                   kind: "announcement",

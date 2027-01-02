@@ -88,27 +88,34 @@ import { TemplatePicker, type TemplateRow } from "./templates/template-picker";
  */
 const TOOLBAR_BUTTON = "bg-card hover:bg-accent dark:bg-card dark:hover:bg-accent shadow-sm";
 
+/** With several brands picked, a hunt (made for one brand) can't be started. */
+const ONE_BRAND_HUNTS = "Hunts are made for one brand. Choose just one in the menu first.";
+
 /** Room around a hunt framed beside its card (desktop): the card on the left, the bars above and below. */
 const HUNT_ROOM: Padding = { top: 130, bottom: 110, left: 440, right: 70 };
 
 export default function MapView({
   toolbarEnd,
-  toolbarStart,
   brand,
+  brands: several,
 }: {
   toolbarEnd?: ReactNode;
-  /** Before the search (Admin › All maps puts its brand picker here). */
-  toolbarStart?: ReactNode;
   /**
    * The brand an admin is acting for (Admin › All maps): its pins, hotspots and layers,
    * and everything made here is made for it. Undefined: the signed-in brand's own map.
    * Remount (key) per brand.
    */
   brand?: ActingBrand;
+  /**
+   * Every brand an admin has picked, when it is more than one (`brand` is the first): the map
+   * shows all their pins, hotspots and hunts, and a new pin or hotspot is made once for each.
+   * Layers and new hunts belong to one brand, so they are off.
+   */
+  brands?: ActingBrand[];
 }) {
   const router = useRouter();
   // Where this map lives, for tidying the URL after a deep link.
-  const home = brand ? `/admin/maps?brand=${encodeURIComponent(brand.id)}` : "/pins";
+  const home = brand ? "/admin/maps" : "/pins";
   const map = useRef<MapRef>(null);
   const [showExpired, setShowExpired] = useState(false);
   const search = useSearchParams();
@@ -133,6 +140,15 @@ export default function MapView({
   useEffect(() => {
     if (search?.get("draw") === "1") router.replace(home, { scroll: false });
   }, [search, router, home]);
+  // ?new=pin / ?new=hotspot[&template=<id>] opens that form (from Admin › Pin management and
+  // Templates; the hotspot's area is the template's).
+  useEffect(() => {
+    const what = search?.get("new");
+    if (what !== "pin" && what !== "hotspot") return;
+    const template = search?.get("template") ?? undefined;
+    useMapFormCard.getState().open({ kind: what === "pin" ? "newPin" : "newHotspot", template });
+    router.replace(home, { scroll: false });
+  }, [search, router, home]);
   const [hotspotId, setHotspotId] = useState<string | null>(null);
   /** A template being placed: the next map click drops it there. */
   const [placing, setPlacing] = useState<TemplateRow | null>(null);
@@ -147,11 +163,11 @@ export default function MapView({
   const pickedHidden = useSelectedLayer((s) => s.pickedHidden);
   // The map's look (docs/layers, layer designs): the last designed layer turned on, else the
   // base look; the other designed layers on add their drawings.
-  const designs = useLayerDesigns(brand?.id);
+  const designs = useLayerDesigns(brand?.id, !several);
   const showLayer = useCallback(
     (layerId: string | null | undefined) =>
-      onSelectedLayer(layerId, selectedLayer, shownLayers, pickedHidden),
-    [selectedLayer, shownLayers, pickedHidden],
+      Boolean(several) || onSelectedLayer(layerId, selectedLayer, shownLayers, pickedHidden),
+    [several, selectedLayer, shownLayers, pickedHidden],
   );
   // The Layers panel (left of the map).
   const mapsPanel = useMapsPanelOpen();
@@ -203,14 +219,16 @@ export default function MapView({
 
   // The signed-in brand's own, or (an admin acting for a brand) that brand's.
   const myPinsQuery = api.maps.pin.getMyPins.useQuery({ showExpired }, { enabled: !brand });
+  // (Several brands: all of theirs.)
+  const brandIds = useMemo(() => several?.map((b) => b.id), [several]);
   const brandPinsQuery = api.maps.pin.getCreatorPins.useQuery(
-    { creator_id: brand?.id ?? "", showExpired },
+    { creator_id: brandIds ?? brand?.id ?? "", showExpired },
     { enabled: Boolean(brand) },
   );
   const pins = brand ? brandPinsQuery : myPinsQuery;
   const myHotspots = api.maps.pin.myHotspots.useQuery(undefined, { enabled: !brand });
   const brandHotspots = api.maps.pin.getCreatorHotspots.useQuery(
-    { creatorId: brand?.id ?? "" },
+    { creatorId: brandIds ?? brand?.id ?? "" },
     { enabled: Boolean(brand) },
   );
   const hotspots = brand ? brandHotspots : myHotspots;
@@ -247,10 +265,18 @@ export default function MapView({
     ),
   );
   // Every other saved hunt, drawn as its puzzle pieces and line (docs/hunts).
-  const huntList = api.maps.hunt.list.useQuery(brand?.id ? { creatorId: brand.id } : undefined);
+  const huntList = api.maps.hunt.list.useQuery(
+    brandIds ? { creatorIds: brandIds } : brand?.id ? { creatorId: brand.id } : undefined,
+  );
   const openHuntId = useHuntMaker((s) =>
     s.page !== null && formCard?.kind === "hunt" ? (s.meta.id ?? null) : null,
   );
+  // Several brands: the open hunt is worked on as its own brand.
+  const huntCardId = formCard?.kind === "hunt" ? formCard.id : null;
+  const huntBrand = several
+    ? (several.find((b) => b.id === huntList.data?.find((h) => h.id === huntCardId)?.creatorId) ??
+      brand)
+    : brand;
   const shownHunts = useMemo(
     () => huntsOnMap(huntList.data ?? [], openHuntId),
     [huntList.data, openHuntId],
@@ -493,15 +519,19 @@ export default function MapView({
     (feature: StoredFeature, shape: DrawShape) => {
       setDraft(feature, shape);
       setDrawing(false);
-      // A template carries on to its page; otherwise the hotspot form opens as a card.
-      if (drawTemplateId) router.push(`/pins/hotspots/new?template=${drawTemplateId}`);
+      // A template carries on to its page; otherwise (and for an admin) the form opens as a card.
+      if (brand)
+        useMapFormCard
+          .getState()
+          .open({ kind: "newHotspot", template: drawTemplateId ?? undefined });
+      else if (drawTemplateId) router.push(`/pins/hotspots/new?template=${drawTemplateId}`);
       else useMapFormCard.getState().open({ kind: "newHotspot" });
     },
-    [router, setDraft, drawTemplateId],
+    [router, setDraft, drawTemplateId, brand],
   );
 
   return (
-    <HuntBrandContext.Provider value={brand}>
+    <HuntBrandContext.Provider value={huntBrand}>
       <div className="relative size-full">
         <BaseMap
           ref={map}
@@ -598,7 +628,7 @@ export default function MapView({
               }
             />
           )}
-          {!drawing && <HuntsOnMapLayer shown={shownHunts} tappable={!huntOpen} />}
+          {!drawing && <HuntsOnMapLayer shown={shownHunts} tappable={!huntOpen} brands={several} />}
           {huntReady && <HuntMakerLayers locked={huntLocked} />}
           {/* Where the pin in the card goes (the spot last clicked). */}
           {!drawing && formCard && cardAt && (
@@ -650,7 +680,6 @@ export default function MapView({
               formCard && "lg:left-[calc(380px+2rem)]",
             )}
           >
-            {toolbarStart}
             {/* Search shows open on first load, then folds into its button; "Expired" lives at the end of the box. */}
             <MapSearch
               className="pointer-events-auto"
@@ -665,12 +694,14 @@ export default function MapView({
             />
             <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
               {toolbarEnd}
-              <MapsLayersButton
-                creatorId={brand?.id}
-                open={mapsPanel.open}
-                onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
-                className={TOOLBAR_BUTTON}
-              />
+              {!several && (
+                <MapsLayersButton
+                  creatorId={brand?.id}
+                  open={mapsPanel.open}
+                  onToggle={() => mapsPanel.setOpen(!mapsPanel.open)}
+                  className={TOOLBAR_BUTTON}
+                />
+              )}
               {/* With a form card open the create buttons step aside: only search and Layers
                 stay beside the card. */}
               {!formCard && (
@@ -689,9 +720,14 @@ export default function MapView({
                   {/* The brand's hunts: an admin acting for a brand makes them for it. */}
                   <Button
                     variant="outline"
-                    className={TOOLBAR_BUTTON}
-                    title="Make a treasure hunt, or open one"
-                    onClick={() => useMapFormCard.getState().open({ kind: "hunts" })}
+                    className={cn(TOOLBAR_BUTTON, several && "text-muted-foreground")}
+                    title={several ? ONE_BRAND_HUNTS : "Make a treasure hunt, or open one"}
+                    aria-disabled={Boolean(several)}
+                    onClick={() =>
+                      several
+                        ? toast(ONE_BRAND_HUNTS, { id: "one-brand-hunts" })
+                        : useMapFormCard.getState().open({ kind: "hunts" })
+                    }
                   >
                     <Puzzle /> Hunt
                   </Button>
@@ -751,7 +787,7 @@ export default function MapView({
         )}
 
         {/* Maps & layers: docked on the left; a form card or drawing takes its place */}
-        {(!mapsPanel.wide || (!drawing && !formCard && !placing)) && (
+        {!several && (!mapsPanel.wide || (!drawing && !formCard && !placing)) && (
           <div
             className={cn(
               mapsPanel.wide &&
@@ -779,7 +815,13 @@ export default function MapView({
               </div>
             )}
             <div className="absolute inset-x-3 bottom-3 z-20 flex max-h-[62%] lg:inset-x-auto lg:top-4 lg:bottom-4 lg:left-4 lg:max-h-none">
-              <MapFormCardHost card={formCard} at={cardAt} layerId={selectedLayer} brand={brand} />
+              <MapFormCardHost
+                card={formCard}
+                at={cardAt}
+                layerId={several ? null : selectedLayer}
+                brand={brand}
+                brands={several}
+              />
             </div>
           </>
         )}
@@ -818,7 +860,7 @@ export default function MapView({
           setIsOpen={(o: boolean) => !o && setHotspotId(null)}
           hotspotId={hotspotId}
         />
-        <AgentChat creatorId={brand?.id} />
+        <AgentChat creatorId={brand?.id} brands={several} />
       </div>
     </HuntBrandContext.Provider>
   );
@@ -833,18 +875,21 @@ function MapFormCardHost({
   at,
   layerId,
   brand,
+  brands,
 }: {
   card: MapFormCard;
   at: { lat: number; lng: number } | null;
   layerId: string | null;
   brand?: ActingBrand;
+  brands?: ActingBrand[];
 }) {
   const close = useMapFormCard((s) => s.close);
   const open = useMapFormCard((s) => s.open);
   // A form reads its layer once, when it opens: switching layers later doesn't move it.
+  const templateId = "template" in card ? card.template : undefined;
   const value = useMemo(
-    () => ({ onClose: close, onDone: close, at, layerId, brand }),
-    [close, at, layerId, brand],
+    () => ({ onClose: close, onDone: close, at, layerId, templateId, brand, brands }),
+    [close, at, layerId, templateId, brand, brands],
   );
   const key = card.kind + ("id" in card ? card.id : "");
   if (card.kind === "hunts")
@@ -855,7 +900,8 @@ function MapFormCardHost({
         key={card.id ?? "new"}
         id={card.id ?? undefined}
         onClose={close}
-        onList={() => open({ kind: "hunts" })}
+        // The list is one brand's; with several, back to the map with all their hunts.
+        onList={() => (brands ? close() : open({ kind: "hunts" }))}
         onOpen={(id) => open({ kind: "hunt", id })}
       />
     );

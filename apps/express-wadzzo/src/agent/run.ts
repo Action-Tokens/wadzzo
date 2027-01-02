@@ -21,7 +21,7 @@ import type {
   ReportBar,
   ReportStat,
 } from "@wadzzo/agent-contract";
-import type { BrandContext } from "./context";
+import type { BrandContext, BrandRef } from "./context";
 
 /** A set of things a tool found, which later tools can show or act on by its ref. */
 export type ResultSet =
@@ -47,6 +47,8 @@ export type RunOptions = {
   engine: boolean;
   /** An admin of the platform is chatting for the brand: no portal pages to send them to. */
   admin?: boolean;
+  /** Every brand an admin is chatting for at once (docs/assistant); empty or left out for one. */
+  brands?: BrandRef[];
   /** The portal page the person is on (pathname). */
   page?: string;
   /** The map layer new things go in; null = Regular. */
@@ -88,9 +90,28 @@ export class Run {
     return isJobCancelled(db, this.jobId);
   }
 
+  /** Whether the chat is for several brands at once. */
+  get several(): boolean {
+    return (this.options.brands?.length ?? 0) > 1;
+  }
+
+  /** Whose things lookups cover: the brand, or every brand the chat is for. */
+  get owner(): string | string[] {
+    return this.several ? this.options.brands!.map((b) => b.id) : this.brand.creatorId;
+  }
+
+  /** Throws for anything that belongs to one brand while the chat is for several. */
+  oneBrandOnly(what: string) {
+    if (this.several)
+      throw new Error(
+        `${what} works for one brand at a time. Tell the person to choose just that brand in the brand list at the bottom of the menu, then ask again.`,
+      );
+  }
+
   /** The layer lists keep to (docs/layers): its id, null = Regular, undefined = every layer. */
   layerFilter(allLayers: boolean): string | null | undefined {
-    return allLayers ? undefined : (this.options.layerId ?? null);
+    // A layer is one brand's, so several brands' things are listed from every layer.
+    return allLayers || this.several ? undefined : (this.options.layerId ?? null);
   }
 
   // ── Progress ───────────────────────────────────────────────────────────

@@ -95,7 +95,8 @@ export function ShapePicker({
   /** The brand's saved shapes. */
   own: { id: string; name: string; path: string }[];
   onChange: (id: string) => void;
-  onNew: () => void;
+  /** Left out: only the shapes listed can be used. */
+  onNew?: () => void;
   onEdit: (id: string) => void;
   color: string | null;
   imageUrl: string | null;
@@ -152,13 +153,15 @@ export function ShapePicker({
               className="placeholder:text-muted-foreground h-9 w-full bg-transparent pr-2 pl-8 text-sm outline-none"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => (close(), onNew())}
-            className="bg-primary text-primary-foreground flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
-          >
-            <Plus className="size-3.5" /> New shape
-          </button>
+          {onNew && (
+            <button
+              type="button"
+              onClick={() => (close(), onNew())}
+              className="bg-primary text-primary-foreground flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
+            >
+              <Plus className="size-3.5" /> New shape
+            </button>
+          )}
         </div>
         <div
           className="max-h-80 space-y-4 overflow-y-auto p-2"

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
 import {
@@ -44,7 +44,8 @@ import { EmptyState } from "@wadzzo/ui/poster/empty-state";
 import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
-import { Spinner } from "@wadzzo/ui/patterns/spinner";
+import { CenteredSpinner, Spinner } from "@wadzzo/ui/patterns/spinner";
+import { useAdminBrands } from "~/store/admin-brands";
 import { api, type RouterOutputs } from "~/utils/api";
 import { LayerTag } from "./layers/layer-tag";
 import { imageOrPlatform } from "@wadzzo/platform/branding";
@@ -100,12 +101,70 @@ function Pill({ tone, children }: { tone: string; children: React.ReactNode }) {
   );
 }
 
+/** Whose pin it is, when the list is of several brands. */
+const BrandTag = ({ name }: { name: string }) => (
+  <Pill tone="bg-muted text-muted-foreground">{name}</Pill>
+);
+
 /**
  * Pin management: every pin group and hotspot as a list — search, review
  * status, per-pin collection counts, and bulk delete. Editing a group opens
  * its own page; a hotspot opens on the map.
  */
-export default function PinManagementPage() {
+export default function PinManagementPage({ admin = false }: { admin?: boolean } = {}) {
+  const brands = useAdminScope(admin);
+  if (!brands) return <CenteredSpinner />;
+  return (
+    <Scope.Provider value={brands}>
+      <PinManagement />
+    </Scope.Provider>
+  );
+}
+
+/**
+ * Whose pins: the signed-in brand's, or (Admin › Pin management) those of the brands chosen at
+ * the bottom of the Admin menu, edited on admin pages so the admin stays in the Admin view.
+ */
+type Scope = {
+  admin: boolean;
+  /** For the list queries; undefined = the signed-in brand's own. */
+  creatorIds?: string[];
+  /** Show whose pin it is (more than one brand). */
+  showBrand: boolean;
+  base: string;
+  /** Where a new one is made: an admin's on the map, for every picked brand. */
+  newPin: string;
+  newHotspot: string;
+};
+const OWN: Scope = {
+  admin: false,
+  showBrand: false,
+  base: "/pins",
+  newPin: "/pins/new",
+  newHotspot: "/pins/hotspots/new",
+};
+const Scope = createContext<Scope>(OWN);
+const useScope = () => useContext(Scope);
+
+/** Null while the admin's brands load. */
+function useAdminScope(admin: boolean): Scope | null {
+  const { picked } = useAdminBrands(admin);
+  return useMemo(() => {
+    if (!admin) return OWN;
+    if (!picked.length) return null;
+    return {
+      admin,
+      creatorIds: picked.map((b) => b.id),
+      showBrand: picked.length > 1,
+      base: "/admin/pins/manage",
+      newPin: "/admin/maps?new=pin",
+      newHotspot: "/admin/maps?draw=1",
+    };
+  }, [admin, picked]);
+}
+
+function PinManagement() {
+  const scope = useScope();
   const router = useRouter();
   const search = useSearchParams();
   const pathname = usePathname() ?? "";
@@ -122,7 +181,7 @@ export default function PinManagementPage() {
   const [busy, setBusy] = useState(false);
   const [now] = useState(() => Date.now());
 
-  const summary = api.maps.pin.getSummary.useQuery();
+  const summary = api.maps.pin.getSummary.useQuery({ creatorIds: scope.creatorIds });
 
   const ask = (c: Confirm) => setConfirm(c);
   const runConfirm = async () => {
@@ -143,16 +202,20 @@ export default function PinManagementPage() {
       <PageHeader
         eyebrow="Drops"
         title="Pin management"
-        description="Every pin and hotspot you've dropped — check review status and collections, edit, or clean up."
+        description={
+          scope.admin
+            ? "Every pin and hotspot of the brands chosen at the bottom of the menu: check review status and collections, edit, or clean up."
+            : "Every pin and hotspot you've dropped — check review status and collections, edit, or clean up."
+        }
         actions={
           <>
             <Button variant="outline" asChild>
-              <Link href="/pins/hotspots/new">
+              <Link href={scope.newHotspot}>
                 <Radar /> New hotspot
               </Link>
             </Button>
             <Button asChild>
-              <Link href="/pins/new">
+              <Link href={scope.newPin}>
                 <Plus /> New pin
               </Link>
             </Button>
@@ -244,8 +307,9 @@ function GroupList({
   ask: (c: Confirm) => void;
 }) {
   const utils = api.useUtils();
+  const { newPin, creatorIds } = useScope();
   const list = api.maps.pin.getLocationGroups.useInfiniteQuery(
-    { type: kind, search: search || undefined, limit: 20 },
+    { type: kind, search: search || undefined, limit: 20, creatorIds },
     { getNextPageParam: (l) => l.nextCursor },
   );
   const groups = list.data?.pages.flatMap((p) => p.groups) ?? [];
@@ -254,6 +318,7 @@ function GroupList({
     void utils.maps.pin.getLocationGroups.invalidate();
     void utils.maps.pin.getSummary.invalidate();
     void utils.maps.pin.getMyPins.invalidate();
+    void utils.maps.pin.getCreatorPins.invalidate();
   };
 
   const bulk = api.maps.pin.bulkDeleteLocationGroups.useMutation();
@@ -279,7 +344,7 @@ function GroupList({
         description="Drop a pin on the map and it shows up here."
         action={
           <Button asChild>
-            <Link href="/pins/new">
+            <Link href={newPin}>
               <Plus /> New pin
             </Link>
           </Button>
@@ -354,7 +419,8 @@ function GroupRow({
         ? { label: "In review", tone: "bg-warning/10 text-warning" }
         : null;
   const collected = g.locations.reduce((n, l) => n + l._count.consumers, 0);
-  const editHref = g.locations[0] ? `/pins/${g.locations[0].id}/edit` : null;
+  const { base, showBrand } = useScope();
+  const editHref = g.locations[0] ? `${base}/${g.locations[0].id}/edit` : null;
 
   // Live pins, i.e. the ones a QR code can exist for. Hidden locations are still
   // in `g.locations` (a hidden pin is deleted-but-recoverable), and a code for
@@ -410,6 +476,7 @@ function GroupRow({
             <Pill tone={t.tone}>{t.label}</Pill>
             {review && <Pill tone={review.tone}>{review.label}</Pill>}
             <LayerTag layer={g.layer} />
+            {showBrand && <BrandTag name={g.creator.name} />}
           </span>
           <span className="text-muted-foreground mt-0.5 block truncate text-xs">
             {fmt(g.startDate)} → {fmtEnd(g.endDate)} · {plural(g.locations.length, "pin")} ·{" "}
@@ -558,7 +625,7 @@ function GroupRow({
                       nowhere and the server refuses it. The pill above says why. */}
                   {!l.hidden && <PinQRButton target={qrTarget(l.id)} />}
                   <Button variant="ghost" size="icon-sm" asChild>
-                    <Link href={`/pins/${l.id}/edit`} aria-label="Edit pin">
+                    <Link href={`${base}/${l.id}/edit`} aria-label="Edit pin">
                       <Pencil />
                     </Link>
                   </Button>
@@ -605,8 +672,9 @@ function HotspotList({
   now: number;
   ask: (c: Confirm) => void;
 }) {
+  const { newHotspot, creatorIds } = useScope();
   const list = api.maps.pin.getHotspots.useInfiniteQuery(
-    { search: search || undefined, limit: 20 },
+    { search: search || undefined, limit: 20, creatorIds },
     { getNextPageParam: (l) => l.nextCursor },
   );
   const hotspots = list.data?.pages.flatMap((p) => p.hotspots) ?? [];
@@ -628,7 +696,7 @@ function HotspotList({
         description="Draw an area on the map and it keeps dropping pins on a schedule."
         action={
           <Button asChild>
-            <Link href="/pins/hotspots/new">
+            <Link href={newHotspot}>
               <Radar /> New hotspot
             </Link>
           </Button>
@@ -662,6 +730,8 @@ function HotspotRow({
     void utils.maps.pin.getHotspots.invalidate();
     void utils.maps.pin.getSummary.invalidate();
     void utils.maps.pin.myHotspots.invalidate();
+    void utils.maps.pin.getCreatorHotspots.invalidate();
+    void utils.maps.pin.getCreatorPins.invalidate();
   };
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -673,6 +743,7 @@ function HotspotRow({
   const removeDrops = api.maps.pin.bulkDeleteHotspotDropGroups.useMutation();
   const removeHotspot = api.maps.pin.deleteHotspotCascade.useMutation();
 
+  const { admin, base, showBrand } = useScope();
   const title =
     h.locationGroups[h.locationGroups.length - 1]?.title ??
     h.locationGroups[0]?.title ??
@@ -715,6 +786,7 @@ function HotspotRow({
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="truncate font-medium">{title}</span>
             <Pill tone={state.tone}>{state.label}</Pill>
+            {showBrand && <BrandTag name={h.creator.name} />}
           </span>
           <span className="text-muted-foreground mt-0.5 block truncate text-xs">
             Every {plural(h.dropEveryDays, "day")} · pins last {plural(h.pinDurationDays, "day")} ·
@@ -748,12 +820,12 @@ function HotspotRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem asChild>
-              <Link href={`/pins?hotspot=${h.id}`}>
+              <Link href={admin ? `/admin/maps?hotspot=${h.id}` : `/pins?hotspot=${h.id}`}>
                 <MapIcon /> View on map
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href={`/pins/hotspots/${h.id}/edit`}>
+              <Link href={`${base}/hotspots/${h.id}/edit`}>
                 <Pencil /> Edit hotspot
               </Link>
             </DropdownMenuItem>

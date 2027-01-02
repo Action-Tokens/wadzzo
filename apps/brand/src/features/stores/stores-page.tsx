@@ -25,6 +25,7 @@ import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
 import { PageAssetTab } from "./page-asset-tab";
+import { useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 
 type Tab = "assets" | "page-asset";
@@ -49,12 +50,13 @@ function MediaTypeIcon({ type, className }: { type: MediaType; className?: strin
 
 /** Stores: what the brand sells — NFT assets and its page asset. */
 export default function StoresPage() {
+  const to = useHref();
   const router = useRouter();
   const search = useSearchParams();
   const tabParam = search?.get("tab");
   const tab: Tab = tabParam === "page-asset" ? "page-asset" : "assets";
   const setTab = (t: string) =>
-    router.replace(t === "assets" ? "/stores" : `/stores?tab=${t}`, {
+    router.replace(t === "assets" ? to("/stores") : to(`/stores?tab=${t}`), {
       scroll: false,
     });
 
@@ -62,13 +64,13 @@ export default function StoresPage() {
   const actions =
     tab === "page-asset" ? (
       <Button asChild>
-        <Link href="/stores/page-asset/new">
+        <Link href={to("/stores/page-asset/new")}>
           <Plus /> New listing
         </Link>
       </Button>
     ) : (
       <Button asChild>
-        <Link href="/stores/new">
+        <Link href={to("/stores/new")}>
           <Plus /> New asset
         </Link>
       </Button>
@@ -104,6 +106,7 @@ export default function StoresPage() {
 }
 
 function AssetsTab() {
+  const to = useHref();
   const [type, setType] = useState<MediaType | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
@@ -157,7 +160,7 @@ function AssetsTab() {
         description="Create a collectible — an image, video, track or 3D piece — and fans can buy it with your page's currency."
         action={
           <Button asChild>
-            <Link href="/stores/new">
+            <Link href={to("/stores/new")}>
               <Plus /> New asset
             </Link>
           </Button>
@@ -245,9 +248,10 @@ function AssetsTab() {
 
 /** One store item: thumbnail, name, code and price. */
 export function AssetCard({ item }: { item: MarketAssetType }) {
+  const to = useHref();
   return (
     <Link
-      href={`/stores/${item.id}`}
+      href={to(`/stores/${item.id}`)}
       className="group bg-card focus-visible:outline-primary border-foreground/10 block w-full overflow-hidden rounded-[1.4rem] border-2 text-left transition-shadow hover:shadow-md focus-visible:outline-2"
     >
       <div className="bg-surface-2 relative aspect-square overflow-hidden">

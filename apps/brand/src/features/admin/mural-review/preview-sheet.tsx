@@ -31,6 +31,7 @@ import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { StatusPill } from "@wadzzo/ui/patterns/status-pill";
 import { api } from "~/utils/api";
 
+import { useMuralAdmin, useMuralDetail, useMuralEdit, useMuralRefresh } from "./use-murals";
 import { mapsLink, plural, REJECT_LABEL, type MuralDetail } from "./model";
 import { formatDistance } from "@wadzzo/platform/units";
 
@@ -41,7 +42,7 @@ export type MuralActions = {
 };
 
 /**
- * Mural review's side drawer. Everything an admin needs to decide: every
+ * Mural review's side drawer. Everything a reviewer needs to decide: every
  * scan's three keyframes (any can become the public cover), where each scan
  * happened, the first finders and their flags, possible duplicates nearby
  * with a one-click merge, and the decision bar.
@@ -118,19 +119,12 @@ function Body({
   position: { index: number; total: number } | null;
   onStep: (dir: 1 | -1) => void;
 }) {
-  const utils = api.useUtils();
-  const q = api.admin.murals.byId.useQuery({ id }, { refetchOnWindowFocus: false });
+  const admin = useMuralAdmin();
+  const { q, full } = useMuralDetail(admin, id);
   const m = q.data;
 
-  const refresh = () => {
-    void utils.admin.murals.byId.invalidate({ id });
-    void utils.admin.murals.list.invalidate();
-    void utils.admin.murals.counts.invalidate();
-  };
-  const edit = api.admin.murals.edit.useMutation({
-    onSuccess: refresh,
-    onError: (e) => toast.error(e.message),
-  });
+  const refresh = useMuralRefresh(admin);
+  const edit = useMuralEdit(admin, (e) => toast.error(e.message));
   const merge = api.admin.murals.merge.useMutation({
     onSuccess: () => {
       refresh();
@@ -265,18 +259,20 @@ function Body({
               <dl className="bg-card border-foreground/10 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[1.4rem] border-2 p-4 text-sm sm:grid-cols-3">
                 <Item label="Finders">{plural(m.distinctScanners, "person", "people")}</Item>
                 <Item label="Scans">{m.scanCount.toLocaleString()}</Item>
-                <Item label="Coins paid">
-                  <span className="inline-flex items-center gap-1">
-                    <Coins className="text-muted-foreground size-3.5" />
-                    {m.coinsPaid.toLocaleString()}
-                  </span>
-                </Item>
+                {full && (
+                  <Item label="Coins paid">
+                    <span className="inline-flex items-center gap-1">
+                      <Coins className="text-muted-foreground size-3.5" />
+                      {full.coinsPaid.toLocaleString()}
+                    </span>
+                  </Item>
+                )}
                 <Item label="Discovered">
                   {formatDistanceToNow(new Date(m.createdAt), {
                     addSuffix: true,
                   })}
                 </Item>
-                <Item label="By">{m.discoverer.name ?? "Someone"}</Item>
+                {full && <Item label="By">{full.discoverer.name ?? "Someone"}</Item>}
                 <Item label="Where">
                   <a
                     href={mapsLink(m.latitude, m.longitude)}
@@ -303,7 +299,7 @@ function Body({
                       <ImageIcon className="size-3.5" />
                     </span>
                   </Marker>
-                  {m.scans.map((s) => (
+                  {full?.scans.map((s) => (
                     <Marker
                       key={s.id}
                       latitude={s.latitude}
@@ -341,15 +337,17 @@ function Body({
                             {d.status.toLowerCase()}
                           </span>
                         </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={merge.isPending}
-                          onClick={() => merge.mutate({ fromId: d.id, intoId: m.id })}
-                          title="Move that record's scans and coins into this one"
-                        >
-                          <GitMerge /> Merge into this
-                        </Button>
+                        {admin && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={merge.isPending}
+                            onClick={() => merge.mutate({ fromId: d.id, intoId: m.id })}
+                            title="Move that record's scans and coins into this one"
+                          >
+                            <GitMerge /> Merge into this
+                          </Button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -359,94 +357,104 @@ function Body({
               <div>
                 <h3 className="label-caps mb-2">Scans · tap a photo to make it the public cover</h3>
                 <ul className="space-y-3">
-                  {m.scans.map((s) => (
-                    <li
-                      key={s.id}
-                      className={cn("rounded-xl border p-3", s.borderline && "border-warning/60")}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Person
-                          name={s.user.name}
-                          image={s.user.image}
-                          size="sm"
-                          sub={`${formatDistanceToNow(new Date(s.createdAt), { addSuffix: true })} · ±${formatDistance(s.accuracyM)}`}
-                        />
-                        <div className="ml-auto flex flex-wrap justify-end gap-1">
-                          {s.discoveryRank && (
-                            <StatusPill tone="primary" icon={Sparkles}>
-                              #{s.discoveryRank}
-                            </StatusPill>
+                  {m.scans.map((s, n) => {
+                    const who = full?.scans[n];
+                    const labels = who?.vision.labels;
+                    return (
+                      <li
+                        key={s.id}
+                        className={cn("rounded-xl border p-3", s.borderline && "border-warning/60")}
+                      >
+                        <div className="flex items-center gap-2">
+                          {who ? (
+                            <Person
+                              name={who.user.name}
+                              image={who.user.image}
+                              size="sm"
+                              sub={`${formatDistanceToNow(new Date(s.createdAt), { addSuffix: true })} · ±${formatDistance(who.accuracyM)}`}
+                            />
+                          ) : (
+                            <span className="text-muted-foreground text-sm">
+                              {formatDistanceToNow(new Date(s.createdAt), { addSuffix: true })}
+                            </span>
                           )}
-                          {s.newAccount && <StatusPill tone="warning">New account</StatusPill>}
-                          {s.borderline && <StatusPill tone="warning">Check photos</StatusPill>}
-                          <StatusPill tone="neutral" icon={Smartphone}>
-                            {s.platform}
-                          </StatusPill>
+                          <div className="ml-auto flex flex-wrap justify-end gap-1">
+                            {s.discoveryRank && (
+                              <StatusPill tone="primary" icon={Sparkles}>
+                                #{s.discoveryRank}
+                              </StatusPill>
+                            )}
+                            {s.newAccount && <StatusPill tone="warning">New account</StatusPill>}
+                            {s.borderline && <StatusPill tone="warning">Check photos</StatusPill>}
+                            <StatusPill tone="neutral" icon={Smartphone}>
+                              {s.platform}
+                            </StatusPill>
+                          </div>
                         </div>
-                      </div>
-                      <div className="mt-2.5 grid grid-cols-3 gap-2">
-                        {s.keyframes.map((url, i) => {
-                          const isCover = url === m.coverUrl;
-                          return (
-                            <button
-                              key={url}
-                              type="button"
-                              disabled={isCover || edit.isPending}
-                              onClick={() =>
-                                edit.mutate(
-                                  {
-                                    id: m.id,
-                                    title: m.title,
-                                    artist: m.artist,
-                                    coverUrl: url,
-                                  },
-                                  {
-                                    onSuccess: () => toast.success("Cover updated"),
-                                  },
-                                )
-                              }
-                              className={cn(
-                                "group bg-muted relative aspect-[3/4] overflow-hidden rounded-lg border",
-                                isCover
-                                  ? "ring-primary ring-2"
-                                  : "hover:ring-primary/50 hover:ring-2",
-                              )}
-                              aria-label={
-                                isCover
-                                  ? "Current cover"
-                                  : `Use ${["left", "centre", "right"][i]} photo as cover`
-                              }
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={url}
-                                alt=""
-                                loading="lazy"
-                                className="h-full w-full object-cover"
-                              />
-                              {isCover && (
-                                <span className="bg-primary text-primary-foreground absolute right-1 bottom-1 rounded px-1 text-[10px] font-semibold">
-                                  Cover
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {s.vision.labels && s.vision.labels.length > 0 && (
-                        <p
-                          className="text-muted-foreground mt-2 truncate text-xs"
-                          title={s.vision.labels.map((l) => l.description).join(", ")}
-                        >
-                          Vision:{" "}
-                          {s.vision.labels
-                            .slice(0, 5)
-                            .map((l) => `${l.description} ${Math.round(l.score * 100)}%`)
-                            .join(" · ")}
-                        </p>
-                      )}
-                    </li>
-                  ))}
+                        <div className="mt-2.5 grid grid-cols-3 gap-2">
+                          {s.keyframes.map((url, i) => {
+                            const isCover = url === m.coverUrl;
+                            return (
+                              <button
+                                key={url}
+                                type="button"
+                                disabled={isCover || edit.isPending}
+                                onClick={() =>
+                                  edit.mutate(
+                                    {
+                                      id: m.id,
+                                      title: m.title,
+                                      artist: m.artist,
+                                      coverUrl: url,
+                                    },
+                                    {
+                                      onSuccess: () => toast.success("Cover updated"),
+                                    },
+                                  )
+                                }
+                                className={cn(
+                                  "group bg-muted relative aspect-[3/4] overflow-hidden rounded-lg border",
+                                  isCover
+                                    ? "ring-primary ring-2"
+                                    : "hover:ring-primary/50 hover:ring-2",
+                                )}
+                                aria-label={
+                                  isCover
+                                    ? "Current cover"
+                                    : `Use ${["left", "centre", "right"][i]} photo as cover`
+                                }
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={url}
+                                  alt=""
+                                  loading="lazy"
+                                  className="h-full w-full object-cover"
+                                />
+                                {isCover && (
+                                  <span className="bg-primary text-primary-foreground absolute right-1 bottom-1 rounded px-1 text-[10px] font-semibold">
+                                    Cover
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {labels && labels.length > 0 && (
+                          <p
+                            className="text-muted-foreground mt-2 truncate text-xs"
+                            title={labels.map((l) => l.description).join(", ")}
+                          >
+                            Vision:{" "}
+                            {labels
+                              .slice(0, 5)
+                              .map((l) => `${l.description} ${Math.round(l.score * 100)}%`)
+                              .join(" · ")}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             </div>
@@ -472,6 +480,8 @@ function Body({
                   <CheckIcon /> Approve
                 </Button>
               </>
+            ) : !admin && m.rejectReason === "FRAUD" ? (
+              <p className="text-muted-foreground text-sm">Rejected by an admin.</p>
             ) : (
               <Button
                 variant="outline"

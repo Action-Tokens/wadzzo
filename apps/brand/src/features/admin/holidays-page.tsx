@@ -36,7 +36,7 @@ export default function HolidaysPage() {
     <PageBody>
       <PageHeader
         eyebrow="Admin"
-        title="Holidays"
+        title="Themes"
         description={
           several
             ? "Christmas and New Year decorations on each platform's sites, brand panel and app. Visitors can still turn them off for themselves."

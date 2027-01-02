@@ -32,6 +32,7 @@ import { AiTextButton } from "~/ui/ai/ai-text";
 import { Field, FormPage, FormSection } from "~/ui/form-page";
 import { FormSkeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Dropzone } from "~/ui/upload/dropzone";
+import { useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -105,6 +106,7 @@ export function NewEventPage() {
 
 /** Events › Edit event: loads the brand's own event, then the same form. */
 export function EditEventPage({ id }: { id: string }) {
+  const to = useHref();
   const event = api.events.myEvent.useQuery({ id }, { retry: false });
   if (event.isLoading) {
     return <FormSkeleton />;
@@ -118,7 +120,7 @@ export function EditEventPage({ id }: { id: string }) {
           description="It may have been deleted, or it belongs to another brand."
           action={
             <Button asChild>
-              <Link href="/events">Back to events</Link>
+              <Link href={to("/events")}>Back to events</Link>
             </Button>
           }
         />
@@ -128,6 +130,7 @@ export function EditEventPage({ id }: { id: string }) {
 }
 
 function EventForm({ event }: { event: EditableEvent | null }) {
+  const to = useHref();
   const router = useRouter();
   const [form, setForm] = useState<FormState>(() => initialState(event));
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -138,7 +141,7 @@ function EventForm({ event }: { event: EditableEvent | null }) {
   const done = (msg: string) => {
     toast.success(msg);
     void utils.events.myEvents.invalidate();
-    router.push("/events");
+    router.push(to("/events"));
   };
   const create = api.events.createEvent.useMutation({
     onSuccess: () => done("Event published"),
@@ -201,7 +204,7 @@ function EventForm({ event }: { event: EditableEvent | null }) {
       <Button
         type="button"
         variant="ghost"
-        onClick={() => router.push("/events")}
+        onClick={() => router.push(to("/events"))}
         disabled={saving}
       >
         Cancel
@@ -217,7 +220,7 @@ function EventForm({ event }: { event: EditableEvent | null }) {
     <FormPage
       title={event ? "Edit event" : "New event"}
       description={`Published straight away to everyone on ${platformBranding.name} — web and app.`}
-      back={{ href: "/events", label: "Events" }}
+      back={{ href: to("/events"), label: "Events" }}
       onSubmit={submit}
       actions={actions}
       aside={

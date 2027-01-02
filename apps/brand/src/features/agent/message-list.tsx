@@ -325,6 +325,7 @@ function Block({
         <ProposalCard
           block={block}
           creatorId={chat.creatorId}
+          brandCount={chat.brandCount}
           state={chat.actions[block.actionId]}
           busy={chat.confirming === block.actionId}
           cancelling={chat.cancelling === block.actionId}

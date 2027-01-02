@@ -158,7 +158,7 @@ Admins acting for a brand get them too, run as the brand (below).
 
 ### Admins acting for a brand
 
-An admin picks a brand on Admin › All maps (`/admin/maps?brand=…`); the map, its cards and the
+An admin picks a brand at the bottom of the Admin menu (or by a link, `/admin/maps?brand=…`); the map, its cards and the
 chat act for that brand.
 
 - **Who:** the brand itself, or an admin whose platform covers the brand's (`canAdminPlatform`;
@@ -184,6 +184,19 @@ chat act for that brand.
   chat's hunt card.
 - **The chat:** the job says `admin: true`; the AI is told it acts for the brand, isn't offered
   `open_page` (portal pages are the admin's own), and hears that the platform pays for new items.
+
+### Several brands at once (admins)
+
+The picker at the bottom of the Admin menu takes several brands, or all (`store/admin-brands.ts`,
+kept in the browser). One brand is exactly the section above; with more:
+
+- **Title:** "Assistant for A, B", or "Assistant for Multiple Maps" from three on (tap it for the
+  list). Each choice of brands has its own chat, stored under the first brand.
+- **Lookups** cover every picked brand and name the brand of each result. The job carries
+  `brandIds`, so the worker must be deployed for it; an older worker answers for the first brand.
+- **Confirming** makes one copy per brand, for pins, a hotspot, an event or an announcement
+  (`executeForBrands`), up to 50 brands. Everything else asks for a single brand first.
+- **Not offered:** what belongs to one brand: layers, hunts, tokens, paid tiers, own pin shapes.
 
 ### The catalogue (`packages/api/src/brand/assistant/catalogue.ts`)
 

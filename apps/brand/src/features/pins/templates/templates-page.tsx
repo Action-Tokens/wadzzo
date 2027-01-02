@@ -30,6 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@wadzzo/ui/poster/tabs
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 
 import { useHotspotDraft } from "~/store/hotspot-draft";
+import { useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 
 import { templateArea } from "./mapping";
@@ -42,6 +43,7 @@ type Kind = "PIN" | "HOTSPOT";
  * a new pin or hotspot, edit it, copy it, or delete it.
  */
 export default function TemplatesPage() {
+  const to = useHref();
   const [tab, setTab] = useState<Kind>("PIN");
   const list = api.maps.template.list.useQuery();
   const rows = list.data ?? [];
@@ -54,16 +56,16 @@ export default function TemplatesPage() {
         eyebrow="Tools"
         title="Templates"
         description="Saved pin and hotspot setups. Use one to drop a new pin or hotspot in a few clicks."
-        back={{ href: "/pins", label: "Map" }}
+        back={{ href: to("/pins"), label: "Map" }}
         actions={
           <>
             <Button variant="outline" asChild>
-              <Link href="/pins/hotspots/new">
+              <Link href={to("/pins/hotspots/new")}>
                 <Radar /> New hotspot
               </Link>
             </Button>
             <Button asChild>
-              <Link href="/pins/new">
+              <Link href={to("/pins/new")}>
                 <Plus /> New pin
               </Link>
             </Button>
@@ -103,7 +105,7 @@ export default function TemplatesPage() {
                 }
                 action={
                   <Button asChild>
-                    <Link href={kind === "PIN" ? "/pins/new" : "/pins/hotspots/new"}>
+                    <Link href={kind === "PIN" ? to("/pins/new") : to("/pins/hotspots/new")}>
                       <Plus /> New {kind === "PIN" ? "pin" : "hotspot"}
                     </Link>
                   </Button>
@@ -125,26 +127,28 @@ export default function TemplatesPage() {
 
 /** Where "Use" goes: a pin's form, or for a hotspot its area (saved, or drawn on the map first). */
 export function useTemplateLauncher() {
+  const to = useHref();
   const router = useRouter();
   const setDraft = useHotspotDraft((s) => s.set);
   const clearDraft = useHotspotDraft((s) => s.clear);
   return (t: TemplateRow) => {
     if (t.formType === "PIN") {
-      router.push(`/pins/new?template=${t.id}`);
+      router.push(to(`/pins/new?template=${t.id}`));
       return;
     }
     const area = templateArea(t.data);
     if (area) {
       setDraft(area.feature, area.shape);
-      router.push(`/pins/hotspots/new?template=${t.id}`);
+      router.push(to(`/pins/hotspots/new?template=${t.id}`));
     } else {
       clearDraft();
-      router.push(`/pins?draw=1&template=${t.id}`);
+      router.push(to(`/pins?draw=1&template=${t.id}`));
     }
   };
 }
 
 function TemplateCard({ template: t }: { template: TemplateRow }) {
+  const to = useHref();
   const launch = useTemplateLauncher();
   const utils = api.useUtils();
   const [confirm, setConfirm] = useState(false);
@@ -187,7 +191,7 @@ function TemplateCard({ template: t }: { template: TemplateRow }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem asChild>
-              <Link href={`/pins/templates/${t.id}`}>
+              <Link href={to(`/pins/templates/${t.id}`)}>
                 <Pencil /> Edit
               </Link>
             </DropdownMenuItem>
@@ -224,7 +228,7 @@ function TemplateCard({ template: t }: { template: TemplateRow }) {
           Use
         </Button>
         <Button variant="outline" asChild>
-          <Link href={`/pins/templates/${t.id}`}>
+          <Link href={to(`/pins/templates/${t.id}`)}>
             <Pencil /> Edit
           </Link>
         </Button>

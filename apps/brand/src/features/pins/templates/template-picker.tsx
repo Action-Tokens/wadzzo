@@ -9,6 +9,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import { Button } from "@wadzzo/ui/poster/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@wadzzo/ui/poster/popover";
 
+import { useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 
 export type TemplateRow = RouterOutputs["maps"]["template"]["list"][number];
@@ -71,6 +72,7 @@ export function TemplatePicker({
   label?: string;
   align?: "start" | "end";
 }) {
+  const to = useHref();
   const [open, setOpen] = useState(false);
   const list = api.maps.template.list.useQuery(
     { formType, creatorId },
@@ -127,7 +129,7 @@ export function TemplatePicker({
         )}
         {!creatorId && (
           <Link
-            href="/pins/templates"
+            href={to("/pins/templates")}
             className="text-muted-foreground hover:text-foreground mt-1 flex items-center gap-2 border-t px-3 pt-2.5 pb-1.5 text-xs"
             onClick={() => setOpen(false)}
           >

@@ -72,9 +72,10 @@ export const useSelectedLayer = create<
 export type BrandLayer = RouterOutputs["maps"]["layer"]["list"][number];
 
 /** The brand's layers, by name (shared by the switcher, the forms and the hunt builder). */
-export function useBrandLayers(creatorId?: string) {
+export function useBrandLayers(creatorId?: string, enabled = true) {
   return api.maps.layer.list.useQuery(creatorId ? { creatorId } : undefined, {
     staleTime: 30_000,
+    enabled,
   });
 }
 

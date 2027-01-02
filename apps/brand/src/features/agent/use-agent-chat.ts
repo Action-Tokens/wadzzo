@@ -15,6 +15,13 @@ import { waitingQuestion } from "./waiting-question";
 import { useWorkingLayer } from "./working-in";
 import { aiErrorToast, isAiLimit } from "~/ui/ai/ai-errors";
 
+/** A short, stable name for a choice of brands (the ids themselves would make a very long key). */
+export function choiceKey(ids: string[]): string {
+  let h = 5381;
+  for (const c of [...ids].sort().join()) h = (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0;
+  return `${ids.length}-${h.toString(36)}`;
+}
+
 /** How often to check on a running answer, so progress steps feel live. */
 const POLL_MS = 600;
 
@@ -24,6 +31,8 @@ export type ActionState = {
   result: {
     message?: string;
     pinJobId?: string;
+    /** Made for several brands: every brand's pin job. */
+    pinJobIds?: string[];
     id?: string;
     /** What the card held when confirmed: a made card shows that, not the AI's first version. */
     card?: { draft?: Record<string, unknown> };
@@ -35,10 +44,14 @@ export type ActionState = {
  * the current conversation, sending, live progress of a running answer, and
  * confirming or cancelling proposals. The last conversation and a still-running
  * answer are remembered per brand, so a reload picks up where it left off.
+ *
+ * `brandIds`: every brand an admin has picked, when it is more than one (`creatorId` is the
+ * first). Lookups cover them all and what is confirmed is made once for each; the chat is
+ * remembered per choice of brands.
  */
-export function useAgentChat(creatorId?: string) {
+export function useAgentChat(creatorId?: string, brandIds?: string[]) {
   const utils = api.useUtils();
-  const key = `wadzzo.agent.${creatorId ?? "me"}`;
+  const key = `wadzzo.agent.${creatorId ?? "me"}${brandIds ? `+${choiceKey(brandIds)}` : ""}`;
   const [conversationId, setConversationId] = useStored(`${key}.conversation`);
   const [jobId, setJobId] = useStored(`${key}.job`);
   const [steps, setSteps] = useState<AgentStep[]>([]);
@@ -46,7 +59,13 @@ export function useAgentChat(creatorId?: string) {
   const [failed, setFailed] = useState<string | null>(null);
   /** The layer the last message was sent in (undefined: nothing sent yet on this page). */
   const [sentLayer, setSentLayer] = useState<string | null | undefined>(undefined);
-  const workingLayer = useWorkingLayer(creatorId);
+  const pickedLayer = useWorkingLayer(creatorId);
+  // A layer is one brand's: with several, there is none.
+  const workingLayer = brandIds ? null : pickedLayer;
+  const layerNow = useCallback(
+    () => (brandIds ? null : useSelectedLayer.getState().id),
+    [brandIds],
+  );
   /** The job behind the newest answer, for its cost (cleared when a new message is sent). */
   const [answerJob, setAnswerJob] = useState<string | null>(null);
 
@@ -137,9 +156,10 @@ export function useAgentChat(creatorId?: string) {
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           // Where the person is: the assistant answers for this page and works in this layer.
           page: window.location.pathname,
-          layerId: useSelectedLayer.getState().id,
+          layerId: layerNow(),
+          brandIds,
         });
-        setSentLayer(useSelectedLayer.getState().id);
+        setSentLayer(layerNow());
         const id = res.conversationId;
         utils.agent.conversation.setData({ creatorId, id }, (old) => {
           const messages = (old?.messages ?? []).map((m) =>
@@ -177,7 +197,17 @@ export function useAgentChat(creatorId?: string) {
         setPendingText(null);
       }
     },
-    [creatorId, activeId, jobId, sendMutation, utils, setConversationId, setJobId],
+    [
+      creatorId,
+      brandIds,
+      layerNow,
+      activeId,
+      jobId,
+      sendMutation,
+      utils,
+      setConversationId,
+      setJobId,
+    ],
   );
 
   // ── Stop and Regenerate (docs/assistant, "Stop, Regenerate, Copy") ─────
@@ -225,9 +255,10 @@ export function useAgentChat(creatorId?: string) {
         messageId: last.id,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         page: window.location.pathname,
-        layerId: useSelectedLayer.getState().id,
+        layerId: layerNow(),
+        brandIds,
       });
-      setSentLayer(useSelectedLayer.getState().id);
+      setSentLayer(layerNow());
       setSteps([]);
       setJobId(res.jobId);
       // The old answer's waiting changes were cancelled.
@@ -238,7 +269,7 @@ export function useAgentChat(creatorId?: string) {
       // Puts the old answer back.
       void utils.agent.conversation.invalidate({ creatorId, id: activeId });
     }
-  }, [activeId, jobId, creatorId, regenerateMutation, utils, setJobId]);
+  }, [activeId, jobId, creatorId, brandIds, layerNow, regenerateMutation, utils, setJobId]);
 
   // ── Proposals ──────────────────────────────────────────────────────────
   const setActionState = useCallback(
@@ -262,11 +293,17 @@ export function useAgentChat(creatorId?: string) {
           actionId,
           edits,
           // New pins, hotspots and hunts go in the layer the brand is in (docs/layers).
-          layerId: useSelectedLayer.getState().id,
+          layerId: layerNow(),
+          brandIds,
         });
         setActionState(actionId, {
           status: "done",
-          result: { message: r.message, pinJobId: r.pinJobId, id: r.id },
+          result: {
+            message: r.message,
+            pinJobId: r.pinJobId,
+            pinJobIds: r.pinJobIds,
+            id: r.id,
+          },
         });
         toast.success(r.message);
         // Pins, hotspots and events may have changed.
@@ -281,7 +318,7 @@ export function useAgentChat(creatorId?: string) {
         return false;
       }
     },
-    [creatorId, activeId, confirmMutation, setActionState, utils],
+    [creatorId, brandIds, layerNow, activeId, confirmMutation, setActionState, utils],
   );
 
   // A wallet change the card ran here (docs/assistant): recorded so the chat shows it done.
@@ -338,6 +375,8 @@ export function useAgentChat(creatorId?: string) {
     dockedQuestion,
     /** The brand this chat acts for (an admin's pick); undefined = the signed-in brand. */
     creatorId,
+    /** How many brands a confirmed change is made for. */
+    brandCount: brandIds?.length ?? 1,
     conversationId: activeId,
     messages,
     actions: (activeId ? (conversation.data?.actions ?? {}) : {}) as Record<string, ActionState>,

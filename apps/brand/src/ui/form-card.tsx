@@ -17,11 +17,18 @@ export type FormCard = {
   at?: { lat: number; lng: number } | null;
   /** The layer picked on the map: what a new pin or hotspot starts in. */
   layerId?: string | null;
+  /** A saved template to fill a new pin or hotspot from (Admin › Templates › Use). */
+  templateId?: string;
   /**
    * The brand an admin is acting for (Admin › All maps), or undefined on the brand's own map.
    * The form then uses that brand's tokens, tiers, shapes and layers, and saves for it.
    */
   brand?: ActingBrand;
+  /**
+   * Every brand an admin has picked, when it is more than one (`brand` is the first): what is
+   * made is made once for each, so the form offers only what every brand has.
+   */
+  brands?: ActingBrand[];
 };
 
 /** A brand an admin picked to work on its map. */

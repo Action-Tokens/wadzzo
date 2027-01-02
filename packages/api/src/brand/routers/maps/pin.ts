@@ -11,13 +11,25 @@ import { ItemPrivacy } from "@wadzzo/db";
 import { PinType } from "@wadzzo/db";
 import type { Db } from "@wadzzo/db";
 import { z } from "zod";
-import { assertCreatorInScope, assertOwnerOrAdmin, isAdmin as checkIsAdmin } from "../../access";
+import {
+  assertCreatorInScope,
+  assertCreatorsInScope,
+  assertOwnerOrAdmin,
+  brandsForChange,
+  isAdmin as checkIsAdmin,
+  listedBrands,
+} from "../../access";
 import { logAudit } from "@wadzzo/platform/server";
 import { assertInPlatformScope, platformScope, relationScope } from "@wadzzo/platform/server";
 import { createOptimizedImage } from "@wadzzo/storage";
 import { createHotspotFormSchema } from "@wadzzo/schemas/hotspot";
 import { updateMapFormSchema } from "@wadzzo/schemas/pin-edit";
-import { columnsToLook, pinLookInputSchema } from "@wadzzo/schemas/pin-look";
+import {
+  columnsToLook,
+  isBuiltinShape,
+  pinLookInputSchema,
+  type PinLookInput,
+} from "@wadzzo/schemas/pin-look";
 import { checkLayer, LAYER_REF_SELECT } from "../../../shared/layers";
 import { collectGameInput } from "@wadzzo/schemas/collect-game";
 import { layerIdInput } from "@wadzzo/schemas/layer";
@@ -254,6 +266,81 @@ const MAP_PIN_SELECT = {
   },
 } as const;
 
+/** One brand, or the brands an admin has picked together. */
+const brandOrBrands = z.union([z.string(), z.array(z.string()).min(1).max(2000)]);
+
+/** Pin management's lists: left out = the caller's own brand. */
+const ListedBrandsInput = z.object({
+  creatorIds: z.array(z.string()).min(1).max(2000).optional(),
+});
+
+/** Who may collect, for a pin made for several brands: a paid tier belongs to one brand. */
+const sharedTier = z
+  .enum(["public", "private"], { message: "A membership tier belongs to one brand" })
+  .optional();
+
+/** A brand's own pin shape can't be used for other brands. */
+function assertSharedLook(look: PinLookInput | null | undefined) {
+  if (look?.shape && !isBuiltinShape(look.shape))
+    throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+      message: "That pin shape belongs to one brand. Choose a built-in shape for several brands.",
+    });
+}
+
+/** The row of a pin an admin makes for a brand: approved straight away. */
+function adminPinData(
+  brand: { id: string; platformId: string },
+  input: Omit<z.infer<typeof createAdminPinFormSchema>, "creatorId" | "layerId">,
+  made: {
+    optimizedImage: string | null;
+    look: Awaited<ReturnType<typeof lookColumnsFor>>;
+    layerId: string | null;
+  },
+) {
+  const { tier, token } = input;
+  let tierId: number | undefined;
+  let privacy: ItemPrivacy = ItemPrivacy.PUBLIC;
+  if (tier === "private") privacy = ItemPrivacy.PRIVATE;
+  else if (tier && tier !== "public") {
+    tierId = Number(tier);
+    privacy = ItemPrivacy.TIER;
+  }
+  const pageAsset = token === PAGE_ASSET_NUM;
+
+  const locations = Array.from({ length: input.pinNumber }).map(() => {
+    const loc = getLocationInLatLngRad(input.lat, input.lng, input.radius);
+    return { autoCollect: input.autoCollect, latitude: loc.latitude, longitude: loc.longitude };
+  });
+
+  return {
+    creatorId: brand.id,
+    platformId: brand.platformId,
+    ...(made.look ? lookData(made.look) : {}),
+    endDate: input.endDate,
+    startDate: input.startDate,
+    title: input.title,
+    description: input.description,
+    assetId: pageAsset ? undefined : token,
+    pageAsset,
+    limit: input.pinCollectionLimit,
+    image: input.image,
+    optimizedImage: made.optimizedImage,
+    link: input.url,
+    latitude: input.lat,
+    longitude: input.lng,
+    radius: input.radius,
+    locations: { createMany: { data: locations } },
+    subscriptionId: tierId,
+    privacy,
+    remaining: input.pinCollectionLimit,
+    multiPin: input.multiPin,
+    collectGame: input.collectGame ?? null,
+    approved: true,
+    layerId: made.layerId,
+    type: input.type,
+  };
+}
+
 export const pinRouter = createTRPCRouter({
   // ─── Hotspot mutations ───────────────────────────────────────────────────────
   //
@@ -306,6 +393,53 @@ export const pinRouter = createTRPCRouter({
       }
     }),
 
+  /** The same hotspot for each of several brands, as `createForBrands` does for a pin. */
+  createHotspotForBrands: adminProcedure
+    .input(
+      createHotspotFormSchema
+        .omit({ token: true, layerId: true })
+        .extend({ creatorIds: z.array(z.string()).min(1), tier: sharedTier }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const brands = await brandsForChange(ctx, input.creatorIds);
+      if (input.hotspotEndDate <= input.hotspotStartDate)
+        throw new AppError(ErrorCodes.VALIDATION_FAILED, {
+          message: "The hotspot must end after it starts",
+        });
+      assertSharedLook(input.look);
+      const look = await lookColumnsFor(ctx.db, brands[0]!.id, input.look);
+      await ctx.db.$transaction(
+        async (tx) => {
+          for (const { id: creatorId } of brands)
+            // The service only reads and writes rows, so it works the same inside a transaction.
+            await hotspots(tx as unknown as Db).create(creatorId, {
+              title: input.title,
+              description: input.description,
+              image: input.image ?? undefined,
+              url: input.url ?? undefined,
+              type: input.type,
+              dropEveryDays: input.dropEveryDays,
+              pinDurationDays: input.pinDurationDays,
+              hotspotStartDate: input.hotspotStartDate.toISOString(),
+              hotspotEndDate: input.hotspotEndDate.toISOString(),
+              pinNumber: input.pinNumber,
+              pinCollectionLimit: input.pinCollectionLimit,
+              autoCollect: input.autoCollect,
+              multiPin: input.multiPin,
+              collectGame: input.collectGame,
+              hotspotShape: input.hotspotShape,
+              geoJson: input.geoJson,
+              tier: input.tier,
+              creatorId,
+              look,
+              layerId: null,
+            });
+        },
+        { timeout: 60_000 },
+      );
+      return { created: brands.length };
+    }),
+
   myHotspots: creatorProcedure.query(async ({ ctx }) => {
     return ctx.db.hotspot.findMany({
       where: { creatorId: ctx.session.user.id, hidden: false },
@@ -330,11 +464,11 @@ export const pinRouter = createTRPCRouter({
   }),
 
   getCreatorHotspots: adminProcedure
-    .input(z.object({ creatorId: z.string() }))
+    .input(z.object({ creatorId: brandOrBrands }))
     .query(async ({ ctx, input }) => {
-      await assertCreatorInScope(ctx, input.creatorId);
+      const brands = await assertCreatorsInScope(ctx, [input.creatorId].flat());
       return ctx.db.hotspot.findMany({
-        where: { creatorId: input.creatorId, hidden: false },
+        where: { creatorId: { in: brands.map((b) => b.id) }, hidden: false },
         select: {
           id: true,
           creatorId: true,
@@ -355,7 +489,7 @@ export const pinRouter = createTRPCRouter({
       });
     }),
 
-  getHotspot: creatorProcedure
+  getHotspot: protectedProcedure
     .input(z.object({ hotspotId: z.string() }))
     .query(async ({ ctx, input }) => {
       const admin = await checkIsAdmin(ctx);
@@ -660,7 +794,7 @@ export const pinRouter = createTRPCRouter({
   createForAdminPin: adminProcedure
     .input(createAdminPinFormSchema)
     .mutation(async ({ ctx, input }) => {
-      const { pinNumber, pinCollectionLimit, token, tier, multiPin, creatorId } = input;
+      const { creatorId } = input;
 
       const creator = await ctx.db.creator.findUnique({
         where: { id: creatorId },
@@ -672,67 +806,55 @@ export const pinRouter = createTRPCRouter({
       assertInPlatformScope(ctx, creator.platformId);
       const layerId = await checkLayer(ctx.db, creatorId, input.layerId);
 
-      let tierId: number | undefined;
-      let privacy: ItemPrivacy = ItemPrivacy.PUBLIC;
-      if (!tier || tier === "public") privacy = ItemPrivacy.PUBLIC;
-      else if (tier === "private") privacy = ItemPrivacy.PRIVATE;
-      else {
-        tierId = Number(tier);
-        privacy = ItemPrivacy.TIER;
-      }
-
-      let assetId = token;
-      let pageAsset = false;
-      if (token === PAGE_ASSET_NUM) {
-        assetId = undefined;
-        pageAsset = true;
-      }
-
-      const locations = Array.from({ length: pinNumber }).map(() => {
-        const loc = getLocationInLatLngRad(input.lat, input.lng, input.radius);
-        return {
-          autoCollect: input.autoCollect,
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-        };
-      });
-
       const optimizedImage = input.image
         ? await createOptimizedImage(input.image).catch(() => null)
         : null;
-
       const look = await lookColumnsFor(ctx.db, creatorId, input.look);
       const locationGroup = await ctx.db.locationGroup.create({
-        data: {
-          creatorId,
-          platformId: creator.platformId,
-          ...(look ? lookData(look) : {}),
-          endDate: input.endDate,
-          startDate: input.startDate,
-          title: input.title,
-          description: input.description,
-          assetId,
-          pageAsset,
-          limit: pinCollectionLimit,
-          image: input.image,
+        data: adminPinData({ id: creatorId, platformId: creator.platformId }, input, {
           optimizedImage,
-          link: input.url,
-          latitude: input.lat,
-          longitude: input.lng,
-          radius: input.radius,
-          locations: { createMany: { data: locations } },
-          subscriptionId: tierId,
-          privacy,
-          remaining: pinCollectionLimit,
-          multiPin,
-          collectGame: input.collectGame ?? null,
-          approved: true,
+          look,
           layerId: layerId ?? null,
-          type: input.type,
-        },
+        }),
       });
       await attachTags(ctx.db, locationGroup.id, input.tags);
       return locationGroup;
+    }),
+
+  /**
+   * The same pin for each of several brands (an admin with more than one picked): one copy per
+   * brand, all of them or none. Only what every brand has: no token, paid tier, layer or a
+   * brand's own shape.
+   */
+  createForBrands: adminProcedure
+    .input(
+      createAdminPinFormSchema
+        .omit({ creatorId: true, token: true, tokenAmount: true, layerId: true })
+        .extend({ creatorIds: z.array(z.string()).min(1), tier: sharedTier }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const brands = await brandsForChange(ctx, input.creatorIds);
+      assertSharedLook(input.look);
+      const optimizedImage = input.image
+        ? await createOptimizedImage(input.image).catch(() => null)
+        : null;
+      const look = await lookColumnsFor(ctx.db, brands[0]!.id, input.look);
+      await ctx.db.$transaction(
+        async (tx) => {
+          for (const brand of brands) {
+            const group = await tx.locationGroup.create({
+              data: {
+                ...adminPinData(brand, input, { optimizedImage, look, layerId: null }),
+                platformId: brand.platformId,
+              },
+              select: { id: true },
+            });
+            await attachTags(tx, group.id, input.tags);
+          }
+        },
+        { timeout: 60_000 },
+      );
+      return { created: brands.length };
     }),
 
   getPin: creatorProcedure.input(z.string()).query(async ({ ctx, input }) => {
@@ -814,7 +936,7 @@ export const pinRouter = createTRPCRouter({
   }),
 
   /** One of the brand's own pins, shaped for the edit page. Admins can view and edit any creator's pin. */
-  myPinForEdit: creatorProcedure.input(z.string()).query(async ({ ctx, input }) => {
+  myPinForEdit: protectedProcedure.input(z.string()).query(async ({ ctx, input }) => {
     const admin = await checkIsAdmin(ctx);
     const pin = await ctx.db.location.findFirst({
       where: {
@@ -978,10 +1100,10 @@ export const pinRouter = createTRPCRouter({
     }),
 
   getCreatorPins: adminProcedure
-    .input(z.object({ creator_id: z.string(), showExpired: z.boolean().optional() }))
+    .input(z.object({ creator_id: brandOrBrands, showExpired: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {
-      const { showExpired = false, creator_id } = input;
-      await assertCreatorInScope(ctx, creator_id);
+      const { showExpired = false } = input;
+      const brands = await assertCreatorsInScope(ctx, [input.creator_id].flat());
       const dateCondition = showExpired
         ? { endDate: { lte: new Date() } }
         : { endDate: { gte: new Date() } };
@@ -989,7 +1111,7 @@ export const pinRouter = createTRPCRouter({
       return ctx.db.location.findMany({
         where: {
           locationGroup: {
-            creatorId: creator_id,
+            creatorId: { in: brands.map((b) => b.id) },
             ...dateCondition,
             OR: [{ approved: true }, { approved: null }],
           },
@@ -2080,22 +2202,25 @@ export const pinRouter = createTRPCRouter({
       };
     }),
 
-  getSummary: protectedProcedure.query(async ({ ctx }) => {
-    const creatorId = ctx.session.user.id;
-    const [general, landmark, event, hotspot] = await Promise.all([
-      ctx.db.locationGroup.count({
-        where: { creatorId, hidden: false, hotspotId: null, type: PinType.OTHER },
-      }),
-      ctx.db.locationGroup.count({
-        where: { creatorId, hidden: false, hotspotId: null, type: PinType.LANDMARK },
-      }),
-      ctx.db.locationGroup.count({
-        where: { creatorId, hidden: false, hotspotId: null, type: PinType.EVENT },
-      }),
-      ctx.db.hotspot.count({ where: { creatorId, hidden: false } }),
-    ]);
-    return { general, landmark, event, hotspot };
-  }),
+  /** Counts for Pin management: the caller's own, or the brands an admin has picked. */
+  getSummary: protectedProcedure
+    .input(ListedBrandsInput.optional())
+    .query(async ({ ctx, input }) => {
+      const creatorId = await listedBrands(ctx, input?.creatorIds);
+      const [general, landmark, event, hotspot] = await Promise.all([
+        ctx.db.locationGroup.count({
+          where: { creatorId, hidden: false, hotspotId: null, type: PinType.OTHER },
+        }),
+        ctx.db.locationGroup.count({
+          where: { creatorId, hidden: false, hotspotId: null, type: PinType.LANDMARK },
+        }),
+        ctx.db.locationGroup.count({
+          where: { creatorId, hidden: false, hotspotId: null, type: PinType.EVENT },
+        }),
+        ctx.db.hotspot.count({ where: { creatorId, hidden: false } }),
+      ]);
+      return { general, landmark, event, hotspot };
+    }),
 
   getRedeemSummary: protectedProcedure.query(async ({ ctx }) => {
     const creatorId = ctx.session.user.id;
@@ -2127,7 +2252,7 @@ export const pinRouter = createTRPCRouter({
 
   getLocationGroups: protectedProcedure
     .input(
-      z.object({
+      ListedBrandsInput.extend({
         type: z.enum(["general", "landmark", "event"]),
         search: z.string().optional(),
         cursor: z.string().optional(),
@@ -2143,7 +2268,7 @@ export const pinRouter = createTRPCRouter({
 
       const groups = await ctx.db.locationGroup.findMany({
         where: {
-          creatorId: ctx.session.user.id,
+          creatorId: await listedBrands(ctx, input.creatorIds),
           hidden: false,
           hotspotId: null,
           type: pinTypeMap[input.type],
@@ -2156,6 +2281,7 @@ export const pinRouter = createTRPCRouter({
           },
           // the map layer (docs/layers), shown as a tag
           layer: { select: LAYER_REF_SELECT },
+          creator: { select: { name: true } },
         },
         orderBy: { createdAt: "desc" },
         take: input.limit + 1,
@@ -2291,7 +2417,7 @@ export const pinRouter = createTRPCRouter({
 
   getHotspots: protectedProcedure
     .input(
-      z.object({
+      ListedBrandsInput.extend({
         search: z.string().optional(),
         cursor: z.string().optional(),
         limit: z.number().min(1).max(100).default(20),
@@ -2300,7 +2426,7 @@ export const pinRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const hotspots = await ctx.db.hotspot.findMany({
         where: {
-          creatorId: ctx.session.user.id,
+          creatorId: await listedBrands(ctx, input.creatorIds),
           hidden: false,
           // A hotspot is named after its drops, so search their titles.
           ...(input.search
@@ -2316,6 +2442,7 @@ export const pinRouter = createTRPCRouter({
         select: {
           id: true,
           creatorId: true,
+          creator: { select: { name: true } },
           isActive: true,
           dropEveryDays: true,
           pinDurationDays: true,
@@ -2426,7 +2553,7 @@ export const pinRouter = createTRPCRouter({
    * Only the pin's id goes into the code — see `~/lib/qr-generator` for what the
    * fan's side does with it and why the code is deliberately static.
    */
-  generatePinQR: creatorProcedure
+  generatePinQR: protectedProcedure
     .input(
       z.object({
         locationId: z.string().min(1),
@@ -2524,7 +2651,7 @@ export const pinRouter = createTRPCRouter({
    * is one base64 image per pin — past this the brand should be using the
    * hotspot page rather than a single drop.
    */
-  generateDropQRs: creatorProcedure
+  generateDropQRs: protectedProcedure
     .input(
       z.object({
         locationGroupId: z.string().min(1),

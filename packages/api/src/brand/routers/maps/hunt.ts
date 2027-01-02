@@ -3,7 +3,7 @@ import { z } from "zod";
 import { assertInPlatformScope, logAudit, platformScope } from "@wadzzo/platform/server";
 import { saveHuntSchema, HUNT_STATUSES, MAX_HUNT_SPOTS } from "@wadzzo/schemas/hunt";
 
-import { assertOwnerOrAdmin, resolveActingBrand } from "../../access";
+import { assertOwnerOrAdmin, listedBrands, resolveActingBrand } from "../../access";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
 
 import { engineSession, mayUseEngine } from "../../assistant/run";
@@ -69,11 +69,18 @@ export const huntRouter = createTRPCRouter({
       z
         .object({
           creatorId: z.string().optional(),
+          /** Several brands' hunts together (an admin with more than one picked). */
+          creatorIds: z.array(z.string()).min(1).max(2000).optional(),
           status: z.enum(HUNT_STATUSES).optional(),
         })
         .optional(),
     )
     .query(async ({ ctx, input }) => {
+      if (input?.creatorIds)
+        return hunts(ctx.db).list(
+          { creatorId: await listedBrands(ctx, input.creatorIds), status: input.status },
+          input.creatorIds.length,
+        );
       const { creatorId } = await resolveActingBrand(ctx, input?.creatorId);
       return hunts(ctx.db).list({ creatorId, status: input?.status });
     }),

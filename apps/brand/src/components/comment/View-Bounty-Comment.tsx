@@ -1,5 +1,5 @@
+import { useActorId } from "~/utils/admin-brand";
 import { formatPostCreatedAt } from "~/utils/format-date";
-import { useSession } from "next-auth/react";
 import React, { useState } from "react";
 import { api } from "~/utils/api";
 import { type BountyComment } from "@wadzzo/db";
@@ -107,7 +107,7 @@ function CommentContextMenu({
   bountyCommentId: number;
   setIsDeleting: (value: boolean) => void;
 }) {
-  const { data } = useSession();
+  const me = useActorId();
   const deletePost = api.bounty.Bounty.deleteBountyComment.useMutation();
 
   const handleDelete = () => {
@@ -123,7 +123,7 @@ function CommentContextMenu({
     });
   };
 
-  if (data?.user?.id === commentatorId) {
+  if (me === commentatorId) {
     return (
       <div>
         <ContextMenu

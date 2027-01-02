@@ -43,6 +43,7 @@ import type { UploadEndpoint } from "@wadzzo/storage";
 import { Field, FormPage, FormSection } from "~/ui/form-page";
 import { Dropzone } from "~/ui/upload/dropzone";
 import { toastFormErrors } from "~/utils/form-errors";
+import { useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 
 type PostForm = z.infer<typeof PostSchema>;
@@ -79,6 +80,7 @@ const MEDIA_KINDS: {
  * live preview of the post beside the form on desktop.
  */
 export default function NewPostPage() {
+  const to = useHref();
   const router = useRouter();
   const creator = api.fan.creator.meCreator.useQuery();
   const tiers = api.fan.member.getAllMembership.useQuery({});
@@ -100,7 +102,7 @@ export default function NewPostPage() {
   const create = api.fan.post.create.useMutation({
     onSuccess: (post) => {
       toast.success("Post published");
-      router.push(`/posts/${post.id}`);
+      router.push(to(`/posts/${post.id}`));
     },
     onError: (e) => toast.error(e.message),
   });
@@ -132,7 +134,7 @@ export default function NewPostPage() {
 
   const actions = (
     <>
-      <Button type="button" variant="ghost" onClick={() => router.push("/posts")}>
+      <Button type="button" variant="ghost" onClick={() => router.push(to("/posts"))}>
         Cancel
       </Button>
       <Button type="submit" disabled={create.isPending || uploading}>
@@ -146,7 +148,7 @@ export default function NewPostPage() {
     <FormPage
       title="New post"
       description="Share news, media and perks with your followers — publicly or only for a membership tier."
-      back={{ href: "/posts", label: "Posts" }}
+      back={{ href: to("/posts"), label: "Posts" }}
       onSubmit={(e) => void onSubmit(e)}
       actions={actions}
       aside={

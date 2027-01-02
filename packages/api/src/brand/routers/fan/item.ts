@@ -5,6 +5,8 @@ import {
   cancelCreateItem,
   confirmCreateItem,
   createItem,
+  createItemPaidByPlatform,
+  platformPayer,
   quoteCreateItem,
 } from "../../server/stellar/creator-items";
 import { AppError, ErrorCodes } from "@wadzzo/errors";
@@ -21,11 +23,19 @@ export const itemRouter = createTRPCRouter({
         limit: z.number().int().positive().nullable(),
       }),
     )
-    .query(({ ctx, input }) => quoteCreateItem(ctx.db, ctx.session.user.id, input)),
+    .query(({ ctx, input }) =>
+      quoteCreateItem(ctx.db, ctx.session.user.id, input, ctx.acting ? platformPayer() : undefined),
+    ),
 
-  create: creatorProcedure
-    .input(createInput)
-    .mutation(async ({ ctx, input }) => createItem(ctx, await checkedItem(ctx, input))),
+  create: creatorProcedure.input(createInput).mutation(async ({ ctx, input }) => {
+    const item = await checkedItem(ctx, input);
+    // An admin's page acting for the brand: the platform pays, there is nothing to sign.
+    if (ctx.acting?.actorId) {
+      const made = await createItemPaidByPlatform(ctx, item, { actorId: ctx.acting.actorId });
+      return { assetId: made.assetId, txId: null, xdr: null };
+    }
+    return createItem(ctx, item);
+  }),
 
   confirm: creatorProcedure
     .input(z.object({ txId: z.string() }))

@@ -23,6 +23,7 @@ import { ErrorState } from "@wadzzo/ui/poster/error-state";
 import { PageBody, PageHeader } from "@wadzzo/ui/poster/page-header";
 import { Skeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Spinner } from "@wadzzo/ui/patterns/spinner";
+import { useHref, useInAdmin } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 
 import { bountyStatus } from "./bounty-status";
@@ -38,6 +39,7 @@ const SORTS: { value: sortOptionEnum; label: string }[] = [
 
 /** Bounties: the brand's own tasks — status, entries and winners at a glance. */
 export default function BountiesPage() {
+  const to = useHref();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<sortOptionEnum>(sortOptionEnum.DATE_DESC);
   const debounced = useDebounce(search.trim(), 400);
@@ -48,9 +50,11 @@ export default function BountiesPage() {
   );
   const items = bounties.data?.pages.flatMap((p) => p.bounties) ?? [];
 
-  const newBounty = (
+  // A bounty's prize comes from the brand's wallet, so only the brand makes one.
+  const inAdmin = useInAdmin();
+  const newBounty = inAdmin ? undefined : (
     <Button asChild>
-      <Link href="/bounties/new">
+      <Link href={to("/bounties/new")}>
         <Plus /> New bounty
       </Link>
     </Button>
@@ -153,12 +157,13 @@ export default function BountiesPage() {
 }
 
 export function BountyCard({ bounty: b }: { bounty: Bounty }) {
+  const to = useHref();
   const { label, tone } = bountyStatus(b);
   const summary = htmlToText(b.description);
 
   return (
     <Link
-      href={`/bounties/${b.id}`}
+      href={to(`/bounties/${b.id}`)}
       className="group bg-card focus-visible:outline-primary border-foreground/10 flex h-full flex-col overflow-hidden rounded-[1.4rem] border-2 transition-shadow hover:shadow-md focus-visible:outline-2"
     >
       <div className="bg-surface-2 relative aspect-[2/1] w-full overflow-hidden">

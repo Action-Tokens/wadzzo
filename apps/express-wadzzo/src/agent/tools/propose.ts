@@ -217,7 +217,7 @@ export const proposeTools = [
         radius: a.radiusMetres ?? 2,
         collectionLimit: a.collectionLimit ?? UNLIMITED_COLLECTIONS,
         grouping: a.grouping ?? "per-location",
-        look: await pinLookFor(run.brand.creatorId, a.shape),
+        look: await pinLookFor(run.brand.creatorId, a.shape, !run.several),
       };
       const skipped = keyed.length - items.length;
       const summary = `Create ${plural(items.length, "pin")} from “${set.title}”${skipped ? ` (skipping ${skipped} already pinned)` : ""}`;
@@ -254,6 +254,7 @@ export const proposeTools = [
         ? "Preparing the deletion for your review…"
         : "Preparing the changes for your review…",
     run: async (a, run) => {
+      run.oneBrandOnly("Changing or deleting pins");
       const pins = await pinsFrom(run, a);
       if (a.mode === "delete") {
         const summary = `Delete ${plural(pins.length, "pin")}`;
@@ -310,6 +311,7 @@ export const proposeTools = [
         : "Preparing the hotspot change for your review…",
     run: async (a, run) => {
       if (a.mode !== "create") {
+        run.oneBrandOnly("Changing a hotspot");
         if (!a.hotspotId) throw new Error("hotspotId is required. Use find_hotspots.");
         const hotspot = await ownHotspot(run, a.hotspotId);
         if (a.mode === "update") {
@@ -320,7 +322,7 @@ export const proposeTools = [
           if (a.pinDurationDays) changes.pinDurationDays = a.pinDurationDays;
           if (a.autoCollect !== undefined) changes.autoCollect = a.autoCollect;
           Object.assign(changes, gameChanges(a.game, a.autoCollect));
-          const look = await pinLookFor(run.brand.creatorId, a.shape);
+          const look = await pinLookFor(run.brand.creatorId, a.shape, !run.several);
           if (look) changes.look = look;
           if (Object.keys(changes).length === 0) throw new Error("No changes given.");
           const summary = `Change ${changedWords(changes)} on hotspot “${hotspot.title}”`;
@@ -364,7 +366,7 @@ export const proposeTools = [
         autoCollect:
           a.autoCollect ?? (collectGame ? false : (run.brand.habits?.autoCollect ?? false)),
         ...(collectGame && { collectGame }),
-        look: await pinLookFor(run.brand.creatorId, a.shape),
+        look: await pinLookFor(run.brand.creatorId, a.shape, !run.several),
       };
       const summary = `Create hotspot “${a.title}” (${hotspot.radiusMetres} m), dropping every ${plural(hotspot.dropEveryDays, "day")}`;
       run.propose({ type: "create_hotspot", hotspot }, summary);
@@ -482,6 +484,7 @@ export const proposeTools = [
         : "Preparing the event change for your review…",
     run: async (a, run) => {
       if (a.mode !== "create") {
+        run.oneBrandOnly("Changing an event");
         if (!a.eventId) throw new Error("eventId is required. Use find_events.");
         const event = await ownRow("event", run, a.eventId);
         if (a.mode === "delete") {
@@ -558,6 +561,7 @@ export const proposeTools = [
         throw new Error("A button label needs ctaUrl (the link it opens).");
       const expiresAt = a.expiresAt ? parseDate(a.expiresAt, "expiresAt").toISOString() : undefined;
       if (a.mode !== "create") {
+        run.oneBrandOnly("Changing an announcement");
         if (!a.announcementId)
           throw new Error("announcementId is required. Use find_announcements.");
         const announcement = await ownRow("announcement", run, a.announcementId);

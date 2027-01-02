@@ -57,14 +57,43 @@ export function brandEntryFor(applies: boolean, c: BrandRecord): BrandEntry | nu
   return c.aprovalSend ? "pending" : "finish";
 }
 
-/** Returns the navigation groups appropriate for the user's role. */
+/** The portal's two sides. Each has its own menu; neither shows the other's buttons. */
+export type PortalView = "creator" | "admin";
+
+/** Pages both views share: they stay in the view you came from. */
+const SHARED_PAGES = ["/settings"];
+
+const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
+
+export const isSharedPage = (pathname: string) => SHARED_PAGES.some((p) => under(pathname, p));
+
+/**
+ * Which view a page is shown in. It follows the page, so links, reloads and Back agree with the
+ * menu; `last` (the view before this page) decides on shared pages. Only an admin with an
+ * approved brand has both views.
+ */
+export function portalView({
+  pathname,
+  isAdmin,
+  isApprovedCreator,
+  last,
+}: PortalAccessState & { pathname: string; last: PortalView | null }): PortalView {
+  if (!isAdmin) return "creator";
+  if (!isApprovedCreator) return "admin";
+  if (isSharedPage(pathname)) return last ?? "creator";
+  return under(pathname, "/admin") ? "admin" : "creator";
+}
+
+/** Returns the navigation groups of one view, as this user may see them. */
 export function getVisibleNavGroups({
+  view,
   isAdmin,
   isApprovedCreator,
   navPermission,
   isSuperAdmin = false,
   brandEntry = null,
 }: {
+  view: PortalView;
   isAdmin: boolean;
   isApprovedCreator: boolean;
   navPermission: boolean;
@@ -73,17 +102,13 @@ export function getVisibleNavGroups({
   /** a Wadzzo (root-platform) admin: also sees platform management */
   isSuperAdmin?: boolean;
 }): NavGroup[] {
+  if (isAdmin && view === "admin")
+    return [
+      ...(!isApprovedCreator && brandEntry ? [brandEntryGroup(brandEntry)] : []),
+      ...adminNavFor(isSuperAdmin),
+    ];
   const allowed = (i: NavItem) => !i.gated || navPermission;
-  // If user is an admin without an approved creator profile, hide brand nav
-  const showBrandNav = isApprovedCreator || !isAdmin;
-
-  const brandGroups = showBrandNav
-    ? BRAND_NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length)
-    : [];
-
-  return [
-    ...brandGroups,
-    ...(isAdmin && !isApprovedCreator && brandEntry ? [brandEntryGroup(brandEntry)] : []),
-    ...(isAdmin ? [adminNavFor(isSuperAdmin)] : []),
-  ];
+  return BRAND_NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter(
+    (g) => g.items.length,
+  );
 }

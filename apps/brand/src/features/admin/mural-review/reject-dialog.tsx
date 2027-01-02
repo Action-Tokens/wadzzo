@@ -16,6 +16,8 @@ import { Button } from "@wadzzo/ui/poster/button";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { api } from "~/utils/api";
 
+import { useMuralAdmin } from "./use-murals";
+
 import { plural } from "./model";
 
 type Reason = "NOT_A_MURAL" | "FRAUD";
@@ -59,10 +61,14 @@ export function RejectDialog({
   // The parent keys this per selection, so each open starts on the safe reason.
   const [reason, setReason] = useState<Reason>("NOT_A_MURAL");
 
+  // Fraud takes fans' coins back, so brands aren't offered it.
+  const admin = useMuralAdmin();
+  const options = admin ? OPTIONS : OPTIONS.filter((o) => o.value !== "FRAUD");
+
   const preview = api.admin.murals.revokePreview.useQuery(
     { ids: ids ?? [] },
     {
-      enabled: Boolean(ids?.length) && reason === "FRAUD",
+      enabled: admin && Boolean(ids?.length) && reason === "FRAUD",
       refetchOnWindowFocus: false,
     },
   );
@@ -81,7 +87,7 @@ export function RejectDialog({
         </AlertDialogHeader>
 
         <div role="radiogroup" aria-label="Reason" className="space-y-2">
-          {OPTIONS.map((o) => {
+          {options.map((o) => {
             const on = reason === o.value;
             return (
               <button

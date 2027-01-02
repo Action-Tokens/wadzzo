@@ -98,7 +98,7 @@ export default function EventFinderPage() {
     <PageBody wide>
       <PageHeader
         eyebrow="Admin"
-        title="Event finder"
+        title="Auto event pins"
         description="Every day, finds upcoming events in an area and drops live event pins for a brand, exactly at each venue. The same event is never pinned twice."
         actions={
           <div className="flex flex-col gap-2 sm:flex-row">

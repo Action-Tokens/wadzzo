@@ -30,9 +30,9 @@ import type {
 } from "@wadzzo/agent-contract";
 import { jobQueue } from "../lib/jobs";
 import { cancelJob } from "@wadzzo/jobs";
-import { ActionEditsInput, executeAction } from "../server/agent/actions";
+import { ActionEditsInput, executeAction, executeForBrands } from "../server/agent/actions";
 import { withAiJob } from "../server/ai/run-ai";
-import { resolveActingBrand } from "../access";
+import { brandsForChange, resolveActingBrand, resolveActingBrands } from "../access";
 import { getHomeArea } from "../server/home-area";
 
 import { createTRPCRouter, protectedProcedure } from "../trpc";
@@ -44,8 +44,15 @@ type Ctx = Parameters<typeof resolveActingBrand>[0];
 /** The brand to act for; omitted means the caller's own brand. */
 const BrandInput = z.object({ creatorId: z.string().optional() });
 
+/**
+ * Every brand an admin has picked, when it is more than one (`creatorId` is the first: the
+ * conversation is kept with it). Left out for one brand.
+ */
+const brandIdsInput = z.array(z.string()).min(2).max(2000).optional();
+
 /** Where the brand is when they ask: the answer works for this page and layer. */
 const RunInput = BrandInput.extend({
+  brandIds: brandIdsInput,
   timeZone: z.string().max(60).optional(),
   /** The portal page the person is on (pathname), so the assistant knows where they are. */
   page: z.string().max(200).optional(),
@@ -61,6 +68,22 @@ async function runPayload(
   input: z.infer<typeof RunInput>,
   ai: AgentRunPayload["ai"],
 ): Promise<AgentRunPayload> {
+  if (input.brandIds) {
+    const others = await resolveActingBrands(ctx, input.brandIds);
+    return {
+      conversationId,
+      creatorId: brand.creatorId,
+      platformId: brand.platformId,
+      brandIds: [...new Set([brand.creatorId, ...others.map((b) => b.id)])],
+      timeZone: input.timeZone,
+      page: input.page,
+      // A layer and the portal functions belong to one brand.
+      layerId: null,
+      engine: false,
+      admin: true,
+      ai,
+    };
+  }
   return {
     conversationId,
     creatorId: brand.creatorId,
@@ -97,6 +120,16 @@ async function logForBrand(
     targetPlatformId: brand.platformId,
     meta: { actionId, ...(result.id && { madeId: result.id }) },
   });
+}
+
+/** The brands a confirmed change is made for, each checked (not too many at once). */
+async function severalBrands(ctx: Ctx, brandIds: string[]) {
+  await resolveActingBrands(ctx, brandIds);
+  return (await brandsForChange(ctx, brandIds)).map((b) => ({
+    creatorId: b.id,
+    platformId: b.platformId,
+    name: b.name,
+  }));
 }
 
 const MESSAGES_PER_CONVERSATION = 200;
@@ -163,6 +196,7 @@ async function actionStates(ctx: Ctx, conversationId: string) {
         result: a.result as {
           message?: string;
           pinJobId?: string;
+          pinJobIds?: string[];
           id?: string;
           /** What the card held when confirmed (`edits`). */
           card?: { draft?: Record<string, unknown> };
@@ -454,10 +488,14 @@ export const agentRouter = createTRPCRouter({
         edits: ActionEditsInput.optional(),
         /** The map layer the brand is in (docs/layers); new drops go in it. */
         layerId: layerIdInput,
+        /** Make one for each of these brands (an admin with several picked). */
+        brandIds: brandIdsInput,
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const brand = await resolveActingBrand(ctx, input.creatorId);
+      // Checked before the proposal is claimed: every brand, or nothing happens.
+      const several = input.brandIds && (await severalBrands(ctx, input.brandIds));
       const action = await ctx.db.agentAction.findFirst({
         where: {
           id: input.actionId,
@@ -480,14 +518,20 @@ export const agentRouter = createTRPCRouter({
         });
 
       try {
-        const result = await executeAction(
-          ctx.db,
-          brand,
-          action.payload as unknown as ProposedAction,
-          input.edits,
-          input.layerId ?? null,
-          ctx,
-        );
+        const proposed = action.payload as unknown as ProposedAction;
+        const { made, ...result } = several
+          ? await executeForBrands(ctx.db, several, proposed, input.edits)
+          : {
+              ...(await executeAction(
+                ctx.db,
+                brand,
+                proposed,
+                input.edits,
+                input.layerId ?? null,
+                ctx,
+              )),
+              made: [brand],
+            };
         await ctx.db.agentAction.update({
           where: { id: action.id },
           // `card`: what the card held when confirmed, so it shows that after a reload.
@@ -499,13 +543,7 @@ export const agentRouter = createTRPCRouter({
             } as Prisma.InputJsonValue,
           },
         });
-        await logForBrand(
-          ctx,
-          brand,
-          action.id,
-          action.payload as unknown as ProposedAction,
-          result,
-        );
+        for (const b of made) await logForBrand(ctx, b, action.id, proposed, result);
         return { status: "done" as const, ...result };
       } catch (err) {
         const message = isKnownError(err)
@@ -601,12 +639,13 @@ export const agentRouter = createTRPCRouter({
       return { status: "cancelled" as const };
     }),
 
-  /** Progress of a bulk pin creation started by a confirmed proposal. */
+  /** Progress of a bulk pin creation started by a confirmed proposal (one job per brand). */
   pinJob: protectedProcedure
-    .input(z.object({ jobId: z.string() }))
+    .input(z.object({ jobId: z.union([z.string(), z.array(z.string()).min(1).max(50)]) }))
     .query(async ({ ctx, input }) => {
-      const job = await ctx.db.locationGroupJob.findUnique({
-        where: { id: input.jobId },
+      const ids = [...new Set([input.jobId].flat())];
+      const jobs = await ctx.db.locationGroupJob.findMany({
+        where: { id: { in: ids } },
         select: {
           id: true,
           creatorId: true,
@@ -618,29 +657,64 @@ export const agentRouter = createTRPCRouter({
           updatedAt: true,
         },
       });
-      if (!job || !(await mayActFor(ctx, job.creatorId)))
-        throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Job not found" });
-      const log = (Array.isArray(job.log) ? job.log : []) as {
-        title: string;
-        status: "ok" | "error";
-      }[];
-      // No progress for this long means the task server lost it (e.g. it restarted).
-      const stalled =
-        (job.status === "pending" || job.status === "processing") &&
-        Date.now() - job.updatedAt.getTime() > PIN_JOB_STALL_MS;
+      const owners = [...new Set(jobs.map((j) => j.creatorId))];
+      const allowed =
+        jobs.length === ids.length &&
+        (owners.length === 1
+          ? await mayActFor(ctx, owners[0]!)
+          : await resolveActingBrands(ctx, owners).then(
+              () => true,
+              () => false,
+            ));
+      if (!allowed) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, { message: "Job not found" });
+      const each = jobs.map(jobProgress);
+      const has = (status: (typeof each)[number]["status"]) =>
+        each.some((j) => j.status === status);
       return {
-        status: stalled
-          ? ("failed" as const)
-          : (job.status as "pending" | "processing" | "completed" | "failed"),
-        total: job.total,
-        completed: job.completed,
-        failed: log.filter((l) => l?.status === "error").map((l) => l.title),
-        error: stalled
-          ? "Pin creation stopped responding. The pins created so far are on the map; ask again for the rest."
-          : job.error,
+        status: has("processing")
+          ? ("processing" as const)
+          : has("pending")
+            ? ("pending" as const)
+            : has("failed")
+              ? ("failed" as const)
+              : ("completed" as const),
+        total: each.reduce((n, j) => n + j.total, 0),
+        completed: each.reduce((n, j) => n + j.completed, 0),
+        failed: each.flatMap((j) => j.failed),
+        error: each.find((j) => j.error)?.error ?? null,
       };
     }),
 });
+
+/** One bulk pin job, as the chat shows it. */
+function jobProgress(job: {
+  status: string;
+  total: number;
+  completed: number;
+  log: Prisma.JsonValue;
+  error: string | null;
+  updatedAt: Date;
+}) {
+  const log = (Array.isArray(job.log) ? job.log : []) as {
+    title: string;
+    status: "ok" | "error";
+  }[];
+  // No progress for this long means the task server lost it (e.g. it restarted).
+  const stalled =
+    (job.status === "pending" || job.status === "processing") &&
+    Date.now() - job.updatedAt.getTime() > PIN_JOB_STALL_MS;
+  return {
+    status: stalled
+      ? ("failed" as const)
+      : (job.status as "pending" | "processing" | "completed" | "failed"),
+    total: job.total,
+    completed: job.completed,
+    failed: log.filter((l) => l?.status === "error").map((l) => l.title),
+    error: stalled
+      ? "Pin creation stopped responding. The pins created so far are on the map; ask again for the rest."
+      : job.error,
+  };
+}
 
 /** Records the options picked on a question card, so it shows as answered. */
 async function markAnswered(

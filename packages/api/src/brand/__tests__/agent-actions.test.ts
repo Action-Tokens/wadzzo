@@ -22,8 +22,9 @@ vi.mock("../server/hotspots", () => ({ hotspots: () => hotspotClient }));
 
 type Exec = typeof Actions.executeAction;
 let executeAction: Exec;
+let executeForBrands: typeof Actions.executeForBrands;
 beforeAll(async () => {
-  ({ executeAction } = await import("../server/agent/actions"));
+  ({ executeAction, executeForBrands } = await import("../server/agent/actions"));
 });
 
 const BRAND = { creatorId: "BRAND_A", platformId: "clintoncounty" };
@@ -476,5 +477,55 @@ describe("events and announcements", () => {
     expect(db.creatorEvent.deleteMany).toHaveBeenCalledWith({
       where: { id: "ev_other", creatorId: "BRAND_A" },
     });
+  });
+});
+
+describe("for several brands at once", () => {
+  const brands = ["BRAND_A", "BRAND_B", "BRAND_C"].map((creatorId) => ({
+    creatorId,
+    platformId: "clintoncounty",
+    name: creatorId,
+  }));
+  const many = (action: Parameters<Exec>[2], edits?: Parameters<Exec>[3]) =>
+    executeForBrands(db as never, brands, action, edits);
+  const pins = { type: "create_pins" as const, items: [place("a")], defaults };
+
+  it("makes one copy per brand and keeps every pin job", async () => {
+    const r = await many(pins);
+    expect(db.locationGroupJob.create.mock.calls.map(([q]) => q.data.creatorId)).toEqual([
+      "BRAND_A",
+      "BRAND_B",
+      "BRAND_C",
+    ]);
+    expect(r.pinJobIds).toHaveLength(3);
+    expect(r.made).toHaveLength(3);
+    expect(r.message).toContain("each of 3 brands");
+  });
+
+  it("refuses to change what exists, and a shape of one brand, before making anything", async () => {
+    await expect(many({ type: "hide_pins", pins: [{ id: "p1", title: "x" }] })).rejects.toThrow(
+      /one brand only/,
+    );
+    await expect(many(pins, { defaults: { look: { shape: "shape_own" } } })).rejects.toThrow(
+      /belongs to one brand/,
+    );
+    expect(db.locationGroup.updateMany).not.toHaveBeenCalled();
+    expect(db.locationGroupJob.create).not.toHaveBeenCalled();
+  });
+
+  it("stops when the first one is refused, so the card can be fixed", async () => {
+    await expect(many(pins, { keep: [] })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  it("says which brand it didn't work for, and still makes the rest", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db.locationGroupJob.create
+      .mockResolvedValueOnce({ id: "1" })
+      .mockRejectedValueOnce(new Error("db"))
+      .mockResolvedValueOnce({ id: "3" });
+    const r = await many(pins);
+    expect(r.pinJobIds).toEqual(["1", "3"]);
+    expect(r.message).toContain("2 of 3 brands; it didn't work for BRAND_B");
+    quiet.mockRestore();
   });
 });

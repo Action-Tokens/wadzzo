@@ -9,11 +9,12 @@ import { AgentChat } from "~/features/agent/agent-chat";
 import { chatPlacement } from "~/features/agent/placement";
 import { isFullScreenRoute } from "~/features/maps/feature-flag";
 
-import { getPortalLandingRoute } from "./access-rules";
+import { ADMIN_HOME } from "./access-rules";
 import { AdminGate, CreatorGate, MapEditorGate, OnboardingGate, SignInScreen } from "./gates";
 import { MobileTabBar, MobileTopBar } from "./mobile-nav";
 import { PortalMark, Sidebar } from "./sidebar";
 import { usePortalAccess } from "./use-portal-access";
+import { usePortalView } from "./use-portal-view";
 import { UserMenu } from "./user-menu";
 
 const COLLAPSE_KEY = "wadzzo.sidebar.collapsed";
@@ -32,6 +33,7 @@ const UNGATED = ["/settings"];
 export function PortalShell({ children }: { children: ReactNode }) {
   const access = usePortalAccess();
   const pathname = usePathname() ?? "";
+  const view = usePortalView({ isAdmin: access.isAdmin, isApprovedCreator: access.approved });
   // The sidebar starts expanded on the server and first client render, then
   // takes the saved choice — read once storage is available.
   const collapsedSaved = useSyncExternalStore(
@@ -95,14 +97,13 @@ export function PortalShell({ children }: { children: ReactNode }) {
     <CreatorGate access={access}>{children}</CreatorGate>
   );
 
-  const homeHref = getPortalLandingRoute({
-    isAdmin: access.isAdmin,
-    isApprovedCreator: access.approved,
-  });
+  const homeHref = view === "admin" ? ADMIN_HOME : "/pins";
 
   return (
     <div className="bg-background flex min-h-dvh">
       <Sidebar
+        view={view}
+        homeHref={homeHref}
         collapsed={collapsed}
         onToggle={toggle}
         isAdmin={access.isAdmin}
@@ -113,8 +114,8 @@ export function PortalShell({ children }: { children: ReactNode }) {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileTopBar
+          view={view}
           homeHref={homeHref}
-          showBell={access.approved}
           isAdmin={access.isAdmin}
           navPermission={access.navPermission}
           isApprovedCreator={access.approved}
@@ -124,8 +125,11 @@ export function PortalShell({ children }: { children: ReactNode }) {
         <main className="min-w-0 flex-1">{page}</main>
       </div>
       {/* The brand assistant on every brand page; the map mounts its own (docs/assistant). */}
-      {access.approved && chatPlacement(pathname) === "page" && <AgentChat placement="page" />}
+      {access.approved && view === "creator" && chatPlacement(pathname) === "page" && (
+        <AgentChat placement="page" />
+      )}
       <MobileTabBar
+        view={view}
         isAdmin={access.isAdmin}
         navPermission={access.navPermission}
         isApprovedCreator={access.approved}

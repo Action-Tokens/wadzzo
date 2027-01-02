@@ -11,13 +11,14 @@ import { db } from "../../lib/db";
 import type { ReportBar, ReportStat } from "@wadzzo/agent-contract";
 import type { Run } from "../run";
 import { defineTool, plural } from "./define";
+import type { Owner } from "./scope";
 
 const FROM = Prisma.sql`"LocationConsumer" c
   JOIN "Location" l ON l.id = c."locationId"
   JOIN "LocationGroup" g ON g.id = l."locationGroupId"`;
 
-function where(creatorId: string, since: Date | null, until: Date | null, pinIds: string[] | null) {
-  return Prisma.sql`c.hidden = false AND l.hidden = false AND g.hidden = false AND g."creatorId" = ${creatorId}
+function where(owner: Owner, since: Date | null, until: Date | null, pinIds: string[] | null) {
+  return Prisma.sql`c.hidden = false AND l.hidden = false AND g.hidden = false AND g."creatorId" IN (${Prisma.join([owner].flat())})
       ${since ? Prisma.sql`AND c."createdAt" >= ${since}` : Prisma.empty}
       ${until ? Prisma.sql`AND c."createdAt" < ${until}` : Prisma.empty}
       ${pinIds ? Prisma.sql`AND g.id IN (${Prisma.join(pinIds)})` : Prisma.empty}`;
@@ -26,7 +27,7 @@ function where(creatorId: string, since: Date | null, until: Date | null, pinIds
 type Totals = { collections: number; collectors: number; redeemed: number };
 
 async function totals(
-  creatorId: string,
+  owner: Owner,
   since: Date | null,
   until: Date | null,
   pinIds: string[] | null,
@@ -34,7 +35,7 @@ async function totals(
   const [row] = await db.$queryRaw<Totals[]>`
       SELECT COUNT(*)::int AS collections, COUNT(DISTINCT c."userId")::int AS collectors,
              COUNT(*) FILTER (WHERE c."isRedeemed")::int AS redeemed
-      FROM ${FROM} WHERE ${where(creatorId, since, until, pinIds)}`;
+      FROM ${FROM} WHERE ${where(owner, since, until, pinIds)}`;
   return row ?? { collections: 0, collectors: 0, redeemed: 0 };
 }
 
@@ -72,35 +73,42 @@ export const analyticsTools = [
     name: "collection_report",
     description:
       "Collection numbers for the brand's pins: totals (collections, unique collectors, redeemed, vs the previous period) " +
-      "and a breakdown by day, week, pin or pin type. Returns a ref to show as a report card.",
-    schema: z.object({ ...scopeFields, by: z.enum(["day", "week", "pin", "type"]).default("day") }),
+      "and a breakdown by day, week, pin, pin type, or brand (a chat for several brands). Returns a ref to show as a report card.",
+    schema: z.object({
+      ...scopeFields,
+      by: z.enum(["day", "week", "pin", "type", "brand"]).default("day"),
+    }),
     label: (a) => `Crunching collection numbers${a.days ? ` for the last ${a.days} days` : ""}…`,
     run: async (a, run) => {
-      const creatorId = run.brand.creatorId;
+      const owner = run.owner;
       const pinIds = pinScope(run, a);
       const now = new Date();
       const since = a.days ? new Date(now.getTime() - a.days * 86_400_000) : null;
       const prevSince = a.days ? new Date(now.getTime() - 2 * a.days * 86_400_000) : null;
-      const w = where(creatorId, since, null, pinIds);
+      const w = where(owner, since, null, pinIds);
 
       const [current, previous, rows] = await Promise.all([
-        totals(creatorId, since, null, pinIds),
-        since ? totals(creatorId, prevSince, since, pinIds) : Promise.resolve(null),
+        totals(owner, since, null, pinIds),
+        since ? totals(owner, prevSince, since, pinIds) : Promise.resolve(null),
         a.by === "pin"
           ? db.$queryRaw<
               { label: string; n: number }[]
             >`SELECT g.title AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY g.id, g.title ORDER BY n DESC LIMIT 12`
-          : a.by === "type"
+          : a.by === "brand"
             ? db.$queryRaw<
                 { label: string; n: number }[]
-              >`SELECT g.type::text AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY 1 ORDER BY n DESC`
-            : a.by === "week"
+              >`SELECT b.name AS label, COUNT(*)::int AS n FROM ${FROM} JOIN "Creator" b ON b.id = g."creatorId" WHERE ${w} GROUP BY b.id, b.name ORDER BY n DESC LIMIT 12`
+            : a.by === "type"
               ? db.$queryRaw<
                   { label: string; n: number }[]
-                >`SELECT to_char(date_trunc('week', c."createdAt"), 'YYYY-MM-DD') AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY 1 ORDER BY 1`
-              : db.$queryRaw<
-                  { label: string; n: number }[]
-                >`SELECT to_char(c."createdAt", 'YYYY-MM-DD') AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY 1 ORDER BY 1`,
+                >`SELECT g.type::text AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY 1 ORDER BY n DESC`
+              : a.by === "week"
+                ? db.$queryRaw<
+                    { label: string; n: number }[]
+                  >`SELECT to_char(date_trunc('week', c."createdAt"), 'YYYY-MM-DD') AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY 1 ORDER BY 1`
+                : db.$queryRaw<
+                    { label: string; n: number }[]
+                  >`SELECT to_char(c."createdAt", 'YYYY-MM-DD') AS label, COUNT(*)::int AS n FROM ${FROM} WHERE ${w} GROUP BY 1 ORDER BY 1`,
       ]);
 
       const stats: ReportStat[] = [
@@ -122,9 +130,13 @@ export const analyticsTools = [
       ];
       const bars: ReportBar[] = rows.map((r) => ({ label: r.label, value: r.n }));
       const period = a.days ? `last ${a.days} days` : "all time";
-      const byWord = { day: "per day", week: "per week", pin: "top pins", type: "by pin type" }[
-        a.by
-      ];
+      const byWord = {
+        day: "per day",
+        week: "per week",
+        pin: "top pins",
+        type: "by pin type",
+        brand: "by brand",
+      }[a.by];
       const ref = run.addResult({
         kind: "report",
         title: `Collections · ${period}${pinIds ? " · selected pins" : ""}`,
@@ -149,7 +161,7 @@ export const analyticsTools = [
     run: async (a, run) => {
       const pinIds = pinScope(run, a);
       const since = a.days ? new Date(Date.now() - a.days * 86_400_000) : null;
-      const w = where(run.brand.creatorId, since, null, pinIds);
+      const w = where(run.owner, since, null, pinIds);
       const [rows, [count]] = await Promise.all([
         db.$queryRaw<
           { name: string | null; email: string | null; n: number; redeemed: number; last: Date }[]

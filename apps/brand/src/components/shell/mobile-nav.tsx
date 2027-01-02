@@ -13,7 +13,8 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@wadzzo/ui/co
 import { cn } from "@wadzzo/ui/lib/cn";
 import { platformBranding } from "@wadzzo/platform/branding";
 
-import { getVisibleNavGroups } from "./access-rules";
+import { getVisibleNavGroups, type PortalView } from "./access-rules";
+import { AdminBrandPicker } from "./admin-brand-picker";
 import { ArLaunchButton, MarketLaunchButton } from "./launch-tiles";
 import {
   ADMIN_NAV,
@@ -26,10 +27,12 @@ import {
 } from "./nav";
 import { BigNavLink, PortalMark } from "./sidebar";
 import { SidebarFooter } from "./sidebar-footer";
+import { SwitchViewButton } from "./switch-view-button";
 import { UserMenu } from "./user-menu";
 import { WalletBalance } from "./wallet-balance";
 
 type Access = {
+  view: PortalView;
   isAdmin: boolean;
   navPermission: boolean;
   isApprovedCreator?: boolean;
@@ -44,16 +47,14 @@ const headerIcon =
  * Phone header, as in the marketplace: logo and wordmark, then Create, notifications, your
  * profile and the Menu (every section, the launch tiles, the balance and the footer, in a drawer).
  */
-export function MobileTopBar({
-  homeHref = "/pins",
-  showBell = false,
-  ...access
-}: Access & { homeHref?: string; showBell?: boolean }) {
+export function MobileTopBar({ homeHref = "/pins", ...access }: Access & { homeHref?: string }) {
   const pathname = usePathname() ?? "";
   const [sheet, setSheet] = useState<"create" | "menu" | null>(null);
-  const { isAdmin, navPermission, isApprovedCreator = false } = access;
-  const isPureAdmin = isAdmin && !isApprovedCreator;
+  const { view, isAdmin, navPermission, isApprovedCreator = false } = access;
+  const inAdmin = view === "admin";
+  const canSwitch = isAdmin && isApprovedCreator;
   const groups = getVisibleNavGroups({
+    view,
     isAdmin,
     isApprovedCreator,
     navPermission,
@@ -68,10 +69,10 @@ export function MobileTopBar({
         <PortalMark
           plain
           href={homeHref}
-          tagline={isPureAdmin ? "admin portal" : "brand portal"}
+          tagline={inAdmin ? "admin portal" : "brand portal"}
           className="flex-1 [&_.display]:text-[1.8rem]"
         />
-        {!isPureAdmin && (
+        {!inAdmin && (
           <button
             type="button"
             onClick={() => setSheet("create")}
@@ -81,7 +82,9 @@ export function MobileTopBar({
             <Plus className="size-5" strokeWidth={2.8} />
           </button>
         )}
-        {showBell && <NotificationBell className="bg-primary text-primary-foreground" />}
+        {isApprovedCreator && !inAdmin && (
+          <NotificationBell className="bg-primary text-primary-foreground" />
+        )}
         <UserMenu compact />
         <button
           type="button"
@@ -134,7 +137,7 @@ export function MobileTopBar({
             Every section of the {platformBranding.name} portal
           </SheetDescription>
           <div className="flex shrink-0 items-center px-5 pt-6 pr-14 pb-4">
-            <PortalMark href={homeHref} tagline={isPureAdmin ? "admin portal" : "brand portal"} />
+            <PortalMark href={homeHref} tagline={inAdmin ? "admin portal" : "brand portal"} />
           </div>
           <div className="no-scrollbar border-side-ink/20 relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain border-y-2 border-dashed px-5 py-5">
             <nav className="space-y-4" aria-label="Sections">
@@ -160,9 +163,13 @@ export function MobileTopBar({
               <ArLaunchButton onNavigate={close} />
               <MarketLaunchButton onNavigate={close} />
             </div>
-            <WalletBalance />
+            {!(inAdmin && canSwitch) && <WalletBalance />}
           </div>
           <div className="shrink-0 px-5 pt-3 pb-[max(1rem,var(--safe-bottom))]">
+            <div className="mb-2 flex items-stretch gap-2 empty:hidden">
+              {inAdmin && <AdminBrandPicker modal />}
+              {canSwitch && <SwitchViewButton view={view} onNavigate={close} />}
+            </div>
             <SidebarFooter />
           </div>
         </SheetContent>
@@ -176,17 +183,17 @@ const tab =
 
 /**
  * Phone tab bar, the same floating green bar as the marketplace's: Map · Stores · [AR, raised] ·
- * Bounties · Pins (decided; Create and Menu are in the header). Pure admins (admin, not an approved
- * creator) get Maps · Review · [AR] · Creators · Users. Tabs the brand can't open yet (no nav
+ * Bounties · Pins (decided; Create and Menu are in the header). The admin view
+ * gets Map · Review · [AR] · Creators · Users. Tabs the brand can't open yet (no nav
  * permission) are swapped for ones it can.
  */
-export function MobileTabBar({ isAdmin, navPermission, isApprovedCreator = false }: Access) {
+export function MobileTabBar({ view, navPermission }: Access) {
   const pathname = usePathname() ?? "";
 
   let left: NavItem[];
   let right: NavItem[];
-  if (isAdmin && !isApprovedCreator) {
-    const pick = (href: string) => ADMIN_NAV.items.find((i) => i.href === href)!;
+  if (view === "admin") {
+    const pick = (href: string) => ADMIN_NAV.flatMap((g) => g.items).find((i) => i.href === href)!;
     left = [pick("/admin/maps"), pick("/admin/pins")];
     right = [pick("/admin/creators"), pick("/admin/users")];
   } else {

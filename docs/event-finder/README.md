@@ -1,6 +1,6 @@
-# Event finder
+# Auto event pins (event finder)
 
-Admins set up a daily event search for a brand and an area (Admin → Event finder). Every day the
+Admins set up a daily event search for a brand and an area (Admin → Auto event pins). Every day the
 worker finds upcoming events there and drops a **live event pin** for the brand at each venue. The
 same event is never pinned twice.
 

@@ -17,3 +17,18 @@ describe("the tools an admin acting for a brand is offered", () => {
     expect(names(true, false)).toContain("open_page");
   });
 });
+
+describe("the tools of a chat for several brands", () => {
+  const names = agentTools(true, { admin: true, several: true }).map((t) => t.name);
+
+  it("finds places, looks things up and makes new things", () => {
+    expect(names).toEqual(
+      expect.arrayContaining(["find_pins", "collection_report", "propose_pins", "propose_hotspot"]),
+    );
+  });
+
+  it("has nothing that changes one brand's pins, hunts or portal", () => {
+    for (const one of ["propose_pin_changes", "propose_hunt", "find_hunts", "run_action"])
+      expect(names).not.toContain(one);
+  });
+});

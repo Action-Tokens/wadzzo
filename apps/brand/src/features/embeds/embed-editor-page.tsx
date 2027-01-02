@@ -29,6 +29,7 @@ import {
   WADZZO_AR_URL,
 } from "@wadzzo/schemas/embed";
 import { cn } from "@wadzzo/ui/lib/cn";
+import { useAdminBrands } from "~/store/admin-brands";
 import { api } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -49,7 +50,11 @@ const WIDTHS = [
  * updates in place, and it reports where you've panned so "Set start view
  * here" can save exactly the view you see.
  */
-export default function EmbedEditorPage() {
+export default function EmbedEditorPage({ admin = false }: { admin?: boolean } = {}) {
+  const base = admin ? "/admin/embeds" : "/embeds";
+  // A new one in Admin is for the (first) brand chosen at the bottom of the Admin menu.
+  const { picked } = useAdminBrands(admin);
+  const forBrand = admin ? picked[0] : undefined;
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const search = useSearchParams();
@@ -72,8 +77,9 @@ export default function EmbedEditorPage() {
   );
   const me = api.fan.creator.meCreator.useQuery(undefined, {
     refetchOnWindowFocus: false,
+    enabled: !admin,
   });
-  const creatorId = existing.data?.creatorId ?? me.data?.id ?? null;
+  const creatorId = existing.data?.creatorId ?? (admin ? forBrand?.id : me.data?.id) ?? null;
   const [draft, setDraft] = useState<EmbedDraft | null>(null);
   const [dirty, setDirty] = useState(false);
 
@@ -97,7 +103,7 @@ export default function EmbedEditorPage() {
       toast.success("Map created — copy the snippet to add it to your site");
       setDirty(false);
       void utils.embeds.list.invalidate();
-      void router.replace(`/embeds/${r.id}?tab=install`);
+      void router.replace(`${base}/${r.id}?tab=install`);
     },
   });
   const update = api.embeds.update.useMutation({
@@ -113,7 +119,7 @@ export default function EmbedEditorPage() {
 
   const save = () => {
     if (!draft) return;
-    if (isNew) create.mutate(draft);
+    if (isNew) create.mutate({ ...draft, creatorId: forBrand?.id });
     else update.mutate({ id, data: draft });
   };
 
@@ -121,7 +127,7 @@ export default function EmbedEditorPage() {
     return (
       <div className="p-6">
         <p className="text-destructive text-sm">{existing.error.message}</p>
-        <Link href="/embeds" className="mt-2 inline-block text-sm underline">
+        <Link href={base} className="mt-2 inline-block text-sm underline">
           Back to maps
         </Link>
       </div>
@@ -140,13 +146,17 @@ export default function EmbedEditorPage() {
       {/* ── Header ─────────────────────────────────────────────────── */}
       <div className="bg-background sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b px-4 py-3 md:px-6">
         <Button variant="ghost" size="icon" asChild>
-          <Link href="/embeds" aria-label="Back to website maps">
+          <Link href={base} aria-label="Back to website maps">
             <ArrowLeft />
           </Link>
         </Button>
         <div className="min-w-0 flex-1">
           <h1 className="font-hud truncate text-lg font-semibold">
-            {isNew ? "New website map" : draft.name}
+            {isNew
+              ? forBrand
+                ? `New website map for ${forBrand.name}`
+                : "New website map"
+              : draft.name}
           </h1>
           <p className="text-muted-foreground text-xs">
             {dirty ? "Unsaved changes" : isNew ? "Not saved yet" : "All changes saved"}
@@ -176,7 +186,10 @@ export default function EmbedEditorPage() {
             </button>
           ))}
         </div>
-        <Button onClick={save} disabled={saving || (!dirty && !isNew)}>
+        <Button
+          onClick={save}
+          disabled={saving || (!dirty && !isNew) || (admin && isNew && !forBrand)}
+        >
           {saving && <Loader2 className="animate-spin" />}
           {isNew ? "Create map" : "Save"}
         </Button>
@@ -261,7 +274,6 @@ function Settings({
           onChange={(v) => set("userLocation", v)}
         />
       </Section>
-
 
       <Section title="Look">
         <div className="space-y-1.5">

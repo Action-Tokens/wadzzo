@@ -48,6 +48,7 @@ import { hasNoExpiry, isLandmark, pinTypeLabel } from "@wadzzo/schemas/pin-kind"
 import { cn } from "@wadzzo/ui/lib/cn";
 import { useMapInteractionStore } from "~/store/map-stores";
 import { toastFormErrors } from "~/utils/form-errors";
+import { useHref } from "~/utils/admin-brand";
 import { api } from "~/utils/api";
 import { AiFillCard } from "~/ui/ai/ai-fill";
 import { AiTextButton } from "~/ui/ai/ai-text";
@@ -57,6 +58,7 @@ import { CardTab, Field, FormPage, FormSection } from "~/ui/form-page";
 
 import { useLastPin } from "./last-pin";
 import { LayerNote } from "./layers/layer-field";
+import { SeveralBrandsNote, tooManyBrands } from "./several-brands-note";
 import { SpotNote } from "./spot-note";
 
 import {
@@ -104,11 +106,14 @@ const CARD_TABS = [
  * template instead of creating a pin.
  */
 export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplateRow } = {}) {
+  const to = useHref();
   const router = useRouter();
   const search = useSearchParams();
   const card = useFormCard();
   // An admin acting for a brand on Admin › All maps: that brand's tokens, tiers and shapes.
   const brand = card?.brand;
+  // More than one brand picked: a copy for each, with only what every brand has.
+  const several = card?.brands;
   const { prevData, closeCreatePinModal } = useMapInteractionStore();
   const editing = Boolean(editTemplate);
   const duplicating = !editing && search?.get("duplicate") === "1" && Boolean(prevData);
@@ -124,7 +129,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
   const startLayer = card ? (card.layerId ?? null) : (search?.get("layer") ?? null);
   // A card starts from the last pin made in one (Clear starts blank).
   const [last] = useState(() => {
-    const l = card && !editTemplate ? useLastPin.getState().last : null;
+    const l = card && !editTemplate && !several ? useLastPin.getState().last : null;
     // Only the same brand's last pin: another brand's tier, token and tags don't apply.
     return l && l.brandId === brand?.id ? l : null;
   });
@@ -253,7 +258,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
 
   // `?template=<id>` (from the map or the templates page) applies it once, at the
   // spot in `?lat=&lng=` if one was picked. Editing opens the template itself.
-  const templateId = editing ? null : (search?.get("template") ?? null);
+  const templateId = editing ? null : (card?.templateId ?? search?.get("template") ?? null);
   const linked = api.maps.template.get.useQuery(
     { id: templateId ?? "" },
     { enabled: Boolean(templateId), retry: false },
@@ -277,7 +282,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
       void utils.maps.template.list.invalidate();
       void utils.maps.template.get.invalidate({ id: t.id });
       toast.success("Template saved");
-      router.push("/pins/templates");
+      router.push(to("/pins/templates"));
     },
     onError: (e) => toast.error(e.message),
   });
@@ -303,11 +308,11 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
   const myAssets = api.fan.asset.myAssets.useQuery(undefined, { enabled: !brand });
   const brandAssets = api.fan.asset.getCreatorPageAsset.useQuery(
     { creatorId: brand?.id ?? "" },
-    { enabled: Boolean(brand) },
+    { enabled: Boolean(brand) && !several },
   );
-  const assetsQuery = (brand ? { data: brandAssets.data ?? undefined } : myAssets) as Parameters<
-    typeof CollectionInputs
-  >[0]["assetsQuery"];
+  const assetsQuery = (
+    brand ? { data: (!several && brandAssets.data) || undefined } : myAssets
+  ) as Parameters<typeof CollectionInputs>[0]["assetsQuery"];
 
   // Duplicate: pre-fill from the pin the brand chose to copy.
   useEffect(() => {
@@ -340,11 +345,19 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
   const onCreated = () => {
     closeCreatePinModal();
     if (!brand) saveLastLook(look);
-    toast.success(brand ? `Pin created for ${brand.name}!` : "Pin created!");
+    toast.success(
+      several
+        ? `Pin created for ${several.length} brands!`
+        : brand
+          ? `Pin created for ${brand.name}!`
+          : "Pin created!",
+    );
     if (card) {
       // The next card starts from this pin (but not its spot or layer).
-      const { lat: _lat, lng: _lng, layerId: _layer, ...rest } = getValues();
-      useLastPin.getState().remember({ values: rest, mode: collectionMode, brandId: brand?.id });
+      if (!several) {
+        const { lat: _lat, lng: _lng, layerId: _layer, ...rest } = getValues();
+        useLastPin.getState().remember({ values: rest, mode: collectionMode, brandId: brand?.id });
+      }
       void utils.maps.pin.getMyPins.invalidate();
       void utils.maps.pin.getCreatorPins.invalidate();
       void utils.maps.layer.list.invalidate();
@@ -360,7 +373,11 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
     onSuccess: onCreated,
     onError: (e) => toast.error(e.message),
   });
-  const creating = create.isPending || createForBrand.isPending;
+  const createForBrands = api.maps.pin.createForBrands.useMutation({
+    onSuccess: onCreated,
+    onError: (e) => toast.error(e.message),
+  });
+  const creating = create.isPending || createForBrand.isPending || createForBrands.isPending;
 
   const onSubmit = handleSubmit((data) => {
     if (
@@ -378,6 +395,21 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         message: "Collection limit can't be more than your token balance",
       });
       toast.error("Collection limit can't be more than your token balance");
+      return;
+    }
+    if (several) {
+      const { token: _token, layerId: _layer, tier, ...shared } = data;
+      createForBrands.mutate({
+        ...shared,
+        creatorIds: several.map((b) => b.id),
+        tier: tier === "private" ? "private" : "public",
+        description: data.description ?? "",
+        url: data.url ?? undefined,
+        image: data.image ?? undefined,
+        autoCollect: collectionMode === "auto",
+        look,
+        tags: data.tags ?? [],
+      });
       return;
     }
     if (brand) {
@@ -429,7 +461,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         data-cancel
         type="button"
         variant="ghost"
-        onClick={() => router.push("/pins/templates")}
+        onClick={() => router.push(to("/pins/templates"))}
       >
         Cancel
       </Button>
@@ -455,9 +487,9 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
           <span className="sm:hidden">Template</span>
         </Button>
       )}
-      <Button type="submit" disabled={creating || remainingBalance < 0}>
+      <Button type="submit" disabled={creating || remainingBalance < 0 || tooManyBrands(several)}>
         {creating && <Loader2 className="animate-spin" />}
-        {creating ? "Creating…" : "Create pin"}
+        {creating ? "Creating…" : several ? `Create for ${several.length} brands` : "Create pin"}
       </Button>
     </>
   );
@@ -609,7 +641,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         }
         back={
           editing
-            ? { href: "/pins/templates", label: "Templates" }
+            ? { href: to("/pins/templates"), label: "Templates" }
             : { href: "/pins", label: "Pins" }
         }
         onSubmit={(e) => {
@@ -645,6 +677,11 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
         {card && (
           <CardTab tab="details">
             <SpotNote at={location} />
+          </CardTab>
+        )}
+        {several && (
+          <CardTab tab="details">
+            <SeveralBrandsNote brands={several} what="pin" />
           </CardTab>
         )}
         {/* In a map card, Fill with AI comes first. */}
@@ -738,6 +775,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
           pinImage={values.image}
           creatorId={brand?.id}
           brandImage={brand ? brand.profileUrl : undefined}
+          builtinOnly={Boolean(several)}
         >
           <ImageUploadField
             value={values.image}
@@ -794,7 +832,7 @@ export default function NewPinPage({ editTemplate }: { editTemplate?: PinTemplat
             </Field>
           )}
           <CollectionInputs
-            tier={<TiersOptions creatorId={brand?.id} />}
+            tier={<TiersOptions creatorId={brand?.id} shared={Boolean(several)} />}
             setSelectedToken={setSelectedToken}
             setRemainingBalance={setRemainingBalance}
             assetsQuery={assetsQuery}

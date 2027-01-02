@@ -27,6 +27,7 @@ import { AiTextButton } from "~/ui/ai/ai-text";
 import { Field, FormPage, FormSection } from "~/ui/form-page";
 import { FormSkeleton } from "@wadzzo/ui/patterns/skeleton";
 import { Dropzone } from "~/ui/upload/dropzone";
+import { useHref } from "~/utils/admin-brand";
 import { api, type RouterOutputs } from "~/utils/api";
 import { platformBranding } from "@wadzzo/platform/branding";
 
@@ -69,6 +70,7 @@ export function NewAnnouncementPage() {
 
 /** Events › Edit announcement. */
 export function EditAnnouncementPage({ id }: { id: string }) {
+  const to = useHref();
   const all = api.events.myAnnouncements.useQuery();
   if (all.isLoading) {
     return <FormSkeleton sections={2} />;
@@ -83,7 +85,7 @@ export function EditAnnouncementPage({ id }: { id: string }) {
           description="It may have been deleted."
           action={
             <Button asChild>
-              <Link href="/events?tab=announcements">Back to announcements</Link>
+              <Link href={to("/events?tab=announcements")}>Back to announcements</Link>
             </Button>
           }
         />
@@ -93,8 +95,9 @@ export function EditAnnouncementPage({ id }: { id: string }) {
 }
 
 function AnnouncementForm({ announcement }: { announcement: EditableAnnouncement | null }) {
+  const to = useHref();
   const router = useRouter();
-  const back = "/events?tab=announcements";
+  const back = to("/events?tab=announcements");
   const [form, setForm] = useState<FormState>(() => initialState(announcement));
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));

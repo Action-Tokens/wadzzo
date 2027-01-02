@@ -2,9 +2,9 @@ import { create } from "zustand";
 
 /** Which form is open as a floating card on the base map (docs/layers). */
 export type MapFormCard =
-  | { kind: "newPin" }
+  | { kind: "newPin"; template?: string }
   | { kind: "editPin"; id: string }
-  | { kind: "newHotspot" }
+  | { kind: "newHotspot"; template?: string }
   | { kind: "editHotspot"; id: string }
   /** The brand's hunts (docs/hunts), opened by "+ Hunt". */
   | { kind: "hunts" }
