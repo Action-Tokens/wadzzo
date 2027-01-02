@@ -89,99 +89,116 @@ const Shape = ({ mesh, material }: { mesh: Mesh; material: string }) => (
   <ViroGeometry {...(mesh as object)} materials={[material]} />
 );
 
-/** The brand's picture for a coin, or a hunt piece's (`piecePictures`), filling `aspect`; the brand's initials until it is there, and if it never is. */
-function usePicture(pin: ArPin, aspect: number, dim: boolean, piece: HuntPiece | null = null) {
-  const painting = useMemo(() => new Painting(768, Math.round(768 / aspect)), [aspect]);
-  useEffect(() => {
-    let left = false;
-    const { width: w, height: h } = painting.canvas;
-    const base = hex(RARITY_HSL[pin.rarity], !dim);
-    painting.paint((c) => {
-      c.fillStyle = base;
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = "#fff";
-      c.font = `bold ${h * 0.37}px system-ui`;
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      const initials = pin.brandName.split(/\s+/).filter(Boolean).slice(0, 2);
-      c.fillText(initials.map((word) => word[0]?.toUpperCase()).join("") || "?", w / 2, h / 2);
-    });
-    const show = ([first, ...rest]: { src: string; part: boolean }[]) => {
-      if (!first || left) return;
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => {
-        if (left) return;
-        const shape = img.width / img.height;
-        const { repeat, offset } =
-          first.part && piece ? piecePart(piece, shape) : coverCrop(shape, w / h);
-        painting.paint((c) => {
-          // Behind a see-through logo: dark, as a coin's face is.
-          c.fillStyle = "#0b0f0d";
-          c.fillRect(0, 0, w, h);
-          const [iw, ih] = [img.width, img.height];
-          c.drawImage(
-            img,
-            offset[0] * iw,
-            offset[1] * ih,
-            repeat[0] * iw,
-            repeat[1] * ih,
-            0,
-            0,
-            w,
-            h,
-          );
-        });
-      };
-      img.onerror = () => show(rest);
-      img.src = first.src === imageOrPlatform() ? first.src : proxied(first.src);
+/**
+ * Paints the brand's picture for a coin, or a hunt piece's (`piecePictures`); the brand's initials
+ * until it is there, and if it never is. Returns how to stop.
+ */
+function paintPicture(painting: Painting, pin: ArPin, dim: boolean, piece: HuntPiece | null) {
+  let left = false;
+  const { width: w, height: h } = painting.canvas;
+  const base = hex(RARITY_HSL[pin.rarity], !dim);
+  painting.paint((c) => {
+    c.fillStyle = base;
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "#fff";
+    c.font = `bold ${h * 0.37}px system-ui`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const initials = pin.brandName.split(/\s+/).filter(Boolean).slice(0, 2);
+    c.fillText(initials.map((word) => word[0]?.toUpperCase()).join("") || "?", w / 2, h / 2);
+  });
+  const show = ([first, ...rest]: { src: string; part: boolean }[]) => {
+    if (!first || left) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (left) return;
+      const shape = img.width / img.height;
+      const { repeat, offset } =
+        first.part && piece ? piecePart(piece, shape) : coverCrop(shape, w / h);
+      painting.paint((c) => {
+        // Behind a see-through logo: dark, as a coin's face is.
+        c.fillStyle = "#0b0f0d";
+        c.fillRect(0, 0, w, h);
+        const [iw, ih] = [img.width, img.height];
+        c.drawImage(
+          img,
+          offset[0] * iw,
+          offset[1] * ih,
+          repeat[0] * iw,
+          repeat[1] * ih,
+          0,
+          0,
+          w,
+          h,
+        );
+      });
     };
-    show(
-      piece
-        ? piecePictures(piece, pin.brandImageUrl)
-        : [imageOrPlatform(pin.brandImageUrl), imageOrPlatform()].map((src) => ({
-            src,
-            part: false,
-          })),
-    );
-    return () => {
-      left = true;
-    };
-  }, [pin, painting, dim, piece]);
-  return painting;
+    img.onerror = () => show(rest);
+    img.src = first.src === imageOrPlatform() ? first.src : proxied(first.src);
+  };
+  show(
+    piece
+      ? piecePictures(piece, pin.brandImageUrl)
+      : [imageOrPlatform(pin.brandImageUrl), imageOrPlatform()].map((src) => ({
+          src,
+          part: false,
+        })),
+  );
+  return () => {
+    left = true;
+  };
+}
+
+type Face = { painting: Painting; users: number; stop: (() => void) | null };
+/** One picture for all coins that look the same: a brand can have a hundred pins around. */
+const faces = new Map<string, Face>();
+
+/** One more coin shows it: the first has it painted, the last to go stops that. */
+function wearFace(key: string, face: Face, pin: ArPin, dim: boolean) {
+  faces.set(key, face);
+  if (face.users++ === 0) face.stop = paintPicture(face.painting, pin, dim, null);
+  return () => {
+    if (--face.users > 0) return;
+    face.stop?.();
+    faces.delete(key);
+  };
+}
+
+function useFace(pin: ArPin, dim: boolean) {
+  const key = JSON.stringify([pin.brandImageUrl, pin.brandName, pin.rarity, dim]);
+  const face = useMemo(() => {
+    const made = faces.get(key) ?? { painting: new Painting(512, 512), users: 0, stop: null };
+    faces.set(key, made);
+    return made;
+  }, [key]);
+  useEffect(
+    () => wearFace(key, face, pin, dim),
+    // The key holds all of the pin that is painted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, face],
+  );
+  return face.painting;
 }
 
 function CoinShape({ pin }: { pin: ArPin }) {
   const active = pinStatus(pin) === "collectible";
-  const face = usePicture(pin, 1, !active);
-  const other = useMirror(face);
+  const face = useFace(pin, !active);
   return (
     <>
       <ViroNode rotation={[90, 0, 0]}>
         <Shape mesh={RIM} material={`rim_${pin.rarity}${active ? "" : "_off"}`} />
       </ViroNode>
       <Painted painting={face} mesh={FACES[0]} />
-      <Painted painting={other} mesh={FACES[1]} />
+      <Painted painting={face} mesh={FACES[1]} />
     </>
   );
 }
 
-/** The same picture for a second sheet: each `Painting` is shown by one. */
-function useMirror(first: Painting) {
-  return useMemo(() => {
-    const second = new Painting(first.canvas.width, first.canvas.height);
-    const paint = first.paint.bind(first);
-    first.paint = (draw) => {
-      paint(draw);
-      second.paint((c) => c.drawImage(first.canvas, 0, 0));
-    };
-    return second;
-  }, [first]);
-}
-
 function PieceShape({ body }: { body: ViroBody }) {
   const { face, edge, aspect } = pieceMeshes(body.piece!);
-  const picture = usePicture(body.getPin(), aspect, false, body.piece);
+  const picture = useMemo(() => new Painting(768, Math.round(768 / aspect)), [aspect]);
+  useEffect(() => paintPicture(picture, body.getPin(), false, body.piece), [picture, body]);
   return (
     <>
       <Shape mesh={edge} material="pieceEdge" />

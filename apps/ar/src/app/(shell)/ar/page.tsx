@@ -28,6 +28,7 @@ import {
   nextSpot,
   piecesInAr,
   pinsInCamera,
+  pinsInSight,
   useFollowHunt,
   useHuntsAround,
 } from "~/lib/ar/hunts";
@@ -141,14 +142,18 @@ export default function ArScreen() {
   );
   const pins = useMemo(
     () =>
-      pinsInCamera({
-        discovery: discoveryPins,
-        all: allPins,
-        focusPinId: focusPinId ?? null,
-        pieces,
-        hidden,
-      }),
-    [discoveryPins, allPins, focusPinId, pieces, hidden],
+      pinsInSight(
+        pinsInCamera({
+          discovery: discoveryPins,
+          all: allPins,
+          focusPinId: focusPinId ?? null,
+          pieces,
+          hidden,
+        }),
+        fix,
+        focusPinId ?? null,
+      ),
+    [discoveryPins, allPins, focusPinId, pieces, hidden, fix],
   );
 
   const opened = useFollowHunt((s) => s.huntId);

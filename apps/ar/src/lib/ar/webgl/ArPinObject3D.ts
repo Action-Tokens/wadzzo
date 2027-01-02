@@ -114,7 +114,7 @@ export class ArPinObject3D implements ArBody {
       this.mesh.add(this.site.group);
       this.showPiece(false);
       this.nameSite();
-    } else this.createCardSprite();
+    }
   }
 
   /** Whether it has to be dug up, or has been just now. */
@@ -403,7 +403,10 @@ export class ArPinObject3D implements ArBody {
   }
 
   open() {
-    if (!this.cardSprite || this.isOpen || this.piece?.joined) return;
+    if (this.site || this.isOpen || this.piece?.joined) return;
+    // Made when first opened: a hundred cards at once are more than a phone's memory holds.
+    if (!this.cardSprite) this.createCardSprite();
+    if (!this.cardSprite) return;
     this.isOpen = true;
     this.cardSprite.visible = true;
     animateOpacity(this.cardSprite.material, 0, 1, 200);

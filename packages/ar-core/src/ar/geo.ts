@@ -64,6 +64,9 @@ export function offsetBy(from: Coords, meters: number, bearingDeg: number): Coor
 /** The radius, in metres, inside which a pin becomes capturable in AR. */
 export const AR_CAPTURE_RADIUS = 75;
 
+/** AR shows the pins within this many metres, and no others. */
+export const AR_VISIBLE_RADIUS = 100;
+
 /**
  * "120 m" / "1.4 km". Metres stay whole below a kilometre — nobody walks
  * 84.3 metres — and kilometres keep one decimal so the number still moves.

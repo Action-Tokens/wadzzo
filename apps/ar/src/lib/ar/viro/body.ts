@@ -35,17 +35,34 @@ const BOB_M = PIN_RADIUS_M * 0.18;
 const PIECE_WIDTH = 0.72;
 export const CLODS = 18;
 
-/** A picture painted here and shown there: whoever shows it hears when it is painted again. */
+/**
+ * A picture painted here and shown there: whoever shows it hears when it is painted again. Folded it
+ * takes no memory to speak of: with a hundred pins around, every card at once closes a phone's page.
+ */
 export class Painting {
   readonly canvas = document.createElement("canvas");
   onPaint: (() => void) | null = null;
 
-  constructor(width: number, height: number) {
-    this.canvas.width = width;
-    this.canvas.height = height;
+  constructor(
+    readonly width: number,
+    readonly height: number,
+    private folded = false,
+  ) {
+    this.canvas.width = folded ? 1 : width;
+    this.canvas.height = folded ? 1 : height;
   }
 
+  fold(folded: boolean) {
+    if (folded === this.folded) return;
+    this.folded = folded;
+    this.canvas.width = folded ? 1 : this.width;
+    this.canvas.height = folded ? 1 : this.height;
+    if (folded) this.onPaint?.();
+  }
+
+  /** Nothing while folded: it is painted again once it is unfolded. */
   paint(draw: (ctx: CanvasRenderingContext2D) => void) {
+    if (this.folded) return;
     const ctx = this.canvas.getContext("2d");
     if (!ctx) return;
     draw(ctx);
@@ -99,12 +116,7 @@ export class ViroBody implements ArBody {
   ) {
     this.id = pin.id;
     this.buried = piece !== null && pinStatus(pin) === "collectible";
-    this.card = this.buried ? null : new Painting(CARD_W, CARD_H);
-    if (this.card)
-      loadCardArt(pin, (art) => {
-        this.cardArt = art;
-        this.repaint();
-      });
+    this.card = this.buried ? null : new Painting(CARD_W, CARD_H, true);
     this.label = this.buried ? new Painting(LABEL_W, LABEL_H) : null;
     this.phase = ((pin.lat + pin.lng) * 1e6) % (Math.PI * 2);
     this.repaint();
@@ -172,7 +184,16 @@ export class ViroBody implements ArBody {
   }
 
   open() {
-    this.isOpen = this.card !== null && !this.piece?.joined;
+    if (this.isOpen || !this.card || this.piece?.joined) return;
+    this.isOpen = true;
+    this.card.fold(false);
+    this.repaint();
+    if (!this.cardArt)
+      loadCardArt(this.pin, (art) => {
+        if (!this.isOpen) return;
+        this.cardArt = art;
+        this.repaint();
+      });
   }
   close() {
     this.isOpen = false;
@@ -251,6 +272,10 @@ export class ViroBody implements ArBody {
       const y = PIN_FLOAT_HEIGHT_M + bob;
       move("body", { at: [0, y, 0], turn: [0, this.piece ? sway : t * SPIN_RATE, 0] });
       this.shown = THREE.MathUtils.clamp(this.shown + (this.isOpen ? dt / 0.2 : -dt / 0.16), 0, 1);
+      if (this.shown === 0 && !this.isOpen) {
+        this.card?.fold(true);
+        this.cardArt = null;
+      }
       move("card", {
         show: this.shown > 0,
         fade: this.shown,

@@ -14,6 +14,7 @@ import { cn } from "@wadzzo/ui/lib/cn";
 import { ArButton } from "~/components/ui/ArButton";
 import {
   AR_CAPTURE_RADIUS,
+  AR_VISIBLE_RADIUS,
   bearingDegrees,
   distanceMeters,
   offsetBy,
@@ -1154,7 +1155,7 @@ export function ArSceneWebGL({
               </p>
               <p className="text-ar-dim mt-1 text-[11.5px] leading-relaxed">
                 {pinObjectsRef.current.size === 0
-                  ? `Walk within ${formatDistance(AR_CAPTURE_RADIUS)} of a pin and it'll appear here.`
+                  ? `Walk within ${formatDistance(AR_VISIBLE_RADIUS)} of a pin and it'll appear here.`
                   : "Turn until a pin sits in the crosshair."}
               </p>
             </motion.div>

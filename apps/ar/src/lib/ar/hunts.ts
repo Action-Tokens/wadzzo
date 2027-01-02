@@ -2,9 +2,9 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { distanceMeters } from "@wadzzo/ar-core/ar/geo";
+import { AR_VISIBLE_RADIUS, distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
-import type { ArPin, PinStatus } from "@wadzzo/ar-core/ar/types";
+import type { ArPin, Coords, PinStatus } from "@wadzzo/ar-core/ar/types";
 import { formatDistance } from "@wadzzo/platform/units";
 
 import { api, type RouterOutputs } from "~/utils/api";
@@ -162,6 +162,13 @@ export function pinsInCamera({
     ...discovery.filter((p) => !isSpot(p) && open(p)),
     ...all.filter((p) => pieces.has(p.id) && open(p)),
   ];
+}
+
+/** Of those, the ones near enough to show. `?pin=` shows its one pin from anywhere. */
+export function pinsInSight(pins: ArPin[], fix: Coords | null, focusPinId: string | null) {
+  return pins.filter(
+    (p) => p.id === focusPinId || (fix !== null && distanceMeters(fix, p) <= AR_VISIBLE_RADIUS),
+  );
 }
 
 /** How a hunt spot that isn't the fan's next one reads: locked, unless found or over already. */

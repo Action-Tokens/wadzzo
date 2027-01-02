@@ -24,7 +24,7 @@ import { useCollectPin, usePinQuery, usePinsQuery } from "~/lib/api/queries";
 import { DIG_STROKES } from "~/lib/ar/dig";
 import { followSite, resetDigging, useSite, useStrokes } from "~/lib/ar/digging";
 import { useFeedback } from "~/lib/ar/feedback";
-import { AR_CAPTURE_RADIUS, distanceMeters, formatDistance } from "~/lib/ar/geo";
+import { AR_CAPTURE_RADIUS, AR_VISIBLE_RADIUS, distanceMeters, formatDistance } from "~/lib/ar/geo";
 import { arTextureUrl, coinImage, coverTextureUrl, useArTextures } from "~/lib/ar/arTexture";
 import { useCameraHeading } from "~/lib/ar/cameraHeading";
 import { useGeolocation } from "~/lib/ar/location";
@@ -35,6 +35,7 @@ import type { ArPin } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
 import { useFollowHunt, useHuntsAround } from "~/lib/hunts/api";
 import { activeHunt, huntsHere, piecesInAr, pinsInCamera } from "~/lib/hunts/rules";
+import { pinsWalking } from "~/lib/ar/sight";
 import type { FanHunt } from "~/lib/hunts/types";
 import { calibrate, placeAgain, placeInScene, VIEW_ONLY_RADIUS_M, viewOnlyTarget, type Calibration } from "~/lib/viro/placement";
 import { PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
@@ -47,12 +48,6 @@ const MAX_PINS = 25;
 /** How wide a pin's card is for each metre away: most of the screen, near or far. */
 const CARD_WIDTH = 0.32;
 const NONE: readonly string[] = [];
-/**
- * Pins within this distance are placed in AR; they become capturable inside
- * AR_CAPTURE_RADIUS (75 m — also what the server enforces). The ones between
- * 75 and 200 m show as "walk closer".
- */
-const AR_VISIBLE_RADIUS_M = 200;
 /** How long a piece just taken flies and rests in its place before the hunt goes on (the web's). */
 const PIECE_FLIES_MS = 1_900;
 const EMPTY_HUNTS: FanHunt[] = [];
@@ -201,7 +196,7 @@ function ArSession({
     return pinsInCamera({ discovery, all: allPins, focusPinId: null, pieces, hidden });
   }, [discovery, allPins, focusPinId, focusPin, pieces, hidden]);
 
-  // Which pins to place when calibrating: those within AR_VISIBLE_RADIUS_M,
+  // Which pins to place when calibrating: those within AR_VISIBLE_RADIUS,
   // nearest first, at most MAX_PINS (a performance cap). `?pin=` view mode
   // shows its one pin regardless of distance.
   const pins = useMemo(() => {
@@ -209,7 +204,7 @@ function ArSession({
     if (!fix) return [];
     return pool
       .map((p) => ({ p, d: distanceMeters(fix, p) }))
-      .filter(({ d }) => d <= AR_VISIBLE_RADIUS_M)
+      .filter(({ d }) => d <= AR_VISIBLE_RADIUS)
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_PINS)
       .map(({ p }) => p);
@@ -295,10 +290,8 @@ function ArSession({
   // Place pins as soon as tracking is normal and we have a fix + compass (no
   // extra settle wait — that only made AR slower to show anything).
   //
-  // The set of pins is frozen at that moment: re-sorting the nearest 25 on
-  // every GPS update (and on background refetches) swapped pins in and out
-  // as you walked. A pin now only leaves the scene once it's no longer
-  // capturable (e.g. you took it); Recalibrate picks up a fresh set.
+  // The set is never simply the nearest 25: re-sorting those on every GPS
+  // update swapped pins in and out as you walked. See `pinsWalking`.
   const [scenePinIds, setScenePinIds] = useState<string[] | null>(null);
   const doCalibrate = useCallback(() => {
     const p = poseRef.current;
@@ -317,13 +310,13 @@ function ArSession({
     setCal((was) => (was && placeAgain(was, fix, p.position)) || was);
   }, [fix, tracking]);
   // Calibrated before the pins had loaded (or before the `?pin=` one had):
-  // take them once they arrive, instead of "Nothing within 200 m" until a
+  // take them once they arrive, instead of "Nothing within 100 m" until a
   // manual recalibrate. (Set while rendering, React's pattern for state
   // derived from props; it runs once, since the set is then non-empty.)
   if (cal && scenePinIds?.length === 0 && pins.length > 0) setScenePinIds(pins.map((pin) => pin.id));
-  // A hunt goes on after a capture (docs/hunts): its next piece joins the scene as soon as it opens.
-  const newPieces = cal && scenePinIds?.length && !focusPinId ? pins.filter((p) => pieces.has(p.id) && !scenePinIds.includes(p.id)) : [];
-  if (scenePinIds && newPieces.length > 0) setScenePinIds([...scenePinIds, ...newPieces.map((p) => p.id)]);
+  // Walking on, and after a capture in a hunt: what comes into range joins, what is left behind goes.
+  const sceneNow = cal && scenePinIds && fix && !focusPinId ? pinsWalking(scenePinIds, { pool, near: pins, pieces, fix, most: MAX_PINS }) : scenePinIds;
+  if (sceneNow !== scenePinIds) setScenePinIds(sceneNow);
 
   // Every coin face and card art is checked to download as a real image
   // before Viro gets it (a failed texture download crashes the app — see
@@ -660,8 +653,8 @@ function ArSession({
             </Glass>
           ) : placed.length === 0 && !shownHunt ? (
             <Glass style={{ borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7, maxWidth: "80%" }}>
-              <Text className="font-hud text-center text-[9.5px] font-semibold uppercase tracking-[1.2px] text-ar-dim">Nothing within {formatDistance(AR_VISIBLE_RADIUS_M)}</Text>
-              <Text className="mt-0.5 text-center text-[10px] text-ar-faint">Head toward a pin on the map — it shows up here within {formatDistance(AR_VISIBLE_RADIUS_M)}, and you can capture it within {formatDistance(AR_CAPTURE_RADIUS)}.</Text>
+              <Text className="font-hud text-center text-[9.5px] font-semibold uppercase tracking-[1.2px] text-ar-dim">Nothing within {formatDistance(AR_VISIBLE_RADIUS)}</Text>
+              <Text className="mt-0.5 text-center text-[10px] text-ar-faint">Head toward a pin on the map — it shows up here within {formatDistance(AR_VISIBLE_RADIUS)}, and you can capture it within {formatDistance(AR_CAPTURE_RADIUS)}.</Text>
             </Glass>
           ) : !target && !capturing && !digPin ? (
             <Pressable onPress={() => doCalibrate()} accessibilityLabel="Recalibrate direction" hitSlop={6}>

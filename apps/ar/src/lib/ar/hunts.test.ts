@@ -11,6 +11,7 @@ import {
   nextSpot,
   piecesInAr,
   pinsInCamera,
+  pinsInSight,
   waitingSpots,
   waitingStatus,
   type FanHunt,
@@ -172,6 +173,22 @@ describe("the pins the camera view draws", () => {
     expect(camera("a-3").map((p) => p.id)).toEqual(["a-2"]);
     // Before the hunts have loaded, a hunt spot asked for shows nothing at all.
     expect(pinsInCamera({ discovery: all, all, focusPinId: "a-3", ...none })).toEqual([]);
+  });
+});
+
+describe("how far the camera view sees", () => {
+  const M = 1 / 111_195;
+  const at = (id: string, metres: number) => ({ id, lat: metres * M, lng: 0 }) as ArPin;
+  const pins = [at("near", 20), at("edge", 99), at("past", 102), at("abroad", 5_000_000)];
+  const ids = (found: ArPin[]) => found.map((p) => p.id);
+
+  it("shows pins within 100 m and no others", () => {
+    expect(ids(pinsInSight(pins, { lat: 0, lng: 0 }, null))).toEqual(["near", "edge"]);
+    expect(pinsInSight(pins, null, null)).toEqual([]);
+  });
+
+  it("shows the one pin asked for from anywhere", () => {
+    expect(ids(pinsInSight(pins, null, "abroad"))).toEqual(["abroad"]);
   });
 });
 
