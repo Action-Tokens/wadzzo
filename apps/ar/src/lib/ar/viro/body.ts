@@ -265,12 +265,14 @@ export class ViroBody implements ArBody {
     const bob = Math.sin(t * 2 + this.phase) * BOB_M;
     const facing = Math.atan2(camera.position.x - x, camera.position.z - z);
     const sway = facing + Math.sin(t * 0.9) * 0.4;
+    // Within one turn: the engine keeps too few digits of a larger angle, and the coin stands still.
+    const spin = (t * SPIN_RATE) % (Math.PI * 2);
     move("pin", { at: [x, 0, z], show: this.place.visible });
     if (!this.place.visible) return;
 
     if (!this.buried) {
       const y = PIN_FLOAT_HEIGHT_M + bob;
-      move("body", { at: [0, y, 0], turn: [0, this.piece ? sway : t * SPIN_RATE, 0] });
+      move("body", { at: [0, y, 0], turn: [0, this.piece ? sway : spin, 0] });
       this.shown = THREE.MathUtils.clamp(this.shown + (this.isOpen ? dt / 0.2 : -dt / 0.16), 0, 1);
       if (this.shown === 0 && !this.isOpen) {
         this.card?.fold(true);
