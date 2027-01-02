@@ -46,16 +46,7 @@ export function AdminBrandPages({ children }: { children: ReactNode }) {
   );
 
   if (loading || session.status === "loading") return <CenteredSpinner />;
-  if (!brand || !value)
-    return (
-      <div className="p-6">
-        <EmptyState
-          icon={Store}
-          title="No brands yet"
-          description="Approved brands show up here with their pages."
-        />
-      </div>
-    );
+  if (!brand || !value) return <NoBrands />;
 
   return (
     <AdminBrandContext.Provider value={value}>
@@ -99,6 +90,25 @@ export function AdminBrandPages({ children }: { children: ReactNode }) {
       )}
     </AdminBrandContext.Provider>
   );
+}
+
+function NoBrands() {
+  return (
+    <div className="p-6">
+      <EmptyState
+        icon={Store}
+        title="No brands yet"
+        description="Approved brands show up here with their pages."
+      />
+    </div>
+  );
+}
+
+/** Around an Admin page that lists the chosen brands' things: nothing to wait for without a brand. */
+export function NeedsBrand({ children }: { children: ReactNode }) {
+  const { picked, loading } = useAdminBrands();
+  if (loading) return <CenteredSpinner />;
+  return picked.length ? children : <NoBrands />;
 }
 
 /** Some brands can't be worked on (their account is an admin itself): say so once, not per list. */
