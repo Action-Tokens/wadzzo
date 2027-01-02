@@ -205,6 +205,24 @@
   }
 }
 
+/* The camera view with a hunt's treasure map over its lower part, `--hunt-map` tall (docs/hunts).
+   Moved up by about half of that, its middle is the middle of what still shows under the buttons at
+   the top (`--over-map-low`); its controls keep clear of the edges by as much. */
+.ar-over-map {
+  --over-map-low: min(var(--hunt-map) / 2, 26px);
+  --over-map-up: calc(var(--hunt-map) / 2 - var(--over-map-low));
+  --over-map-top: calc(var(--ar-top-inset) + var(--over-map-up));
+  --over-map-bottom: max(
+    var(--ar-safe-bottom),
+    calc(var(--hunt-map) / 2 + var(--over-map-low) + min(var(--hunt-map), 8px))
+  );
+  transform: translateY(calc(-1 * var(--over-map-up)));
+}
+.ar-over-map > * {
+  --ar-top-inset: var(--over-map-top);
+  --ar-safe-bottom: var(--over-map-bottom);
+}
+
 /* Glow effects read as emitted light against black; against white they're
    just a soft colored blur under the text, which loses contrast right where
    this palette exists to gain it. Flattened to a crisp, tight shadow that

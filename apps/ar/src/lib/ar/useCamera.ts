@@ -100,8 +100,10 @@ export function useCamera({ enabled }: { enabled: boolean }) {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          // Smooth while turning, where the camera can: it is shown as it comes, never copied.
+          frameRate: { ideal: 60 },
         },
         audio: false,
       });

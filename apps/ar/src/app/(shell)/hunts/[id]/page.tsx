@@ -27,7 +27,7 @@ import { distanceLabel, insideHunt, nextSpot, useFollowHunt, type FanHunt } from
 import { shareLink } from "~/lib/ar/share-link";
 import { useAuth } from "~/lib/ar/store";
 import { useGeolocation } from "~/lib/ar/useGeolocation";
-import { useQueryParams } from "~/lib/navigation";
+import { useQueryParams, useRouter } from "~/lib/navigation";
 import { api } from "~/utils/api";
 
 /**
@@ -72,6 +72,7 @@ function Hunt({ hunt: h }: { hunt: FanHunt }) {
   const requireAuth = useAuth((s) => s.requireAuth);
   const follow = useFollowHunt((s) => s.follow);
   const utils = api.useUtils();
+  const router = useRouter();
   const { fix } = useGeolocation();
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -87,6 +88,11 @@ function Hunt({ hunt: h }: { hunt: FanHunt }) {
       utils.hunts.get.setData({ id: h.id }, next);
       void utils.hunts.nearby.invalidate();
       void utils.hunts.mine.invalidate();
+      // Standing in it already: straight to the camera and the treasure map.
+      if (fix && insideHunt(next, fix)) {
+        follow(next.id);
+        void router.push("/ar");
+      }
     },
     onError: (e) => setError(e.message),
   });

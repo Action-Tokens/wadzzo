@@ -155,6 +155,10 @@ export type PaperLayout = {
   /** The line to each spot. */
   lines: PaperPoint[][];
   drawings: { kind: DrawingKind; at: PaperPoint }[];
+  /** Where any other place is on this paper, such as the fan. Can fall outside it. */
+  place: (at: LatLng) => PaperPoint;
+  /** How much of the paper's width one metre is. */
+  perMetre: number;
 };
 
 /** Where everything goes on the paper, as fractions (0 to 1) of its width and height. To scale. */
@@ -196,6 +200,8 @@ export function paperLayout(p: HuntPicture): PaperLayout {
     spots: p.spots.map((s) => put(metres(s))),
     lines: lines.map((line) => line.map(put)),
     drawings: drawings.map((d) => ({ kind: d.kind, at: put(d.at) })),
+    place: (at) => put(metres(at)),
+    perMetre: scale / PAPER_WIDTH,
   };
 }
 

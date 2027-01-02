@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 
 import { findPinId } from "./findPinId";
-import { coverCrop, createPieceMesh } from "./puzzlePiece";
+import { coverCrop, createPieceMesh, piecePart, piecePictures } from "./puzzlePiece";
 
 // No network and no canvas here: the pictures never arrive, as when one can't be loaded.
 const load = vi
@@ -12,7 +12,7 @@ const load = vi
 const make = (index: number, count: number) =>
   createPieceMesh({
     piece: { coverImage: "https://x.test/cover.jpg", index, count, title: "Hunt", joined: true },
-    spotImage: "https://x.test/spot.jpg",
+    brandImage: "https://x.test/brand.jpg",
     size: 2,
     depth: 0.2,
   });
@@ -28,7 +28,7 @@ describe("a puzzle piece in 3D", () => {
     }
   });
 
-  it("is the spot's own picture, cut out in the piece's shape, with no coin on it", () => {
+  it("is a picture cut out in the piece's shape, with no coin on it", () => {
     load.mockClear();
     for (const index of [0, 3]) {
       const mesh = make(index, 4);
@@ -43,8 +43,8 @@ describe("a puzzle piece in 3D", () => {
       expect(mesh.children).toHaveLength(0);
     }
     expect(load.mock.calls.map(([url]) => decodeURIComponent(url))).toEqual([
-      expect.stringContaining("https://x.test/spot.jpg"),
-      expect.stringContaining("https://x.test/spot.jpg"),
+      expect.stringContaining("https://x.test/cover.jpg"),
+      expect.stringContaining("https://x.test/cover.jpg"),
     ]);
   });
 
@@ -52,6 +52,29 @@ describe("a puzzle piece in 3D", () => {
     const [face] = make(0, 4).material as THREE.MeshStandardMaterial[];
     expect(face!.map).toBeNull();
     expect(face!.color.getHex()).toBe(0xe0b04c);
+  });
+});
+
+describe("what a piece shows", () => {
+  const piece = { coverImage: "c.jpg", index: 0, count: 4, title: "Hunt", joined: true };
+  it("is the hunt's cover, else the brand's picture, else the platform's logo", () => {
+    const srcs = (cover: string | null, brand: string | null) =>
+      piecePictures({ ...piece, coverImage: cover }, brand).map((p) => p.src);
+    const [logo] = srcs(null, null);
+    expect(logo).toBeTruthy();
+    expect(srcs("c.jpg", "b.jpg")).toEqual(["c.jpg", "b.jpg", logo]);
+    expect(srcs(null, "b.jpg")).toEqual(["b.jpg", logo]);
+    expect(srcs(" ", " ")).toEqual([logo]);
+  });
+  it("is its own part of the cover: together the pieces show all of it", () => {
+    const parts = [0, 1, 2, 3].map((index) => piecePart({ count: 4, index }, 4 / 3));
+    expect(Math.min(...parts.map((p) => p.offset[0]))).toBeCloseTo(0);
+    expect(Math.max(...parts.map((p) => p.offset[0] + p.repeat[0]))).toBeCloseTo(1);
+    expect(Math.min(...parts.map((p) => p.offset[1]))).toBeCloseTo(0);
+    expect(Math.max(...parts.map((p) => p.offset[1] + p.repeat[1]))).toBeCloseTo(1);
+    // The first is at the top left.
+    expect(parts[0]!.offset).toEqual([0, 0]);
+    expect(parts[0]!.repeat[0]).toBeLessThan(0.75);
   });
 });
 

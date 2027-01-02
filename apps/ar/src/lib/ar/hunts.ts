@@ -77,15 +77,19 @@ export function insideHunt({ bounds: b }: Pick<FanHunt, "bounds">, at: Point) {
   );
 }
 
+/** The hunts the fan joined, hasn't finished and is standing in. */
+export const huntsHere = (hunts: FanHunt[], at: Point | null) =>
+  hunts.filter(
+    (h) => at && h.run && !h.ended && !h.progress.complete && nextSpot(h, at) && insideHunt(h, at),
+  );
+
 /**
- * The hunt whose clue and puzzle the camera view shows: one the fan joined, hasn't finished and
- * is standing in. In two at once: the one opened last, else the one with the nearer next spot.
+ * The one of them whose clue and puzzle the camera view shows. In two at once: the one opened or
+ * chosen last, else the one with the nearer next spot.
  */
 export function activeHunt(hunts: FanHunt[], at: Point | null, opened: string | null) {
   if (!at) return null;
-  const mine = hunts.filter(
-    (h) => h.run && !h.ended && !h.progress.complete && nextSpot(h, at) && insideHunt(h, at),
-  );
+  const mine = huntsHere(hunts, at);
   return (
     mine.find((h) => h.id === opened) ??
     mine.sort(

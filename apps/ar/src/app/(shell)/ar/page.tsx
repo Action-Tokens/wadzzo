@@ -1,21 +1,31 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useMotionTemplate, useMotionValue } from "framer-motion";
 import { useQueryParams, useRouter } from "~/lib/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ArPermissionGate, type PermState } from "~/components/ar/ArPermissionGate";
 import { ArSceneWebGL } from "~/components/ar/ArSceneWebGL";
-import { HuntOverlay } from "~/components/ar/HuntOverlay";
+import {
+  HuntButton,
+  HuntCount,
+  HuntPanel,
+  HuntPieceTaken,
+  HuntPuzzle,
+} from "~/components/ar/HuntPanel";
 import { PinGame } from "~/components/ar/PinGame";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
 import { HuntCompleteSheet } from "~/components/hunts/HuntCompleteSheet";
 import { AppShell } from "~/components/shell/AppShell";
 import { useAuth } from "~/lib/ar/store";
+import { AR_CAPTURE_RADIUS, distanceMeters } from "@wadzzo/ar-core/ar/geo";
 import type { ArPin } from "@wadzzo/ar-core/ar/types";
+import { useDigging } from "~/lib/ar/digging";
 import { useFeedback } from "~/lib/ar/feedback";
 import {
   activeHunt,
+  huntsHere,
+  nextSpot,
   piecesInAr,
   pinsInCamera,
   useFollowHunt,
@@ -151,7 +161,36 @@ export default function ArScreen() {
     : focusPinId
       ? null
       : activeHunt(hunts, fix, opened);
+  const playedHere = useMemo(() => huntsHere(hunts, fix), [hunts, fix]);
   const finished = hunts.find((h) => h.id === finishedId) ?? null;
+
+  const [puzzleOpen, setPuzzleOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const fresh = taken && taken.huntId === shownHunt?.id ? taken.index : null;
+  const spot = shownHunt ? nextSpot(shownHunt, fix) : null;
+  // The treasure map's height: the camera view keeps its middle in the part above it.
+  const mapHeight = useMotionValue(0);
+  const mapHeightPx = useMotionTemplate`${mapHeight}px`;
+
+  // Holes are dug anew on the next visit.
+  useEffect(() => () => useDigging.getState().clear(), []);
+
+  // The next spot has come into range: felt, so the phone can hang down on the way there.
+  const spotPin = spot && !spot.unavailable ? spot.pinId : null;
+  const near = fix !== null && spot !== null && distanceMeters(fix, spot) <= AR_CAPTURE_RADIUS;
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!entered || !near || !spotPin || told.current === spotPin) return;
+    told.current = spotPin;
+    feedback.cameIntoRange();
+  }, [entered, near, spotPin, feedback]);
+
+  // Pins and hunts load apart: a piece saved in between is collected in one and still to be found in
+  // the other, and nothing would stand at its spot. The hunts are asked for again.
+  const behind = Boolean(spotPin && !taken && allPins.find((p) => p.id === spotPin)?.collected);
+  useEffect(() => {
+    if (behind) void utils.hunts.nearby.invalidate();
+  }, [behind, utils]);
 
   useEffect(() => {
     if (!taken) return;
@@ -310,6 +349,14 @@ export default function ArScreen() {
     [requireAuth, fix, collectPin, feedback, hunts, utils],
   );
 
+  /** Before digging, so nobody digs for a piece they can't take. */
+  const mayDig = useCallback(() => {
+    if (!requireAuth("ar")) return false;
+    if (fix) return true;
+    setCaptureError("Waiting for a location fix before digging.");
+    return false;
+  }, [requireAuth, fix]);
+
   /** The button: opens the pin's game first. A hunt's piece, or a pin already won, goes straight on. */
   const handleCapture = useCallback(
     (pin: ArPin) => {
@@ -340,42 +387,87 @@ export default function ArScreen() {
     );
   }
 
+  // A game is played on the whole screen.
+  const panel = shownHunt && !playing ? shownHunt : null;
+
   return (
     <AppShell tabs={false} bleed>
-      <ArSceneWebGL
-        pins={pins}
-        pieces={pieces}
-        fix={fix}
-        onCapture={handleCapture}
-        won={won}
-        busyPinId={collectPin.isPending ? collectPin.variables.locationId : null}
-        paused={playing !== null}
-        videoElement={camera.videoNode}
-        focusPinId={focusPinId}
-        ignoreRange={Boolean(focusPinId)}
-        preferPinId={preferPinId}
-        videoEl={
-          <video
-            // Callback ref, not a plain one: the stream is acquired on the
-            // permission gate, before this element exists.
-            ref={camera.attachVideo}
-            playsInline
-            muted
-            autoPlay
-            className="absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300"
-            // Transparent until frames actually arrive, so there's no flash of
-            // an empty black box before the feed comes up.
-            style={{ opacity: camera.isPlaying ? 1 : 0 }}
-          />
-        }
-      />
-
-      {shownHunt && (
-        <HuntOverlay
-          hunt={shownHunt}
+      <motion.div
+        // Moved up by half of what the map covers, never resized: the lens and the scene stay
+        // matched, and dragging the map costs nothing. The controls make up for it (arcade.css).
+        style={{ "--hunt-map": mapHeightPx } as never}
+        className="ar-over-map absolute inset-0"
+      >
+        <ArSceneWebGL
+          pins={pins}
+          pieces={pieces}
           fix={fix}
-          fresh={taken?.huntId === shownHunt.id ? taken.index : null}
+          onCapture={handleCapture}
+          won={won}
+          viro={urlQuery.engine !== "three"}
+          busyPinId={collectPin.isPending ? collectPin.variables.locationId : null}
+          paused={playing !== null}
+          videoElement={camera.videoNode}
+          focusPinId={focusPinId}
+          ignoreRange={Boolean(focusPinId)}
+          preferPinId={preferPinId}
+          onDig={mayDig}
+          hunting={
+            panel && {
+              pinId: spotPin,
+              map: mapOpen,
+              taking: fresh !== null,
+              corner: <HuntCount hunt={panel} fresh={fresh} onOpen={() => setPuzzleOpen(true)} />,
+            }
+          }
+          videoEl={
+            <video
+              // Callback ref, not a plain one: the stream is acquired on the
+              // permission gate, before this element exists.
+              ref={camera.attachVideo}
+              playsInline
+              muted
+              autoPlay
+              className="absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300"
+              // Transparent until frames actually arrive, so there's no flash of
+              // an empty black box before the feed comes up.
+              style={{ opacity: camera.isPlaying ? 1 : 0 }}
+            />
+          }
         />
+      </motion.div>
+
+      {panel && (
+        <>
+          {!mapOpen &&
+            (fresh === null ? (
+              <HuntButton
+                hunt={panel}
+                count={playedHere.length}
+                fix={fix}
+                onOpen={() => setMapOpen(true)}
+              />
+            ) : (
+              <HuntPieceTaken hunt={panel} fresh={fresh} />
+            ))}
+          {mapOpen && (
+            <HuntPanel
+              hunt={panel}
+              others={playedHere}
+              fix={fix}
+              fresh={fresh}
+              height={mapHeight}
+              onPuzzle={() => setPuzzleOpen(true)}
+              onClose={() => setMapOpen(false)}
+            />
+          )}
+          <HuntPuzzle
+            hunt={panel}
+            fix={fix}
+            open={puzzleOpen}
+            onClose={() => setPuzzleOpen(false)}
+          />
+        </>
       )}
       {finished && <HuntCompleteSheet hunt={finished} open onClose={() => setFinishedId(null)} />}
 
@@ -421,6 +513,8 @@ export default function ArScreen() {
             onDone={() => {
               const id = celebrating.id;
               setCelebrating(null);
+              // Another pin taken on a hunt's way: the hunt goes on, with any hole begun.
+              if (shownHunt) return;
               void router.push(`/collection/${id}`);
             }}
           />

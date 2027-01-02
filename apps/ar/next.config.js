@@ -35,6 +35,15 @@ const config = {
    * (~45 MB instead of ~290 MB for every platform).
    */
   webpack(config, { isServer }) {
+    // ReactVision ships one package for phones and the web: its web files end in .web.js, and what
+    // it takes from React Native comes from react-native-web. Only for its own files.
+    config.module.rules.push({
+      test: /[\\/]@reactvision[\\/]react-viro[\\/]/,
+      resolve: {
+        extensions: [".web.js", ".js", ".json"],
+        alias: { "react-native$": "react-native-web" },
+      },
+    });
     if (isServer) {
       config.externals = [
         ...(Array.isArray(config.externals)
@@ -83,7 +92,9 @@ const config = {
       "node_modules/**/onnxruntime-web/**",
     ],
   },
-  reactStrictMode: true,
+  // Strict mode mounts everything twice in development, and ReactVision's nodes don't survive that:
+  // nothing in the AR scene would show. Live builds never do it.
+  reactStrictMode: false,
   images: {
     // Next 16 only serves qualities listed here (default [75]). The mobile
     // app's AR asks for q=70 (builds up to 6.0.1/203) and gets a 400 without

@@ -13,8 +13,9 @@
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
     "typecheck": "next typegen && tsc --noEmit",
     "sync:platform": "node ../../packages/platform/scripts/sync-platform-assets.mjs ar",
-    "predev": "pnpm sync:platform",
-    "prebuild": "pnpm --filter @wadzzo/db generate && pnpm sync:platform",
+    "copy:viro": "node scripts/copy-viro.mjs",
+    "predev": "pnpm sync:platform && pnpm copy:viro",
+    "prebuild": "pnpm --filter @wadzzo/db generate && pnpm sync:platform && pnpm copy:viro",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -31,6 +32,8 @@
     "@next/bundle-analyzer": "catalog:",
     "@photostructure/tz-lookup": "catalog:",
     "@radix-ui/react-select": "catalog:",
+    "@reactvision/react-viro": "3.1.1",
+    "@reactvision/viro-web-renderer": "1.5.2",
     "@stellar/freighter-api": "catalog:",
     "@stellar/stellar-sdk": "catalog:",
     "@t3-oss/env-nextjs": "catalog:",
@@ -84,6 +87,7 @@
     "react-hook-form": "catalog:",
     "react-hot-toast": "catalog:",
     "react-map-gl": "catalog:",
+    "react-native-web": "^0.22.0",
     "react-qr-code": "^2.2.0",
     "server-only": "catalog:",
     "sharp": "catalog:",

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { cutPuzzle } from "@wadzzo/geo/puzzle";
+import { cutPuzzle, PUZZLE_HEIGHT, PUZZLE_WIDTH } from "@wadzzo/geo/puzzle";
 import { imageOrPlatform } from "@wadzzo/platform/branding";
 
 import type { HuntPiece } from "../hunts";
@@ -9,16 +9,22 @@ import type { HuntPiece } from "../hunts";
 const PLAIN = 0xe0b04c;
 
 /** Other sites' pictures come through our own address, so WebGL may use them. */
-const proxied = (url: string) => `/api/proxy-image?url=${encodeURIComponent(url)}`;
+export const proxied = (url: string) =>
+  url.startsWith("data:") ? url : `/api/proxy-image?url=${encodeURIComponent(url)}`;
 
-function loadPicture(url: string, onLoad: (texture: THREE.Texture) => void) {
+function loadPicture(url: string, onLoad: (texture: THREE.Texture) => void, onError?: () => void) {
   const loader = new THREE.TextureLoader();
   loader.crossOrigin = "anonymous";
-  loader.load(proxied(url), (texture) => {
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    onLoad(texture);
-  });
+  loader.load(
+    proxied(url),
+    (texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.minFilter = THREE.LinearFilter;
+      onLoad(texture);
+    },
+    undefined,
+    onError,
+  );
 }
 
 /** Shows the middle of a picture in a frame of this shape, as `object-fit: cover` does. */
@@ -28,29 +34,38 @@ export function coverCrop(imageAspect: number, frameAspect: number) {
   return { repeat: [x, y] as const, offset: [(1 - x) / 2, (1 - y) / 2] as const };
 }
 
-function crop(texture: THREE.Texture, frameAspect: number) {
-  const image = texture.image as { width: number; height: number };
-  const { repeat, offset } = coverCrop(image.width / image.height, frameAspect);
-  texture.repeat.set(...repeat);
-  texture.offset.set(...offset);
+/** The part of a hunt's cover that is this piece, measured from the cover's top left. */
+export function piecePart(piece: { count: number; index: number }, imageAspect: number) {
+  const { x, y, w, h } = cutPuzzle(piece.count).pieces[piece.index]!.box;
+  const { repeat, offset } = coverCrop(imageAspect, PUZZLE_WIDTH / PUZZLE_HEIGHT);
+  return {
+    repeat: [(repeat[0] * w) / PUZZLE_WIDTH, (repeat[1] * h) / PUZZLE_HEIGHT] as const,
+    offset: [
+      offset[0] + (repeat[0] * x) / PUZZLE_WIDTH,
+      offset[1] + (repeat[1] * y) / PUZZLE_HEIGHT,
+    ] as const,
+  };
 }
 
 /**
- * A hunt's next spot in the camera view (docs/hunts): a puzzle piece in 3D whose face is the
- * spot's own picture, cut out in the piece's shape (regular drops are coins; a hunt spot never is).
+ * What a piece shows, the first that loads: its part of the hunt's cover, the brand's picture, the
+ * platform's logo.
  */
-export function createPieceMesh({
-  piece,
-  spotImage,
-  size,
-  depth,
-}: {
-  piece: HuntPiece;
-  spotImage: string;
-  /** The longest side, in metres. */
-  size: number;
-  depth: number;
-}): THREE.Mesh {
+export function piecePictures(piece: HuntPiece, brandImage: string | null | undefined) {
+  const cover = piece.coverImage?.trim();
+  const [brand, logo] = [imageOrPlatform(brandImage), imageOrPlatform()];
+  return [
+    ...(cover ? [{ src: cover, part: true }] : []),
+    ...[...new Set([brand, logo])].map((src) => ({ src, part: false })),
+  ];
+}
+
+/** The piece's shape, its middle at (0, 0, 0): group 0 its two faces, group 1 its edge. */
+export function pieceGeometry(
+  piece: { count: number; index: number },
+  size: number,
+  depth: number,
+) {
   const cut = cutPuzzle(piece.count).pieces[piece.index]!;
   const [cx, cy] = cut.centre;
   const xs = cut.outline.map(([x]) => x);
@@ -83,7 +98,29 @@ export function createPieceMesh({
     uv[i * 2 + 1] = (at.getY(i) - min.y) / height;
   }
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return geometry;
+}
 
+/**
+ * A hunt's next spot in the camera view (docs/hunts): a puzzle piece in 3D whose face is its part
+ * of the hunt's cover (`piecePictures`) (regular drops are coins; a hunt spot never is).
+ */
+export function createPieceMesh({
+  piece,
+  brandImage,
+  size,
+  depth,
+}: {
+  piece: HuntPiece;
+  brandImage: string | null | undefined;
+  /** The longest side, in metres. */
+  size: number;
+  depth: number;
+}): THREE.Mesh {
+  const geometry = pieceGeometry(piece, size, depth);
+  const { min, max } = geometry.boundingBox!;
+  const width = max.x - min.x;
+  const height = max.y - min.y;
   const face = new THREE.MeshStandardMaterial({
     color: PLAIN,
     roughness: 0.55,
@@ -94,11 +131,26 @@ export function createPieceMesh({
   const edge = new THREE.MeshStandardMaterial({ color: 0xf5e7c4, roughness: 0.7 });
   const mesh = new THREE.Mesh(geometry, [face, edge]);
 
-  loadPicture(imageOrPlatform(spotImage), (texture) => {
-    crop(texture, width / height);
-    face.map = texture;
-    face.color.set(0xffffff);
-    face.needsUpdate = true;
-  });
+  const show = ([first, ...rest]: ReturnType<typeof piecePictures>) => {
+    if (!first) return;
+    loadPicture(
+      first.src,
+      (texture) => {
+        const image = texture.image as { width: number; height: number };
+        const aspect = image.width / image.height;
+        const { repeat, offset } = first.part
+          ? piecePart(piece, aspect)
+          : coverCrop(aspect, width / height);
+        texture.repeat.set(...repeat);
+        // A texture is measured from its foot.
+        texture.offset.set(offset[0], 1 - offset[1] - repeat[1]);
+        face.map = texture;
+        face.color.set(0xffffff);
+        face.needsUpdate = true;
+      },
+      () => show(rest),
+    );
+  };
+  show(piecePictures(piece, brandImage));
   return mesh;
 }

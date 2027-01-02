@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { PAPER_HEIGHT, PAPER_WIDTH, paperLayout, type PaperPoint } from "@wadzzo/geo/hunt-paper";
 import { cn } from "@wadzzo/ui/lib/cn";
@@ -10,8 +10,19 @@ import { nextSpot, type FanHunt } from "~/lib/ar/hunts";
 /**
  * The hunt's paper map (docs/hunts): the brand's saved picture, with the fan's own progress drawn
  * on top of it: the way walked in green, a tick on each spot found and a ring on the next one.
+ * With `you`, the fan too: an arrow the way `heading` says they look, in the circle they may be in.
  */
-export function PaperMap({ hunt: h, className }: { hunt: FanHunt; className?: string }) {
+export function PaperMap({
+  hunt: h,
+  className,
+  you,
+  heading,
+}: {
+  hunt: FanHunt;
+  className?: string;
+  you?: { lat: number; lng: number; accuracy: number } | null;
+  heading?: () => number | null;
+}) {
   const layout = useMemo(
     () => (h.map ? paperLayout({ ...h.map, spots: h.spots }) : null),
     [h.map, h.spots],
@@ -74,8 +85,72 @@ export function PaperMap({ hunt: h, className }: { hunt: FanHunt; className?: st
               <animate attributeName="r" values="44;56;44" dur="2.4s" repeatCount="indefinite" />
             </circle>
           )}
+          {you && (
+            <You
+              at={at(layout.place(you))}
+              reach={you.accuracy * layout.perMetre * PAPER_WIDTH}
+              heading={heading}
+            />
+          )}
         </svg>
       )}
     </div>
+  );
+}
+
+/** Kept this far inside the paper, so a fan beyond its edge still sees which side they're on. */
+const EDGE = 60;
+/** A circle smaller than the arrow says nothing. */
+const SMALLEST_REACH = 60;
+
+function You({
+  at: [x, y],
+  reach,
+  heading,
+}: {
+  at: PaperPoint;
+  reach: number;
+  heading?: () => number | null;
+}) {
+  const arrow = useRef<SVGPathElement>(null);
+  // Turned straight on the element: the phone turns all the time, and nothing else has to redraw.
+  useEffect(() => {
+    if (!heading) return;
+    const turn = () => {
+      const h = heading();
+      arrow.current?.setAttribute("visibility", h === null ? "hidden" : "visible");
+      if (h !== null) arrow.current?.setAttribute("transform", `rotate(${h.toFixed(0)})`);
+    };
+    turn();
+    const id = setInterval(turn, 100);
+    return () => clearInterval(id);
+  }, [heading]);
+
+  const inX = Math.min(PAPER_WIDTH - EDGE, Math.max(EDGE, x));
+  const inY = Math.min(PAPER_HEIGHT - EDGE, Math.max(EDGE, y));
+  const outside = inX !== x || inY !== y;
+  return (
+    <g transform={`translate(${inX} ${inY})`} opacity={outside ? 0.7 : 1}>
+      {!outside && reach > SMALLEST_REACH && (
+        <circle
+          r={Math.min(reach, PAPER_WIDTH / 2)}
+          fill="#1668e3"
+          fillOpacity={0.14}
+          stroke="#1668e3"
+          strokeOpacity={0.4}
+          strokeWidth={3}
+        />
+      )}
+      <path
+        ref={arrow}
+        visibility="hidden"
+        d="M0 -88L38 -12H-38Z"
+        fill="#1668e3"
+        stroke="#fff"
+        strokeWidth={7}
+        strokeLinejoin="round"
+      />
+      <circle r={28} fill="#1668e3" stroke="#fff" strokeWidth={9} />
+    </g>
   );
 }

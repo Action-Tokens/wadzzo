@@ -48,13 +48,14 @@ export function useFeedbackSettings() {
   return { haptics, sound };
 }
 
-const SOURCES: Record<Rarity | "blip" | "focus", number> = {
+const SOURCES: Record<Rarity | "blip" | "focus" | "dig", number> = {
   common: require("../../../assets/sounds/chime-common.wav"),
   rare: require("../../../assets/sounds/chime-rare.wav"),
   epic: require("../../../assets/sounds/chime-epic.wav"),
   legendary: require("../../../assets/sounds/chime-legendary.wav"),
   mythic: require("../../../assets/sounds/chime-mythic.wav"),
   blip: require("../../../assets/sounds/blip.wav"),
+  dig: require("../../../assets/sounds/shovel-dig.mp3"),
   // Same blip, played softer: "you're aiming at a pin" (vs. the full blip
   // for "…and you can capture it").
   focus: require("../../../assets/sounds/blip.wav"),
@@ -122,9 +123,15 @@ export function useFeedback() {
     if (sound) play("focus");
   }, [haptics, sound]);
 
+  /** One stroke of the shovel (docs/hunts). */
+  const dug = useCallback(() => {
+    if (haptics) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (sound) play("dig");
+  }, [haptics, sound]);
+
   const tap = useCallback(() => {
     if (haptics) void Haptics.selectionAsync();
   }, [haptics]);
 
-  return { captured, cameIntoRange, focused, tap };
+  return { captured, cameIntoRange, focused, dug, tap };
 }

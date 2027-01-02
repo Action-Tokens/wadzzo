@@ -2,7 +2,7 @@ import { ViroARSceneNavigator, type ViroCameraTransform } from "@reactvision/rea
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { ChevronLeft, ChevronRight, Crosshair, Puzzle } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,16 +12,20 @@ import { Reticle } from "~/components/ar/ArHud";
 import { LiveCompass, LiveEdgeArrows, LiveRadar, poseMoved, useArPose, type Pose } from "~/components/ar/LiveHud";
 import { CameraModeSwitch } from "~/components/ar/CameraModeSwitch";
 import { CollectButton } from "~/components/ar/CollectButton";
+import { DigControl, DigGuide, DigPad } from "~/components/ar/DigControls";
 import { PinGame } from "~/components/ar/PinGame";
 import { CollectCelebration } from "~/components/fx/CollectCelebration";
 import { HuntCompleteSheet } from "~/components/hunts/HuntCompleteSheet";
-import { HuntClue, HuntOverlay } from "~/components/hunts/HuntOverlay";
+import { HuntButton, HuntMapPanel, PANEL_SHARE } from "~/components/hunts/HuntMapPanel";
+import { HuntOverlay } from "~/components/hunts/HuntOverlay";
 import { Glass } from "~/components/ui/surfaces";
 import { Text } from "~/components/ui/Text";
 import { useCollectPin, usePinQuery, usePinsQuery } from "~/lib/api/queries";
+import { DIG_STROKES } from "~/lib/ar/dig";
+import { followSite, resetDigging, useSite, useStrokes } from "~/lib/ar/digging";
 import { useFeedback } from "~/lib/ar/feedback";
 import { AR_CAPTURE_RADIUS, distanceMeters, formatDistance } from "~/lib/ar/geo";
-import { arTextureUrl, coinImage, useArTextures } from "~/lib/ar/arTexture";
+import { arTextureUrl, coinImage, coverTextureUrl, useArTextures } from "~/lib/ar/arTexture";
 import { useCameraHeading } from "~/lib/ar/cameraHeading";
 import { useGeolocation } from "~/lib/ar/location";
 import { pinArea, useDiscoveryPins } from "~/lib/ar/pins";
@@ -30,7 +34,7 @@ import { checkPermissions, requestPermissions, type PermKey, type PermStates } f
 import type { ArPin } from "~/lib/ar/types";
 import { useSession } from "~/lib/auth/session";
 import { useFollowHunt, useHuntsAround } from "~/lib/hunts/api";
-import { activeHunt, piecesInAr, pinsInCamera } from "~/lib/hunts/rules";
+import { activeHunt, huntsHere, piecesInAr, pinsInCamera } from "~/lib/hunts/rules";
 import type { FanHunt } from "~/lib/hunts/types";
 import { calibrate, placeAgain, placeInScene, VIEW_ONLY_RADIUS_M, viewOnlyTarget, type Calibration } from "~/lib/viro/placement";
 import { PIN_RADIUS_M } from "~/lib/viro/coinGeometry";
@@ -52,6 +56,8 @@ const AR_VISIBLE_RADIUS_M = 200;
 /** How long a piece just taken flies and rests in its place before the hunt goes on (the web's). */
 const PIECE_FLIES_MS = 1_900;
 const EMPTY_HUNTS: FanHunt[] = [];
+/** A piece out of the ground is seen this long before it is collected. */
+const PIECE_RISES_MS = 1_100;
 
 
 /**
@@ -66,8 +72,9 @@ const EMPTY_HUNTS: FanHunt[] = [];
  *  - aiming is the pointer: a pin under the reticle for 550 ms opens its card,
  *    400 ms off it closes it;
  *  - the capture is only celebrated after the server records it;
- *  - treasure hunts (docs/hunts): a hunt's next spot is its puzzle piece, never a coin, and its
- *    other spots aren't there yet; the clue is on screen and a taken piece flies into the puzzle.
+ *  - treasure hunts (docs/hunts): a hunt's next spot is a marked area, never a coin, and its
+ *    other spots aren't there yet. In range its piece is dug up out of the real ground (lib/ar/digging)
+ *    and flies into the puzzle.
  */
 export default function ArScreen() {
   const { c, rarity: rc } = useColors();
@@ -126,6 +133,9 @@ const AR_PERMS: PermKey[] = ["camera", "location", "motion"];
 function asGateStates(s: PermStates): Record<"camera" | "location" | "motion", PermState> {
   return { camera: s.camera ?? "pending", location: s.location ?? "pending", motion: s.motion ?? "pending" };
 }
+
+/** In range and still in the ground: it is dug up, not aimed at. */
+const diggable = (p: PlacedPin) => Boolean(p.buried) && p.distance <= AR_CAPTURE_RADIUS;
 
 function ArSession({
   focusPinId,
@@ -209,6 +219,8 @@ function ArSession({
   // pin are kept in refs so this callback stays the same.
   const aimTargets = useRef<AimTarget[]>([]);
   const preferRef = useRef(preferPinId);
+  /** The hunt spot in range to dig at (lib/ar/digging). */
+  const digTarget = useRef<{ id: string; position: readonly number[] } | null>(null);
   const aim = useRef(initialAim());
   useEffect(() => {
     preferRef.current = preferPinId;
@@ -245,6 +257,7 @@ function ArSession({
       return;
     }
     const now = Date.now();
+    followSite(p, digTarget.current, now);
     const before = aim.current.focused;
     const here = pinsUnder(p, aimTargets.current);
     under.current = here;
@@ -269,8 +282,14 @@ function ArSession({
       useArPose.setState({ pose: p });
     }
   }, [showFocus]);
-  // A new AR view starts without the last one's camera position.
-  useEffect(() => () => useArPose.setState({ pose: null }), []);
+  // A new AR view starts without the last one's camera position, and with no hole dug.
+  useEffect(
+    () => () => {
+      useArPose.setState({ pose: null });
+      resetDigging();
+    },
+    [],
+  );
 
   // ── Setup ──
   // Place pins as soon as tracking is normal and we have a fix + compass (no
@@ -313,9 +332,12 @@ function ArSession({
     const byId = new Map(pool.map((pin) => [pin.id, pin]));
     return (scenePinIds ?? []).flatMap((id) => {
       const pin = byId.get(id);
-      return pin ? [arTextureUrl(coinImage(pin)), arTextureUrl(pin.imageUrl)] : [];
+      if (!pin) return [];
+      const cover = pieces.get(id)?.coverImage;
+      const face = coinImage(pin);
+      return [...(face ? [arTextureUrl(face)] : []), arTextureUrl(pin.imageUrl), ...(cover ? [coverTextureUrl(cover)] : [])];
     });
-  }, [pool, scenePinIds]);
+  }, [pool, scenePinIds, pieces]);
   const textures = useArTextures(textureUrls);
 
   // Each pin stands at its real place, one size: near looks large and far small by itself.
@@ -325,9 +347,13 @@ function ArSession({
     return scenePinIds.flatMap((id) => {
       const pin = byId.get(id);
       if (!pin) return [];
-      const faceOk = textures.get(arTextureUrl(coinImage(pin)));
+      const face = coinImage(pin);
+      const faceOk = face ? textures.get(arTextureUrl(face)) : false;
       const artOk = textures.get(arTextureUrl(pin.imageUrl));
-      if (faceOk == null || artOk == null) return []; // still checking
+      const piece = pieces.get(pin.id) ?? null;
+      const cover = piece?.coverImage ? coverTextureUrl(piece.coverImage) : null;
+      const coverOk = cover ? textures.get(cover) : false;
+      if (faceOk == null || artOk == null || coverOk == null) return []; // still checking
       const real = distanceMeters(fix, pin);
       const target = focusPinId ? viewOnlyTarget(cal.fix, pin) : pin;
       const position = placeInScene(cal, target);
@@ -343,7 +369,10 @@ function ArSession({
         reason: capturable ? null : pin.lockReason,
         faceOk,
         artOk,
-        piece: pieces.get(pin.id) ?? null,
+        piece,
+        // Its part of the hunt's cover, else the brand's picture, else (null) the platform's logo.
+        picture: cover && coverOk ? { url: cover, part: true } : face && faceOk ? { url: arTextureUrl(face), part: false } : null,
+        buried: pieces.has(pin.id) && capturable,
         // Hunt only: kept in the scene but not drawn. Taking pins out and putting them back made
         // Viro replay their pop-in, move them and could hang the camera view.
         // So is every pin while a game is on screen: the pin is in the game then.
@@ -352,9 +381,9 @@ function ArSession({
     });
   }, [cal, fix, pool, focusPinId, scenePinIds, textures, pieces, huntOnly, playing, aside]);
 
-  // What can be aimed at (hidden pins can't): each pin's centre and how wide it is on screen.
+  // What can be aimed at (hidden pins can't, nor what is dug up): each pin's centre and how wide it is on screen.
   useEffect(() => {
-    aimTargets.current = placed.filter((p) => !p.hidden).map((p) => ({ id: p.pin.id, position: p.position, radius: PIN_RADIUS_M * PIN_SIZE * 1.1 }));
+    aimTargets.current = placed.filter((p) => !p.hidden && !diggable(p)).map((p) => ({ id: p.pin.id, position: p.position, radius: PIN_RADIUS_M * PIN_SIZE * 1.1 }));
   }, [placed]);
 
   const target = placed.find((p) => p.pin.id === focusedId && !p.hidden) ?? null;
@@ -385,6 +414,33 @@ function ArSession({
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const shownHunt = taken ? (hunts.find((h) => h.id === taken.huntId) ?? null) : focusPinId ? null : activeHunt(hunts, fix, opened);
   const finished = hunts.find((h) => h.id === finishedId) ?? null;
+  /** The hunt's map, opened by its button. It makes room for a piece just taken. */
+  const { height: screenHeight } = useWindowDimensions();
+  const [mapOpen, setMapOpen] = useState(false);
+  const closeMap = useCallback(() => setMapOpen(false), []);
+  const here = useMemo(() => huntsHere(hunts, fix), [hunts, fix]);
+  const liveHunts = hunts.filter((h) => !h.ended && !h.progress.complete).length;
+  const showMap = mapOpen && shownHunt !== null && !taken;
+  const mapButton = !focusPinId && !showMap && !taken && (shownHunt !== null || liveHunts > 0);
+  const openMap = () => (shownHunt ? setMapOpen(true) : router.push("/hunts"));
+
+  // ── Digging (docs/hunts) ── One spot at a time: the hunt on screen first, then a hole already
+  // begun, then the one it was, so two spots equally near don't take turns.
+  const strokes = useStrokes((s) => s.strokes);
+  const siteId = useSite((s) => s.pinId);
+  const stage = useSite((s) => s.stage);
+  const digPin = useMemo(() => {
+    if (taken) return null;
+    const rank = (p: PlacedPin) =>
+      (shownHunt?.spots.some((s) => s.pinId === p.pin.id) ? 0 : 4) + (strokes[p.pin.id] ? 0 : 2) + (p.pin.id === siteId ? 0 : 1);
+    return placed.filter((p) => !p.hidden && diggable(p)).sort((a, b) => rank(a) - rank(b) || a.distance - b.distance)[0] ?? null;
+  }, [placed, taken, shownHunt, strokes, siteId]);
+  useEffect(() => {
+    digTarget.current = digPin ? { id: digPin.pin.id, position: digPin.position } : null;
+  }, [digPin]);
+  const digging = digPin !== null && digPin.pin.id === siteId && stage === "dig" ? digPin.pin : null;
+  const dug = digging ? (strokes[digging.id] ?? 0) : 0;
+  const [failedId, setFailedId] = useState<string | null>(null);
   useEffect(() => {
     if (!taken) return;
     const id = setTimeout(() => {
@@ -414,6 +470,7 @@ function ArSession({
           return;
         }
         setCaptureError(null);
+        setFailedId(null);
         setCapturing(pin);
         collect.mutate(
           { id: pin.id, lat: fix.lat, lng: fix.lng },
@@ -436,7 +493,10 @@ function ArSession({
               useFollowHunt.getState().follow(hunt.id);
               setTaken({ huntId: hunt.id, index: spot.position - 1 });
             },
-            onError: (err) => setCaptureError(err.message),
+            onError: (err) => {
+              setCaptureError(err.message);
+              setFailedId(pin.id);
+            },
             onSettled: () => {
               setCapturing(null);
               // The game stays up, showing the pin it won, until the server has answered.
@@ -472,6 +532,25 @@ function ArSession({
     },
     [won, capture, fix, requireAuth],
   );
+  /** A stroke of the shovel. The last one brings the piece up, and it is collected. */
+  const stroke = () => {
+    if (!digging || capturing || dug >= DIG_STROKES) return false;
+    if (dug === 0 && !requireAuth("ar", () => undefined)) return false;
+    useStrokes.getState().stroke(digging.id);
+    feedback.dug();
+    return true;
+  };
+  // Out of the ground: seen for a moment, then collected. After a failure the fan tries again.
+  const out = digging && dug >= DIG_STROKES && failedId !== digging.id && !capturing ? digging : null;
+  const captureRef = useRef(capture);
+  useEffect(() => {
+    captureRef.current = capture;
+  }, [capture]);
+  useEffect(() => {
+    if (!out) return;
+    const id = setTimeout(() => captureRef.current(out), PIECE_RISES_MS);
+    return () => clearTimeout(id);
+  }, [out]);
   const onWin = useCallback(() => {
     if (!playing) return;
     setWon((prev) => new Set(prev).add(playing.id));
@@ -492,8 +571,9 @@ function ArSession({
 
       {/* The camera's own controls step aside while a game is played over it. */}
       {!playing && (<>
+      {digging && dug < DIG_STROKES && <DigPad onStroke={stroke} />}
       <Reticle locked={Boolean(target)} armed={armed} />
-      {cal && <LiveEdgeArrows placed={placed} focusedId={focusedId} rc={rc} />}
+      {cal && <LiveEdgeArrows placed={stage === "find" ? placed : placed.filter((p) => p !== digPin)} focusedId={focusedId} rc={rc} />}
       <LiveCompass cal={cal} heading={heading} top={insetsTop + 64} />
 
       <View pointerEvents="box-none" style={{ position: "absolute", top: insetsTop + 14, left: 16, right: 16, flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", zIndex: 30 }}>
@@ -518,9 +598,7 @@ function ArSession({
       )}
 
       {/* Bottom action — just the action; the card beside the coin says the rest. */}
-      <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(6, insetsBottom - 6), zIndex: 30 }}>
-        {/* The hunt's clue sits right above the button, in the same column. */}
-        {shownHunt && <HuntClue hunt={shownHunt} fix={fix} fresh={taken?.huntId === shownHunt.id ? taken.index : null} />}
+      <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, bottom: showMap ? screenHeight * PANEL_SHARE.half + 8 : Math.max(6, insetsBottom - 6), zIndex: 30 }}>
         {/* Pins behind each other. Outside the pin's own animation, so it stays put while stepping. */}
         {target && !capturing && stack.of > 1 && (
           <Pressable onPress={() => onPinTap(target.pin.id)} accessibilityRole="button" accessibilityLabel={`Pin ${stack.at} of ${stack.of} here. Next`} hitSlop={8} style={{ alignSelf: "center", marginBottom: 10 }}>
@@ -531,12 +609,12 @@ function ArSession({
             </Glass>
           </Pressable>
         )}
-        {capturing ? (
+        {capturing && capturing.id !== digging?.id ? (
           <Animated.View key={`capturing-${capturing.id}`} style={{ alignSelf: "center" }}>
             <CollectButton pin={capturing} busy />
           </Animated.View>
         ) : target && (
-          <Animated.View key={target.pin.id} entering={FadeInDown.springify().stiffness(420).damping(32)} exiting={FadeOutDown} style={{ alignSelf: "center", width: "100%", maxWidth: 304 }}>
+          <Animated.View key={target.pin.id} entering={FadeInDown.springify().stiffness(420).damping(32)} exiting={FadeOutDown} style={{ alignSelf: "center", width: "100%", maxWidth: mapButton ? 208 : 304 }}>
             {armed ? (
               <CollectButton pin={target.pin} retry={won.has(target.pin.id)} onCollect={start} />
             ) : (
@@ -555,6 +633,22 @@ function ArSession({
             )}
           </Animated.View>
         )}
+        {/* The hunt's spot here: how to get to the shovel, then the shovel. */}
+        {digPin && siteId === digPin.pin.id && (
+          <View pointerEvents="box-none" style={{ marginTop: 8 }}>
+            {digging ? (
+              <DigControl
+                title={digging.title}
+                strokes={dug}
+                busy={capturing !== null || out !== null}
+                failed={failedId === digging.id}
+                onTap={() => void (failedId === digging.id ? capture(digging) : stroke())}
+              />
+            ) : (
+              <DigGuide />
+            )}
+          </View>
+        )}
         {/* Status, small, at the very bottom: finding bearings / nothing nearby / recalibrate (that
             last one only while nothing is aimed at, so it never sits under the collect button). */}
         <View pointerEvents="box-none" style={{ alignItems: "center", marginTop: 6 }}>
@@ -569,7 +663,7 @@ function ArSession({
               <Text className="font-hud text-center text-[9.5px] font-semibold uppercase tracking-[1.2px] text-ar-dim">Nothing within {formatDistance(AR_VISIBLE_RADIUS_M)}</Text>
               <Text className="mt-0.5 text-center text-[10px] text-ar-faint">Head toward a pin on the map — it shows up here within {formatDistance(AR_VISIBLE_RADIUS_M)}, and you can capture it within {formatDistance(AR_CAPTURE_RADIUS)}.</Text>
             </Glass>
-          ) : !target && !capturing ? (
+          ) : !target && !capturing && !digPin ? (
             <Pressable onPress={() => doCalibrate()} accessibilityLabel="Recalibrate direction" hitSlop={6}>
               <Glass style={{ borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 5 }}>
                 <Crosshair size={10} strokeWidth={2.4} color={c("ar-text-faint")} />
@@ -588,6 +682,8 @@ function ArSession({
           top={insetsTop + 100}
         />
       )}
+      {mapButton && <HuntButton hunt={shownHunt} count={shownHunt ? here.length : liveHunts} fix={fix} bottom={Math.max(6, insetsBottom - 6) + 30} onOpen={openMap} />}
+      {showMap && <HuntMapPanel hunt={shownHunt} others={here} fix={fix} cal={cal} onClose={closeMap} />}
       {/* Hunt only (right, halfway down; icon only): hide every pin that isn't a hunt piece. */}
       {pieces.size > 0 && !focusPinId && (
         <Pressable

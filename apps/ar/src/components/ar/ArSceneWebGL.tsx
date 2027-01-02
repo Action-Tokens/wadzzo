@@ -1,11 +1,14 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "~/lib/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
 import { CameraModeSwitch } from "~/components/ar/CameraModeSwitch";
 import { CollectButton } from "~/components/ar/CollectButton";
+import { DigControl } from "~/components/ar/DigControl";
+import { DigGuide } from "~/components/ar/DigGuide";
 import { ArRadar, CompassStrip, EdgeArrow, Reticle, type Placed } from "~/components/ar/ArScene";
 import { cn } from "@wadzzo/ui/lib/cn";
 import { ArButton } from "~/components/ui/ArButton";
@@ -15,10 +18,22 @@ import {
   distanceMeters,
   offsetBy,
 } from "@wadzzo/ar-core/ar/geo";
+import { useDigging } from "~/lib/ar/digging";
+import { useFeedback } from "~/lib/ar/feedback";
 import { angleDelta } from "~/lib/ar/heading";
+import { HeadingStore, Turning } from "~/lib/ar/heading.store";
 import { cameraFrustum } from "~/lib/ar/projection";
 import { arView } from "~/lib/ar/view";
+import {
+  DIG_STROKES,
+  HOLD_STROKE_MS,
+  moveHand,
+  shovelLift,
+  startHand,
+  type DigHand,
+} from "@wadzzo/ar-core/ar/dig";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
+import { type DigStage, groundAhead, type Look } from "@wadzzo/ar-core/ar/seek";
 import {
   aimedOf,
   hidingIt,
@@ -29,8 +44,17 @@ import {
 } from "@wadzzo/ar-core/ar/stack";
 import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
 import type { HuntPiece } from "~/lib/ar/hunts";
+import { cardFit } from "~/lib/ar/pinSize";
+import type { ArBody } from "~/lib/ar/stage/types";
+import { CARD_H, CARD_W } from "~/lib/ar/webgl/card";
+import type { ViroStage } from "~/lib/ar/viro/stage";
 import { findPinId } from "~/lib/ar/webgl/findPinId";
-import { ArPinObject3D, PIN_FLOAT_HEIGHT_M, PIN_RADIUS_M } from "~/lib/ar/webgl/ArPinObject3D";
+import {
+  ArPinObject3D,
+  PIN_FLOAT_HEIGHT_M,
+  PIN_RADIUS_M,
+  RISE_MS,
+} from "~/lib/ar/webgl/ArPinObject3D";
 import {
   ClickHandler,
   DeviceOrientationControls,
@@ -38,11 +62,31 @@ import {
 } from "~/lib/augmented-reality/locationbased-ar";
 import { formatDistance } from "@wadzzo/platform/units";
 
+/** ReactVision and its engine, only downloaded by a screen that draws with it. */
+const ViroStageView = dynamic(() => import("~/components/ar-viro/ViroStageView"), { ssr: false });
+
 /** Eye height the camera sits at, metres — a phone held up to look through. */
 const CAMERA_HEIGHT_M = 1.6;
 
-/** How wide a pin's card is for each metre away: most of a phone's screen, near or far. */
-const CARD_WIDTH = 0.32;
+/** ReactVision not drawing by then, three.js does: a slow line mustn't leave a fan without pins. */
+const VIRO_WAIT_MS = 25_000;
+
+/** Looking down at a shovel by this many degrees, pins nearer than `BY_THE_HOLE_M` step aside. */
+const DIGS_DEG = 20;
+const BY_THE_HOLE_M = 10;
+
+/** A spot once in range stays so for this much farther: GPS wanders, and a dig isn't cut short. */
+const STILL_IN_RANGE = 1.2;
+
+/** A buried piece is aimed at by its label too, which is as wide on screen near and far. */
+const SITE_RADIUS = 0.09;
+
+const seen = new THREE.Vector3();
+/** Whether the ground at a place is in the picture, or just above or below it. */
+function onScreen(camera: THREE.Camera, at: THREE.Vector3) {
+  seen.copy(at).setY(0).project(camera);
+  return seen.z < 1 && Math.abs(seen.x) < 1.1 && Math.abs(seen.y) < 3;
+}
 
 /**
  * How far away a single view-only pin (`focusPinId`/`ignoreRange` mode) is
@@ -107,6 +151,9 @@ export function ArSceneWebGL({
   ignoreRange,
   preferPinId,
   pieces,
+  hunting = null,
+  onDig,
+  viro = true,
 }: {
   pins: ArPin[];
   /** Pins that are a treasure hunt's next spot: drawn as their puzzle piece (docs/hunts). */
@@ -157,6 +204,23 @@ export function ArSceneWebGL({
   ignoreRange?: boolean;
   /** A pin to prefer as the initial target once it enters the focus cone. */
   preferPinId?: string;
+  /**
+   * A hunt is being played with its treasure map under this view (docs/hunts): the map takes the
+   * place of the radar and the compass, `corner` stands where the radar was, and only the arrow to
+   * `pinId`, the next spot, is left at the edges.
+   */
+  hunting?: {
+    pinId: string | null;
+    corner: React.ReactNode;
+    /** Its map is open, over the lower part of the view. */
+    map: boolean;
+    /** A piece is flying into the puzzle: nothing else is said meanwhile. */
+    taking: boolean;
+  } | null;
+  /** Before the first stroke of the shovel: whether the fan may dig (signed in, located). */
+  onDig?: () => boolean;
+  /** Drawn by ReactVision; off, by three.js. The screen is the same either way. */
+  viro?: boolean;
 }) {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -165,7 +229,33 @@ export function ArSceneWebGL({
     pausedRef.current = paused;
   }, [paused]);
 
-  const [heading, setHeading] = useState(0);
+  // ReactVision draws, unless it can't on this phone (or `viro` is off): then three.js does.
+  const [viroFailed, setViroFailed] = useState(false);
+  const withViro = viro && !viroFailed;
+  const [Stage, setStage] = useState<{ make: typeof ViroStage } | null>(null);
+  useEffect(() => {
+    if (!withViro || Stage) return;
+    import("~/lib/ar/viro/stage").then(
+      (m) => setStage({ make: m.ViroStage }),
+      () => setViroFailed(true),
+    );
+  }, [withViro, Stage]);
+  const stage = useMemo(
+    () => (withViro && Stage ? new Stage.make(videoElement) : null),
+    [withViro, Stage, videoElement],
+  );
+  const waiting = withViro && !stage;
+  const [drawing, setDrawing] = useState(false);
+  useEffect(() => {
+    if (!withViro || drawing || !videoElement) return;
+    const id = setTimeout(() => setViroFailed(true), VIRO_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [withViro, drawing, videoElement]);
+  useEffect(() => stage?.pause(paused), [stage, paused]);
+
+  const [heading] = useState(() => new HeadingStore());
+  /** Goes up when the pins in the scene have been brought up to date: they aren't React's own. */
+  const [, setSynced] = useState(0);
   const [targetPin, setTargetPin] = useState<ArPin | null>(null);
   const [manual, setManual] = useState(false);
   const [viewport, setViewport] = useState({ w: 430, h: 850 });
@@ -188,7 +278,7 @@ export function ArSceneWebGL({
   // Mutable engine handles — imperative by nature (Three.js owns its own
   // object graph), kept in refs rather than state so the render loop never
   // waits on a React re-render to see its own last frame's work.
-  const pinObjectsRef = useRef<Map<string, ArPinObject3D>>(new Map());
+  const pinObjectsRef = useRef<Map<string, ArBody>>(new Map());
   const locarRef = useRef<InstanceType<typeof LocationBased> | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const openCardIdRef = useRef<string | null>(null);
@@ -217,11 +307,55 @@ export function ArSceneWebGL({
     if (id) preferredIdRef.current = id;
   };
 
+  // ── Digging up a hunt's piece (docs/hunts) ───────────────────────────────
+  const strokes = useDigging((s) => (targetPin ? (s.strokes[targetPin.id] ?? 0) : 0));
+  const feedback = useFeedback();
+  /** The spot in range, and where the fan is with it: finding the area, the ground, or digging. */
+  const [site, setSite] = useState<{ id: string; stage: DigStage } | null>(null);
+  const siteRef = useRef(site);
+  const huntPinRef = useRef(hunting?.pinId);
+  useEffect(() => {
+    huntPinRef.current = hunting?.pinId;
+  }, [hunting?.pinId]);
+  const toldRef = useRef(feedback);
+  useEffect(() => {
+    toldRef.current = feedback;
+  }, [feedback]);
+  /** Dug out and rising; it's collected once it is up. */
+  const [rising, setRising] = useState<string | null>(null);
+  /** The thumb on the screen, and whether it has dug since it came down. */
+  const handRef = useRef<{
+    hand: DigHand;
+    dug: boolean;
+    ground: number;
+    lift: number;
+    /** Where it came down, and how far it is to a side of that now, -1 to 1. */
+    x: number;
+    y: number;
+    lean: number;
+  } | null>(null);
+  /** Aim stays put while the thumb works: sliding it shakes the phone. */
+  const diggingRef = useRef(false);
+  const holdRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const captureRef = useRef(onCapture);
+  useEffect(() => {
+    captureRef.current = onCapture;
+  }, [onCapture]);
+  useEffect(() => {
+    if (!rising) return;
+    const id = setTimeout(() => {
+      const obj = pinObjectsRef.current.get(rising);
+      setRising(null);
+      if (obj) captureRef.current(obj.getPin());
+    }, RISE_MS);
+    return () => clearTimeout(id);
+  }, [rising]);
+
   // ── Engine setup — once, on mount ────────────────────────────────────────
   useEffect(() => {
     const container = containerRef.current;
     const video = videoElement;
-    if (!container) return;
+    if (!container || waiting) return;
 
     let cancelled = false;
 
@@ -237,26 +371,31 @@ export function ArSceneWebGL({
     camera.position.set(0, CAMERA_HEIGHT_M, 0);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    // Fully transparent: the camera feed is a plain DOM `<video>` layered
-    // underneath this canvas, not a texture drawn inside it. See the note on
-    // `videoEl` in the props for why.
-    renderer.setClearColor(0x000000, 0);
+    const renderer = stage ? null : new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    const surface: HTMLElement = stage ? container : renderer!.domElement;
+    if (renderer) {
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      // Fully transparent: the camera feed is a plain DOM `<video>` layered
+      // underneath this canvas, not a texture drawn inside it. See the note on
+      // `videoEl` in the props for why.
+      renderer.setClearColor(0x000000, 0);
+      // For the shovel, which is cut off where it goes into the ground (`digSite`).
+      renderer.localClippingEnabled = true;
 
-    // The canvas is appended imperatively, so it lands after React's children
-    // in document order. Without an explicit layer it would paint above the
-    // positioned video beneath it and hide the camera entirely. Sits at 10:
-    // above the feed (0), below every HUD element (20+).
-    Object.assign(renderer.domElement.style, {
-      position: "absolute",
-      inset: "0",
-      width: "100%",
-      height: "100%",
-      zIndex: "10",
-    });
-    container.appendChild(renderer.domElement);
+      // The canvas is appended imperatively, so it lands after React's children
+      // in document order. Without an explicit layer it would paint above the
+      // positioned video beneath it and hide the camera entirely. Sits at 10:
+      // above the feed (0), below every HUD element (20+).
+      Object.assign(renderer.domElement.style, {
+        position: "absolute",
+        inset: "0",
+        width: "100%",
+        height: "100%",
+        zIndex: "10",
+      });
+      container.appendChild(renderer.domElement);
+    }
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.85));
     const sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -267,7 +406,7 @@ export function ArSceneWebGL({
     locarRef.current = locar;
 
     const deviceOrientationControls = new DeviceOrientationControls(camera);
-    const clickHandler = new ClickHandler(renderer);
+    const clickHandler = renderer && new ClickHandler(renderer);
     const raycaster = new THREE.Raycaster();
 
     let disposed = false;
@@ -300,7 +439,7 @@ export function ArSceneWebGL({
       const handleResize = () => {
         const w = container.clientWidth;
         const h = container.clientHeight;
-        renderer.setSize(w, h);
+        renderer?.setSize(w, h);
 
         const aspect =
           video && video.videoWidth > 0 && video.videoHeight > 0
@@ -328,16 +467,40 @@ export function ArSceneWebGL({
       const FOCUS_OPEN_MS = 550;
       const FOCUS_CLOSE_MS = 400;
 
-      const onClick = () => {
-        const hits = clickHandler.raycast(camera, scene) as THREE.Intersection[];
-        const pinId = findPinId(hits.find((h) => h.object.visible)?.object);
+      const onClick = (e: MouseEvent) => {
+        // The end of a slide of the shovel, not a tap on a pin.
+        if (handRef.current?.dug) return;
+        let pinId: string | null | undefined;
+        if (clickHandler) {
+          const hits = clickHandler.raycast(camera, scene) as THREE.Intersection[];
+          pinId = findPinId(hits.find((h) => h.object.visible)?.object);
+        } else {
+          // Not a button over the view, only the view itself.
+          if (!(e.target instanceof HTMLCanvasElement)) return;
+          const box = container.getBoundingClientRect();
+          const at = new THREE.Vector2(
+            ((e.clientX - box.left) / box.width) * 2 - 1,
+            1 - ((e.clientY - box.top) / box.height) * 2,
+          );
+          raycaster.setFromCamera(at, camera);
+          const { origin, direction } = raycaster.ray;
+          const pins = [...pinObjectsRef.current].filter(([, o]) => o.getMesh().visible);
+          pinId = pinsUnder(
+            { position: origin.toArray(), forward: direction.toArray() },
+            pins.map(([id, o]) => ({
+              id,
+              position: o.getMesh().position.toArray(),
+              radius: PIN_RADIUS_M,
+            })),
+          )[0]?.id;
+        }
         if (!pinId) return;
         // Tapped again: on to the one behind it.
         const behind =
           pinId === openCardIdRef.current && nextBehind(underRef.current, seenRef.current);
         preferredIdRef.current = behind || pinId;
       };
-      renderer.domElement.addEventListener("click", onClick);
+      surface.addEventListener("click", onClick);
 
       const readView = () => {
         // Empty until the first motion event (and for good on a computer).
@@ -352,12 +515,41 @@ export function ArSceneWebGL({
       };
       arView.read = readView;
 
-      renderer.setAnimationLoop(() => {
+      let lastFrame = performance.now();
+      const forward = new THREE.Vector3();
+      const ahead = new THREE.Vector3();
+      const frame = () => {
         if (pausedRef.current) return;
         deviceOrientationControls.update();
 
-        for (const [id, obj] of pinObjectsRef.current) {
-          obj.update(camera);
+        const dug = useDigging.getState().strokes;
+        const now = performance.now();
+        const dt = Math.min(0.1, (now - lastFrame) / 1000);
+        lastFrame = now;
+
+        // Which way the phone looks. `down` stays null without motion sensors.
+        camera.getWorldDirection(forward);
+        const facing = ((Math.atan2(forward.x, -forward.z) * 180) / Math.PI + 360) % 360;
+        const motion = deviceOrientationControls.deviceOrientation as { beta?: number | null };
+        const down = motion.beta == null ? null : (-Math.asin(forward.y) * 180) / Math.PI;
+        // Looking straight down, "ahead" is where the top of the phone points.
+        if (Math.abs(forward.y) > 0.94) ahead.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        else ahead.copy(forward);
+        ahead.setY(0).normalize().multiplyScalar(groundAhead(camera.position.y, down));
+        let nextSite: typeof siteRef.current = null;
+
+        const digsNow = siteRef.current?.stage === "dig" && (down ?? 0) >= DIGS_DEG;
+        // One hole at a time: with spots of two hunts here, the one begun, else the one the map shows.
+        const last = siteRef.current?.id;
+        const begun = last && dug[last] ? last : undefined;
+        const first = begun ?? huntPinRef.current;
+        const inOrder = [...pinObjectsRef.current].sort(
+          ([a], [b]) => Number(b === first) - Number(a === first),
+        );
+        const opened = pinObjectsRef.current.get(openCardIdRef.current ?? "");
+        const reading = Boolean(opened && !opened.buried);
+        for (const [id, obj] of inOrder) {
+          const held = diggingRef.current && id === openCardIdRef.current;
 
           // Keep each card's own copy of "how far, close enough?" current —
           // it repaints only when the rendered text would actually change.
@@ -376,21 +568,53 @@ export function ArSceneWebGL({
               );
           obj.setRangeInfo(real, real <= AR_CAPTURE_RADIUS);
 
+          if (obj.buried) {
+            const reach = AR_CAPTURE_RADIUS * (obj.stage === "find" ? 1 : STILL_IN_RANGE);
+            let look: Look | null = null;
+            if (real <= reach && (!nextSite || nextSite.stage === "find")) {
+              const dx = obj.home.x - camera.position.x;
+              const dz = obj.home.z - camera.position.z;
+              const aside = angleDelta(facing, (Math.atan2(dx, -dz) * 180) / Math.PI);
+              look = { aside, distance: real, down };
+            }
+            obj.approach(look, dt, camera.position, ahead);
+            if (look && (!nextSite || obj.stage !== "find")) nextSite = { id, stage: obj.stage };
+          }
+          obj.quiet = reading;
+          obj.setStrokes(dug[id] ?? 0, held ? handRef.current : null);
+          obj.update(camera);
+
           // The focused pin shows its card; everything else hides its own.
           if (id === openCardIdRef.current) obj.open();
           else obj.close();
 
           const mesh = obj.getMesh();
-          mesh.visible = !asideRef.current.has(id);
           const range = camera.position.distanceTo(mesh.position);
-          obj.placeCard(range * CARD_WIDTH, range * 0.22);
+          // Nor does a pin right here stand in front of the hole being dug.
+          const inTheWay = digsNow && !obj.buried && range < BY_THE_HOLE_M;
+          mesh.visible = !asideRef.current.has(id) && !inTheWay;
+          const away = Math.max(range, 1);
+          const card = cardFit({ vFovDeg: camera.fov, aspect: camera.aspect }, CARD_H / CARD_W, {
+            radius: PIN_RADIUS_M / away,
+            rise: (PIN_FLOAT_HEIGHT_M - camera.position.y) / away,
+          });
+          obj.placeCard(range * card.width, range * card.foot);
         }
 
-        renderer.render(scene, camera);
+        if (stage) stage.render(camera);
+        else renderer?.render(scene, camera);
+
+        const was = siteRef.current;
+        if (was?.id !== nextSite?.id || was?.stage !== nextSite?.stage) {
+          siteRef.current = nextSite;
+          setSite(nextSite);
+          if (nextSite?.stage === "ground") toldRef.current.cameIntoRange();
+          else if (nextSite?.stage === "dig") toldRef.current.dug();
+        }
 
         // Aiming is the pointer: the pins under the middle of the screen, nearest first. The one
         // in front is taken, unless the fan stepped to one behind it (or came here for one).
-        const under = pinsUnder(
+        const aimedAt = pinsUnder(
           {
             position: camera.position.toArray(),
             forward: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray(),
@@ -398,15 +622,33 @@ export function ArSceneWebGL({
           [...pinObjectsRef.current].map(([id, o]) => ({
             id,
             position: o.getMesh().position.toArray(),
-            radius: PIN_RADIUS_M,
+            radius: o.buried
+              ? Math.max(
+                  PIN_RADIUS_M,
+                  camera.position.distanceTo(o.getMesh().position) * SITE_RADIUS,
+                )
+              : PIN_RADIUS_M,
           })),
         );
+        // Where a piece is buried isn't one to step to: its own words lead there (`DigGuide`), so a
+        // pin on the same spot can be collected at any time.
+        const pinsHere = aimedAt.filter((u) => !pinObjectsRef.current.get(u.id)?.buried);
+        const under = pinsHere.length > 0 ? pinsHere : aimedAt;
         underRef.current = under;
         raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
         const openPin = pinObjectsRef.current.get(openCardIdRef.current ?? "");
+        // A shovel in range is dug anywhere on the screen: a phone in the hand is never quite still.
+        // Once begun it stays the one, whatever else passes the middle.
+        const shovel = [...pinObjectsRef.current.values()].find(
+          (o) => o.diggable && onScreen(camera, o.getMesh().position),
+        );
+        const shovelId = shovel?.getPin().id ?? null;
         const centrePinId =
+          (diggingRef.current && openPin ? openPin.getPin().id : null) ??
+          (shovelId && dug[shovelId] ? shovelId : null) ??
           aimedOf(under, chosenRef.current ?? preferPinRef.current) ??
-          (openPin?.aimedAtCard(raycaster) ? openPin.getPin().id : null);
+          (openPin?.aimedAtCard(raycaster) ? openPin.getPin().id : null) ??
+          shovelId;
 
         if (centrePinId) {
           unfocusStart = null;
@@ -462,24 +704,30 @@ export function ArSceneWebGL({
         // `lib/ar/heading.ts` derives it from raw device angles, just from
         // the quaternion the engine already has rather than a second copy of
         // the sensor pipeline.
-        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-        const h = (Math.atan2(forward.x, -forward.z) * 180) / Math.PI;
-        setHeading(((h % 360) + 360) % 360);
-      });
+        heading.set(facing);
+      };
+      let frameId = 0;
+      const everyFrame = () => {
+        frameId = requestAnimationFrame(everyFrame);
+        frame();
+      };
+      everyFrame();
 
       disposeRef.current = () => {
         disposed = true;
         if (arView.read === readView) arView.read = () => null;
-        renderer.setAnimationLoop(null);
+        cancelAnimationFrame(frameId);
         window.removeEventListener("resize", handleResize);
         window.removeEventListener("orientationchange", handleResize);
         video?.removeEventListener("loadedmetadata", handleResize);
-        renderer.domElement.removeEventListener("click", onClick);
+        surface.removeEventListener("click", onClick);
         deviceOrientationControls.dispose();
         for (const obj of pinObjectsRef.current.values()) obj.dispose();
         pinObjectsRef.current.clear();
-        renderer.dispose();
-        container.removeChild(renderer.domElement);
+        if (renderer) {
+          renderer.dispose();
+          container.removeChild(renderer.domElement);
+        }
       };
     };
 
@@ -505,7 +753,7 @@ export function ArSceneWebGL({
     // it doesn't re-run again. Pins and GPS are synced by the effects below
     // via the live `locar`/`pinObjectsRef` handles rather than by re-running
     // this whole setup.
-  }, [videoElement]);
+  }, [videoElement, stage, waiting]);
 
   // ── Keep pins in sync with the live query ────────────────────────────────
   useEffect(() => {
@@ -535,7 +783,8 @@ export function ArSceneWebGL({
 
     for (const pin of scoped) {
       if (existing.has(pin.id)) continue;
-      const obj = new ArPinObject3D(pin, pieces?.get(pin.id));
+      const piece = pieces?.get(pin.id) ?? null;
+      const obj: ArBody = stage ? stage.add(pin, piece) : new ArPinObject3D(pin, piece);
 
       // Where the mesh actually goes: the pin's real coordinates, unless
       // this is view-only mode *and* the real drop is further than
@@ -566,6 +815,7 @@ export function ArSceneWebGL({
       locar.add(obj.getMesh(), lng, lat, PIN_FLOAT_HEIGHT_M);
       existing.set(pin.id, obj);
     }
+    setSynced((n) => n + 1);
     // `videoElement`, `originFor` and `fix` aren't read for their own sake
     // here — they're re-sync triggers, not new inputs to the diffing logic
     // above `nextIds` already uses. `locarRef` only exists once the engine
@@ -584,7 +834,7 @@ export function ArSceneWebGL({
     // already exists — `existing.has(pin.id)` skips it, so a view-only pin's
     // virtual placement is computed once and then held still rather than
     // drifting with the viewer's own GPS noise.
-  }, [pins, pieces, focusPinId, videoElement, originFor, fix, ignoreRange]);
+  }, [pins, pieces, focusPinId, videoElement, stage, originFor, fix, ignoreRange]);
 
   // ── Feed GPS fixes from the parent's own geolocation hook ───────────────
   // `LocationBased` can watch position itself, but the parent already runs
@@ -608,7 +858,7 @@ export function ArSceneWebGL({
     if (!locar) return;
     locar.fakeGps(fix.lng, fix.lat);
     setOriginFor(locar);
-  }, [fix, videoElement]);
+  }, [fix, videoElement, stage, waiting]);
 
   const pin = targetPin;
   // Always the true GPS distance, and always what gates capture — `ignoreRange`
@@ -618,34 +868,136 @@ export function ArSceneWebGL({
   const capturable =
     pin != null && pinStatus(pin) === "collectible" && distance <= AR_CAPTURE_RADIUS;
 
+  // Its area is still to be found, or the ground: nothing to press yet.
+  const digStage = pin && site?.id === pin.id ? site.stage : null;
+  const digPin = pin && digStage === "dig" && pinStatus(pin) === "collectible" ? pin : null;
+  const { readyToDig } = feedback;
+  const nearSpot = site !== null;
+  useEffect(() => {
+    if (nearSpot) readyToDig();
+  }, [nearSpot, readyToDig]);
+
+  // Said with another pin in the middle too: that one may be on the very same spot.
+  const guide = site && site.stage !== "dig" && !hunting?.taking ? site.stage : null;
+  const digBusy = digPin !== null && (rising === digPin.id || busyPinId === digPin.id);
+
+  const stroke = () => {
+    if (!digPin || digBusy) return;
+    const { strokes: all, stroke: add } = useDigging.getState();
+    const done = all[digPin.id] ?? 0;
+    if (done >= DIG_STROKES) return;
+    if (done === 0 && onDig && !onDig()) return stopHold();
+    add(digPin.id);
+    feedback.dug();
+    if (handRef.current) handRef.current.dug = true;
+    if (done + 1 >= DIG_STROKES) {
+      stopHold();
+      setRising(digPin.id);
+    }
+  };
+  const strokeRef = useRef(stroke);
+  useEffect(() => {
+    strokeRef.current = stroke;
+  });
+  const stopHold = () => {
+    if (holdRef.current) clearInterval(holdRef.current);
+    holdRef.current = null;
+  };
+  /** A thumb held still digs by itself. */
+  const startHold = () => {
+    stopHold();
+    holdRef.current = setInterval(() => strokeRef.current(), HOLD_STROKE_MS);
+  };
+  useEffect(() => stopHold, []);
+  const letGo = () => {
+    stopHold();
+    diggingRef.current = false;
+  };
+  /** Anywhere on the camera view; the shovel button bubbles up to it. */
+  const thumb = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (!e.isPrimary) return;
+      handRef.current = {
+        hand: startHand(e.clientY),
+        dug: false,
+        ground: e.clientY,
+        lift: 0,
+        x: e.clientX,
+        y: e.clientY,
+        lean: 0,
+      };
+      diggingRef.current = digPin !== null;
+      if (digPin) startHold();
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      // `digPin`: the shovel may come into view with the thumb already down.
+      if (!e.isPrimary || !handRef.current || !digPin) return;
+      diggingRef.current = true;
+      // Kept by the view itself: what the thumb came down on may go away under it.
+      const view = e.currentTarget;
+      if (Math.abs(e.clientY - handRef.current.y) > 6 && !view.hasPointerCapture(e.pointerId))
+        view.setPointerCapture(e.pointerId);
+      Object.assign(handRef.current, shovelLift(handRef.current.ground, e.clientY));
+      handRef.current.lean = Math.max(-1, Math.min(1, (e.clientX - handRef.current.x) / 90));
+      const next = moveHand(handRef.current.hand, e.clientY);
+      handRef.current.hand = next.hand;
+      if (!next.stroke) return;
+      stopHold();
+      stroke();
+    },
+    onPointerUp: letGo,
+    onPointerCancel: letGo,
+    onPointerLeave: letGo,
+  };
+
   // The reusable HUD (radar, edge arrows) wants `Placed[]` — display-only
   // angles derived from where the camera actually is right now, not a second
   // source of truth for where anything gets drawn.
-  const placedForHud: Placed[] = fix
-    ? [...pinObjectsRef.current.values()].map((obj) => {
-        const p = obj.getPin();
-        const d = distanceMeters(fix, p);
-        const bearing = bearingDegrees(fix, p);
-        const offset = angleDelta(heading, bearing);
-        return {
-          pin: p,
-          distance: d,
-          offset,
-          verticalOffset: 0,
-          x: 50,
-          y: 50,
-          size: 0,
-          inView: Math.abs(offset) < 40,
-          capturable: pinStatus(p) === "collectible" && d <= AR_CAPTURE_RADIUS,
-        };
-      })
-    : [];
-  const offscreen = placedForHud.filter((p) => !p.inView);
-  const placedTarget = pin ? placedForHud.find((p) => p.pin.id === pin.id) : null;
+  const placedAt = (degrees: number): Placed[] =>
+    fix
+      ? [...pinObjectsRef.current.values()].map((obj) => {
+          const p = obj.getPin();
+          const d = distanceMeters(fix, p);
+          const bearing = bearingDegrees(fix, p);
+          const offset = angleDelta(degrees, bearing);
+          return {
+            pin: p,
+            distance: d,
+            offset,
+            verticalOffset: 0,
+            x: 50,
+            y: 50,
+            size: 0,
+            inView: Math.abs(offset) < 40,
+            capturable: pinStatus(p) === "collectible" && d <= AR_CAPTURE_RADIUS,
+          };
+        })
+      : [];
+  const offscreen = (p: Placed) =>
+    !p.inView &&
+    (!hunting?.pinId || p.pin.id === hunting.pinId) &&
+    // Found: from now on it is in front of the fan, whichever way the spot is.
+    !(p.pin.id === site?.id && site.stage !== "find");
+  const placedTarget = pin && fix && pinObjectsRef.current.has(pin.id) ? { pin } : null;
+
+  /** What is at the bottom for the pin in the middle. */
+  const target =
+    !placedTarget ||
+    (guide && placedTarget.pin.id === site?.id) ||
+    (hunting && placedTarget.pin.id === hunting.pinId && !capturable)
+      ? null
+      : digPin && (strokes < DIG_STROKES || digBusy)
+        ? "dig"
+        : capturable
+          ? "collect"
+          : "why";
+  /** Wide things keep above the hunt's button in the corner (`HuntButton`). */
+  const clear = hunting && !hunting.map ? (guide ? "mb-[60px]" : "mb-[108px]") : undefined;
 
   return (
     <div
       ref={containerRef}
+      {...thumb}
       className={cn(
         "relative h-full w-full touch-none overflow-hidden bg-black select-none",
         // The game is played over the live camera: only the camera stays while it is.
@@ -655,6 +1007,13 @@ export function ArSceneWebGL({
       {/* The camera feed. Layer 0 — the WebGL canvas is appended above it at
           z-10, and every HUD element sits above that again. */}
       {videoEl}
+      {stage && (
+        <ViroStageView
+          stage={stage}
+          onReady={() => setDrawing(true)}
+          onFailed={() => setViroFailed(true)}
+        />
+      )}
 
       {/* Atmosphere over the WebGL canvas, matching the old scene's HUD
           contrast treatment exactly. */}
@@ -663,11 +1022,18 @@ export function ArSceneWebGL({
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(3,10,6,0.72)_0%,transparent_26%,transparent_62%,rgba(3,10,6,0.88)_100%)]"
       />
 
-      {offscreen.map((p) => (
-        <EdgeArrow key={p.pin.id} placed={p} />
-      ))}
+      <Turning heading={heading}>
+        {(degrees) =>
+          placedAt(degrees)
+            .filter(offscreen)
+            .map((p) => <EdgeArrow key={p.pin.id} placed={p} />)
+        }
+      </Turning>
 
-      <Reticle locked={Boolean(pin)} armed={capturable} />
+      {/* A shovel in range marks the place itself. */}
+      {!digPin && (site?.stage !== "ground" || (pin && pin.id !== site.id)) && (
+        <Reticle locked={Boolean(pin)} armed={capturable} />
+      )}
 
       <div
         className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between px-4"
@@ -688,14 +1054,25 @@ export function ArSceneWebGL({
             the radar are different widths. */}
         <CameraModeSwitch mode="ar" className="absolute left-1/2 -translate-x-1/2" />
 
-        <ArRadar placed={placedForHud} heading={heading} />
+        <div className="flex flex-col items-end gap-2">
+          {hunting?.corner}
+          {!hunting?.map && (
+            <Turning heading={heading}>
+              {(degrees) => <ArRadar placed={placedAt(degrees)} heading={degrees} />}
+            </Turning>
+          )}
+        </div>
       </div>
 
-      <CompassStrip heading={heading} manual={manual} />
+      {!hunting?.map && (
+        <Turning heading={heading}>
+          {(degrees) => <CompassStrip heading={degrees} manual={manual} />}
+        </Turning>
+      )}
 
       <div
         className="absolute inset-x-0 bottom-0 z-30 px-5"
-        style={{ paddingBottom: "max(20px, var(--ar-safe-bottom))" }}
+        style={{ paddingBottom: `max(${guide ? 8 : 20}px, var(--ar-safe-bottom))` }}
       >
         {/* Pins behind each other. Outside the pin's own animation, so it stays put while stepping. */}
         {placedTarget && stack.of > 1 && (
@@ -711,7 +1088,8 @@ export function ArSceneWebGL({
           </button>
         )}
         <AnimatePresence mode="wait">
-          {placedTarget ? (
+          {placedTarget && target ? (
+            // (A hunt's next piece out of range says so on its own label.)
             /* Just the action. Everything that *describes* the pin — brand,
                title, rarity, distance, why it's locked — is on the card
                hanging beside the coin itself now, so repeating it down here
@@ -725,13 +1103,23 @@ export function ArSceneWebGL({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               transition={{ type: "spring", stiffness: 420, damping: 32 }}
-              className="mx-auto max-w-[19rem]"
+              className={cn("mx-auto max-w-[19rem]", target !== "collect" && clear)}
             >
-              {capturable ? (
+              {target === "dig" ? (
+                <DigControl
+                  title={placedTarget.pin.title}
+                  strokes={strokes}
+                  busy={digBusy}
+                  onTap={() => {
+                    if (!handRef.current?.dug) stroke();
+                    handRef.current = null;
+                  }}
+                />
+              ) : target === "collect" ? (
                 <CollectButton
                   title={placedTarget.pin.title}
                   verb={placedTarget.pin.game?.verb}
-                  retry={won?.has(placedTarget.pin.id)}
+                  retry={digPin !== null || won?.has(placedTarget.pin.id)}
                   busy={busyPinId === placedTarget.pin.id}
                   onClick={() => onCapture(placedTarget.pin)}
                 />
@@ -745,11 +1133,13 @@ export function ArSceneWebGL({
                         ? "All claimed"
                         : placedTarget.pin.locked
                           ? "Locked"
-                          : "Walk closer to capture"}
+                          : pieces?.has(placedTarget.pin.id)
+                            ? "Walk closer to dig"
+                            : "Walk closer to capture"}
                 </ArButton>
               )}
             </motion.div>
-          ) : (
+          ) : hunting || guide ? null : (
             <motion.div
               key="hint"
               initial={{ opacity: 0, y: 12 }}
@@ -770,7 +1160,22 @@ export function ArSceneWebGL({
             </motion.div>
           )}
         </AnimatePresence>
+        {/* Over an open map there is room for one of the two. */}
+        {guide && !(hunting?.map && target === "collect") && (
+          <div className={target ? "mt-2" : undefined}>
+            <DigGuide stage={guide} />
+          </div>
+        )}
       </div>
+
+      {withViro && !drawing && (
+        <p
+          role="status"
+          className="ar-glass text-ar-text absolute inset-x-0 top-1/3 z-30 mx-auto w-fit rounded-full px-4 py-2 text-[13px] font-semibold"
+        >
+          Loading AR…
+        </p>
+      )}
 
       {/* Keeps `viewport` a real dependency rather than an unused warning —
           reserved for any HUD element that ends up needing the canvas's own

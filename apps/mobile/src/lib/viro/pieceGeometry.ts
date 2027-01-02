@@ -1,4 +1,4 @@
-import type { PuzzlePiece } from "~/lib/hunts/puzzle";
+import { PUZZLE_HEIGHT, PUZZLE_WIDTH, type PuzzlePiece } from "~/lib/hunts/puzzle";
 
 type V2 = [number, number];
 type V3 = [number, number, number];
@@ -6,6 +6,8 @@ type V3 = [number, number, number];
 export type PieceMesh = {
   /** The face's outline for `ViroPolygon`, in metres: y up, the cell's middle at the origin. */
   outline: V2[];
+  /** Which part of the whole puzzle's picture it is: left, top, right, bottom (0 to 1). */
+  part: [number, number, number, number];
   /** Where the front and back faces sit on z. */
   front: number;
   back: number;
@@ -16,7 +18,7 @@ export type PieceMesh = {
 /**
  * A hunt's next spot in the camera view (docs/hunts): its puzzle piece as a flat slab, port of the
  * web's `createPieceMesh` (apps/ar/src/lib/ar/webgl/puzzlePiece.ts). The two faces are
- * `ViroPolygon`s (Viro fills a concave outline itself) carrying the spot's picture; the band round
+ * `ViroPolygon`s (Viro fills a concave outline itself) carrying its part of the cover; the band round
  * the edge is built here, one quad per edge of the outline. `size` is the longest side.
  */
 export function buildPiece(cut: Pick<PuzzlePiece, "outline" | "centre" | "box">, size: number, depth: number): PieceMesh {
@@ -48,5 +50,7 @@ export function buildPiece(cut: Pick<PuzzlePiece, "outline" | "centre" | "box">,
     texcoords.push([i / n, 0], [i / n, 1], [(i + 1) / n, 0], [(i + 1) / n, 1]);
     triangleIndices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
   });
-  return { outline, front, back, side: { vertices, normals, texcoords, triangleIndices } };
+  const { x, y, w, h } = cut.box;
+  const part: PieceMesh["part"] = [x / PUZZLE_WIDTH, y / PUZZLE_HEIGHT, (x + w) / PUZZLE_WIDTH, (y + h) / PUZZLE_HEIGHT];
+  return { outline, part, front, back, side: { vertices, normals, texcoords, triangleIndices } };
 }

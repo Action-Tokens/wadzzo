@@ -13,9 +13,9 @@ import type { Rarity } from "@wadzzo/ar-core/ar/types";
  * or not the phone buzzed — so nothing here may throw, block, or surface an
  * error to a viewer who is mid-celebration.
  *
- * ## Why the audio is synthesised rather than played from files
+ * ## Why the chimes are synthesised rather than played from files
  *
- * There are no sound assets in this project, and adding a handful of `.mp3`s
+ * (The shovel is a recording, `public/sounds/shovel-dig.mp3`: earth can't be made from tones.) Adding a handful of `.mp3`s
  * for a two-note chime would mean binaries in the repo, a loading state before
  * the first capture can be acknowledged, and a cache miss at exactly the wrong
  * moment. A short WebAudio envelope costs nothing to ship, plays instantly,
@@ -121,6 +121,56 @@ export function playCaptureChime(rarity: Rarity, enabled: boolean) {
   }
 }
 
+const DIG_SOUND = "/sounds/shovel-dig.mp3";
+let digSound: AudioBuffer | null = null;
+let digLoading = false;
+/** The stroke still sounding: the next one takes over from it. */
+let digging: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+
+/** Fetched once a shovel is near, so the first stroke is heard at once. Tried again if it failed. */
+export function loadDig(enabled: boolean) {
+  const audio = enabled && !digSound && !digLoading ? audioContext() : null;
+  if (!audio) return;
+  digLoading = true;
+  fetch(DIG_SOUND)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
+    .then((bytes) => audio.decodeAudioData(bytes))
+    .then((sound) => {
+      digSound = sound;
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      digLoading = false;
+    });
+}
+
+/** A shovel going into earth. Each stroke a little higher or lower, so five aren't one sound repeated. */
+export function playDig(enabled: boolean) {
+  if (!enabled) return;
+  const audio = audioContext();
+  if (!audio || !digSound) return loadDig(enabled);
+  try {
+    const now = audio.currentTime;
+    if (digging) {
+      digging.gain.gain.setTargetAtTime(0, now, 0.04);
+      digging.source.stop(now + 0.25);
+    }
+    const source = audio.createBufferSource();
+    source.buffer = digSound;
+    source.playbackRate.value = 0.92 + Math.random() * 0.16;
+    const gain = audio.createGain();
+    source.connect(gain).connect(audio.destination);
+    source.start(now);
+    const stroke = { source, gain };
+    digging = stroke;
+    source.onended = () => {
+      if (digging === stroke) digging = null;
+    };
+  } catch {
+    // Garnish only.
+  }
+}
+
 /** A short blip for a pin entering range — quieter and simpler than a capture. */
 export function playProximityBlip(enabled: boolean) {
   if (!enabled) return;
@@ -205,6 +255,8 @@ export interface FeedbackReport {
 
 /** A capture landed: a double pulse, distinct from the single proximity tap. */
 export const HAPTIC_CAPTURE: number[] = [18, 40, 28];
+/** A stroke of the shovel (docs/hunts). */
+export const HAPTIC_DIG = 22;
 /** A pin came into range: one short tap. */
 export const HAPTIC_PROXIMITY = 14;
 
@@ -257,5 +309,14 @@ export function useFeedback() {
     [haptics, sound],
   );
 
-  return { captured, cameIntoRange, test };
+  /** A stroke of the shovel. */
+  const dug = useCallback(() => {
+    vibrate(HAPTIC_DIG, haptics);
+    playDig(sound);
+  }, [haptics, sound]);
+
+  /** A shovel will soon be in hand. */
+  const readyToDig = useCallback(() => loadDig(sound), [sound]);
+
+  return { captured, cameIntoRange, dug, readyToDig, test };
 }

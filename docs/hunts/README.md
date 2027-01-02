@@ -99,11 +99,15 @@ address); it only holds hunts sent for review before then: real map with exact s
 2. **Open:** `/hunts/[id]` shows the paper map with progress, distance, time and reward.
    **Start hunt** asks for sign-in. **Directions** leads to the start. Tapping a spot on the map opens
    its hunt.
-3. **AR:** the next spot is a 3D puzzle piece whose face is the spot's own picture, cut out in the
-   piece's shape (no coin, no round badge). Its clue shows at the top. Only the next piece shows; a
+3. **AR:** the next spot is a 3D puzzle piece whose face is its part of the hunt's cover, or the
+   brand's picture, or the platform logo; it has no coin and no round badge. Its clue shows at the top. Only the next piece shows; a
    hunt spot is never drawn as a coin, even before the hunts have loaded (the pin list marks each
    hunt spot with `hunt`: `{ id, title, position, total }`). Regular drops stay coins, in the same
    camera view. A found spot opened again from the collection shows as its piece.
+   On the web the map is closed until **Hunt map** (bottom right) is pressed. With several hunts joined
+   here, the button counts them and the map has a switch; the one chosen is dug first. A regular pin on
+   a hunt's spot is collected with its own button at any time, while the hunt's words lead to the
+   shovel; collecting it doesn't leave the camera.
    In an **In order** hunt only the next spot can be captured: later spots read **Locked**, don't
    buzz and aren't "in range"; the next spot's card offers **Capture in AR**. In an **Any order**
    hunt every spot not yet found is open, and "next" is the nearest one. Hunt spots are never
@@ -142,7 +146,8 @@ app builds already on phones.
 
 **Mobile** (`/api/mobile/v1`, `ar/mobile/routes.ts`): `/hunts…` answers with the fan shape above, and
 `/trails…` stays for older app builds with the old trail shape (`ar/mobile/trail-shape.ts`). The
-mobile app itself has no hunt screens yet. See `apps/mobile/docs/02-api.md`.
+mobile app has the same hunt screens, map and digging (`apps/mobile/src/components/hunts`,
+`apps/mobile/src/components/ar/DigSite.tsx`). See `apps/mobile/docs/02-api.md`.
 
 **AI:** the ✦ clue writer is `maps.hunt.assist` (`brand/server/ai/hunt-assist.ts`). The map agent has
 no hunt tools; old chats' `create_trail` / `update_trail` cards only explain that trails became hunts.
@@ -159,7 +164,7 @@ no hunt tools; old chats' `create_trail` / `update_trail` cards only explain tha
 | Admin review                        | `apps/brand/src/features/admin/hunts-page.tsx`                           |
 | Fan pages                           | `apps/ar/src/app/(shell)/hunts/`                                         |
 | Paper map, puzzle, map lines, cards | `apps/ar/src/components/hunts/`                                          |
-| AR overlay (clue, corner puzzle)    | `apps/ar/src/components/ar/HuntOverlay.tsx`                              |
+| AR hunt map, its button, puzzle     | `apps/ar/src/components/ar/HuntPanel.tsx`                                |
 | 3D piece                            | `apps/ar/src/lib/ar/webgl/puzzlePiece.ts` (an option of `ArPinObject3D`) |
 
 ## Tests

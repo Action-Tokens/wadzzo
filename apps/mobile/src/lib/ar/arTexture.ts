@@ -29,9 +29,24 @@ export function thumbUrl(url: string) {
   return `${SERVER_URL}/_next/image?url=${encodeURIComponent(url)}&w=96&q=${QUALITY}`;
 }
 
-/** The coin face: the brand's image, else the pin's own. */
-export function coinImage(pin: ArPin) {
-  return pin.brandImageUrl?.trim() || pin.imageUrl;
+/**
+ * A hunt's cover for its pieces in AR: each shows only its own part of it, so it is asked for larger.
+ * One download for all of a hunt's pieces.
+ */
+export function coverTextureUrl(url: string) {
+  return `${SERVER_URL}/_next/image?url=${encodeURIComponent(url)}&w=1080&q=${QUALITY}`;
+}
+
+/** What the server sends for a brand without an image. The app has it itself, cut to fit a coin. */
+const PLATFORM_LOGO = /\/brand\/wadzzo-mark(\.png)?$/;
+
+/**
+ * The coin face: the brand's image, or null for the platform's logo. The pin's own picture is on its
+ * card only.
+ */
+export function coinImage(pin: ArPin): string | null {
+  const url = pin.brandImageUrl.trim();
+  return url && !PLATFORM_LOGO.test(url) ? url : null;
 }
 
 // ── Texture check ───────────────────────────────────────────────────────────

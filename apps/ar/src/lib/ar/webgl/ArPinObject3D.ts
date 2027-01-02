@@ -1,11 +1,17 @@
 import * as THREE from "three";
 
+import { PIN_SCALE } from "../pinSize";
 import { pinStatus } from "@wadzzo/ar-core/ar/rarity";
+import type { Look } from "@wadzzo/ar-core/ar/seek";
 import type { ArPin } from "@wadzzo/ar-core/ar/types";
 import { imageOrPlatform } from "@wadzzo/platform/branding";
 import { formatDistance } from "@wadzzo/platform/units";
 
 import type { HuntPiece } from "../hunts";
+import { Approach } from "../stage/approach";
+import type { ArBody } from "../stage/types";
+import { CARD_H, CARD_W, drawPinCard, loadCardArt } from "./card";
+import { DigSite, type ShovelHand } from "./digSite";
 import { createPieceMesh } from "./puzzlePiece";
 import { RARITY_HSL } from "./rarityColor";
 
@@ -25,14 +31,19 @@ import { RARITY_HSL } from "./rarityColor";
  * expressed as a multiple of this, so the whole pin stays in proportion if
  * it's ever retuned again.
  */
-export const PIN_RADIUS_M = 1.35;
-const PIN_THICKNESS_M = 0.26;
+export const PIN_RADIUS_M = 1.35 * PIN_SCALE;
+export const PIN_THICKNESS_M = 0.26 * PIN_SCALE;
+
+/** How long a piece takes to come out of its hole, ms. */
+export const RISE_MS = 950;
+/** How much of the screen's width a dug-out piece fills, however far off its hole is. */
+const PIECE_WIDTH = 0.72;
 
 /**
  * How high a coin's middle is, metres: its foot just clears the ground. Lower, it was drawn below
  * the ground, and the eye read that as standing much nearer than it does.
  */
-export const PIN_FLOAT_HEIGHT_M = 1.65;
+export const PIN_FLOAT_HEIGHT_M = 1.65 * PIN_SCALE;
 
 /**
  * Coin spin, radians/second. A third of bandfan's own `AR-Coin.tsx` rate
@@ -51,8 +62,6 @@ const SPIN_RATE = 0.5 / 3;
  * at, so scaling it up doesn't affect text wrapping or blur the type, it just
  * makes the whole card bigger and easier to read from further away.
  */
-const CARD_W = 1024;
-const CARD_H = 500;
 const CARD_WORLD_W = PIN_RADIUS_M * 5.2;
 
 /**
@@ -69,7 +78,7 @@ const CARD_WORLD_W = PIN_RADIUS_M * 5.2;
  * can say *that* something is wrong but never *why*, and the card right next
  * to it has room to explain. Anything that needs a sentence belongs there.
  */
-export class ArPinObject3D {
+export class ArPinObject3D implements ArBody {
   private mesh: THREE.Mesh;
   private pin: ArPin;
   /** Rest height of the coin, so the bob can be measured against it. */
@@ -77,11 +86,20 @@ export class ArPinObject3D {
 
   private cardSprite: THREE.Sprite | null = null;
   private cardCanvas: HTMLCanvasElement | null = null;
+  private cardArt: HTMLImageElement | null = null;
   private cardTexture: THREE.CanvasTexture | null = null;
   private isOpen = false;
   /** Last distance painted onto the card, metres, rounded. */
   private distanceM: number | null = null;
   private inRange = false;
+  /** A piece still to be found is buried: its mound, hole and label (docs/hunts). */
+  private hushed = false;
+  private site: DigSite | null = null;
+  private way: Approach;
+  /** When it came out of the ground. */
+  private outAt: number | null = null;
+  /** How far below its place it is while it comes out, metres. */
+  private sink = 0;
 
   /** With `piece` the pin is a hunt's next spot, drawn as its puzzle piece instead of a coin. */
   constructor(
@@ -90,7 +108,63 @@ export class ArPinObject3D {
   ) {
     this.pin = pin;
     this.mesh = piece ? this.createPuzzlePiece(piece) : this.createCoinMesh();
-    this.createCardSprite();
+    this.way = new Approach(this.mesh.position);
+    if (piece && pinStatus(pin) === "collectible") {
+      this.site = new DigSite();
+      this.mesh.add(this.site.group);
+      this.showPiece(false);
+      this.nameSite();
+    } else this.createCardSprite();
+  }
+
+  /** Whether it has to be dug up, or has been just now. */
+  get buried() {
+    return this.site !== null;
+  }
+  get quiet() {
+    return this.hushed;
+  }
+  set quiet(quiet: boolean) {
+    this.hushed = quiet;
+    if (this.site) this.site.quiet = quiet;
+  }
+
+  /** Its shovel is in the ground in front of the fan. */
+  get diggable() {
+    return this.buried && this.stage === "dig";
+  }
+
+  get stage() {
+    return this.way.stage;
+  }
+
+  get home() {
+    return this.way.home;
+  }
+
+  approach(look: Look | null, dt: number, eye: THREE.Vector3, ahead: THREE.Vector3) {
+    if (!this.site || this.outAt !== null) return;
+    this.way.step(look, dt, eye, ahead);
+    this.site.setStage(this.way.stage, this.way.held);
+  }
+
+  setStrokes(strokes: number, hand: ShovelHand | null) {
+    this.site?.setStrokes(strokes, hand);
+  }
+
+  /** The piece itself; what hangs on it (the mound, the label) shows either way. */
+  private showPiece(visible: boolean) {
+    for (const m of this.mesh.material as THREE.Material[]) m.visible = visible;
+  }
+
+  private nameSite() {
+    if (!this.site || !this.piece) return;
+    const { index, count, joined, title } = this.piece;
+    const which = joined ? `Piece ${index + 1} of ${count}` : title;
+    this.site.setLabel(
+      this.inRange ? "Dig here" : "Treasure ahead",
+      this.distanceM === null ? which : `${which} · ${formatDistance(this.distanceM)}`,
+    );
   }
 
   // ── Puzzle piece (docs/hunts) ──────────────────────────────────────────
@@ -98,7 +172,7 @@ export class ArPinObject3D {
   private createPuzzlePiece(piece: HuntPiece): THREE.Mesh {
     const mesh = createPieceMesh({
       piece,
-      spotImage: this.pin.imageUrl,
+      brandImage: this.pin.brandImageUrl,
       size: PIN_RADIUS_M * 2.1,
       depth: PIN_THICKNESS_M,
     });
@@ -181,9 +255,8 @@ export class ArPinObject3D {
     const fallback = new THREE.CanvasTexture(canvas);
     rotateFaceTexture(fallback);
 
-    // The pin's own `imageUrl` already resolves through a fallback chain
-    // server-side (own image → brand image → platform icon), so there's
-    // always something real to fetch — proxied for CORS, same reasoning as
+    // A coin shows the brand's picture, else the platform's logo; the pin's own is on its card.
+    // Proxied for CORS, same reasoning as
     // `pages/api/proxy-image`.
     const loader = new THREE.TextureLoader();
     loader.crossOrigin = "anonymous";
@@ -208,7 +281,7 @@ export class ArPinObject3D {
     // pin → brand → platform: if the server's pick can't be fetched, show the
     // platform's own mark (a local file, so no proxy) before the initials.
     const platformMark = imageOrPlatform();
-    const proxied = `/api/proxy-image?url=${encodeURIComponent(imageOrPlatform(this.pin.imageUrl))}`;
+    const proxied = `/api/proxy-image?url=${encodeURIComponent(imageOrPlatform(this.pin.brandImageUrl))}`;
     loader.load(proxied, apply, undefined, () => {
       loader.load(platformMark, apply, undefined, () => {
         // Fallback canvas texture is already applied — nothing more to do.
@@ -243,7 +316,7 @@ export class ArPinObject3D {
       const t = Date.now() * 0.001;
       // Bob amplitude scaled to the object, not left at the 0.3 m that suited
       // a ten-metre coin — a 1.2 m disc heaving 60 cm reads as bouncing.
-      mesh.position.y = this.baseY + Math.sin(t * 2 + phase) * PIN_RADIUS_M * 0.18;
+      mesh.position.y = this.baseY - this.sink + Math.sin(t * 2 + phase) * PIN_RADIUS_M * 0.18;
       // Bandfan's own coin spin (`AR-Coin.tsx`'s `addFloatingAnimation`):
       // `rotation.y = originalRotationY + time * 0.5`, a full turn every
       // ~12.6s. This is the same formula, at a third of that rate — a full
@@ -300,149 +373,17 @@ export class ArPinObject3D {
     this.mesh.add(this.cardSprite);
 
     this.drawCard();
+    loadCardArt(this.pin, (art) => {
+      this.cardArt = art;
+      this.drawCard();
+    });
   }
 
   /** Repaint the card. Cheap enough to call when the distance text changes. */
   private drawCard() {
     const ctx = this.cardCanvas?.getContext("2d");
     if (!ctx) return;
-
-    const pin = this.pin;
-    const [h, s, l] = RARITY_HSL[pin.rarity];
-    const rarity = `hsl(${h} ${s * 100}% ${l * 100}%)`;
-    const rarityWash = `hsl(${h} ${s * 100}% ${l * 100}% / 0.16)`;
-    const status = pinStatus(pin);
-
-    ctx.clearRect(0, 0, CARD_W, CARD_H);
-    // Every measurement below is from the top of its own line. The previous
-    // version mixed alphabetic baselines with hand-added offsets, which is why
-    // rows drifted into each other as soon as a title wrapped to two lines.
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-
-    // Panel
-    ctx.fillStyle = "rgba(6, 14, 10, 0.94)";
-    roundRect(ctx, 4, 4, CARD_W - 8, CARD_H - 8, 36);
-    ctx.fill();
-    ctx.strokeStyle = `hsl(${h} ${s * 100}% ${l * 100}% / 0.5)`;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // Rarity spine down the leading edge — the same colour language the 2D UI
-    // uses, so a pin reads the same in AR as in the collection.
-    ctx.fillStyle = rarity;
-    roundRect(ctx, 4, 4, 16, CARD_H - 8, 8);
-    ctx.fill();
-
-    const padX = 64;
-    const right = CARD_W - 56;
-    const width = right - padX;
-    let y = 54;
-
-    // ── Row 1: rarity chip, and status chip pinned to the right ───────────
-    const chipH = 54;
-    ctx.font = "700 27px ui-sans-serif, system-ui, sans-serif";
-    pill(
-      ctx,
-      padX,
-      y,
-      this.piece ? `SPOT ${this.piece.index + 1} OF ${this.piece.count}` : pin.rarity.toUpperCase(),
-      rarityWash,
-      rarity,
-      chipH,
-    );
-
-    const locked = pin.locked;
-    const statusText = locked
-      ? "LOCKED"
-      : status === "collected"
-        ? "COLLECTED"
-        : status === "depleted"
-          ? "ALL CLAIMED"
-          : status === "expired"
-            ? "EXPIRED"
-            : this.inRange
-              ? "IN RANGE"
-              : "TOO FAR";
-    const good = !locked && status === "collectible" && this.inRange;
-    const statusFg = locked
-      ? "rgb(255, 196, 128)"
-      : good
-        ? "rgb(122, 255, 170)"
-        : "rgba(198, 224, 208, 0.85)";
-    const statusBg = locked
-      ? "rgba(255, 196, 128, 0.15)"
-      : good
-        ? "rgba(122, 255, 170, 0.15)"
-        : "rgba(198, 224, 208, 0.1)";
-
-    const statusW = ctx.measureText(statusText).width + 44;
-    pill(ctx, right - statusW, y, statusText, statusBg, statusFg, chipH);
-
-    y += chipH + 30;
-
-    // ── Row 2: title ──────────────────────────────────────────────────────
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 54px ui-sans-serif, system-ui, sans-serif";
-    y = wrapTop(ctx, pin.title, padX, y, width, 64, 2);
-
-    // ── Row 3: brand ──────────────────────────────────────────────────────
-    y += 10;
-    ctx.font = "500 29px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillStyle = "rgba(198, 224, 208, 0.66)";
-    ctx.fillText(truncate(ctx, this.piece?.title ?? pin.brandName, width), padX, y);
-    y += 50;
-
-    // ── Row 4: distance, and how much of the drop is left ──────────────────
-    // Same convention `PinSheet` uses in the 2D collection view — a plain
-    // count against the group's cap, or no denominator at all for a group
-    // whose creator left it open. Right-aligned against the same `right` edge
-    // the status chip above already uses, so the two numeric facts read as a
-    // pair rather than two unrelated lines.
-    const remainingText = this.piece
-      ? ""
-      : pin.supply != null
-        ? `${pin.remaining} of ${pin.supply.toLocaleString()} left`
-        : `${pin.remaining.toLocaleString()} left`;
-
-    if (this.distanceM != null) {
-      ctx.font = "700 42px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillStyle = rarity;
-      ctx.fillText(`${formatDistance(this.distanceM)} away`, padX, y);
-    }
-    ctx.font = "600 26px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillStyle = "rgba(198, 224, 208, 0.6)";
-    ctx.fillText(remainingText, right - ctx.measureText(remainingText).width, y + 10);
-    y += 58;
-
-    // ── Row 5: the one line that says what to do about it ─────────────────
-    // With the padlock gone from the coin, this is now the *only* place a
-    // locked pin explains itself, so the reason gets priority over the
-    // generic prompt whenever there is one.
-    const note = locked
-      ? (pin.lockReason ?? "Locked — you can't collect this one yet.")
-      : status === "collected"
-        ? "Already in your collection."
-        : status === "collectible"
-          ? this.inRange
-            ? this.piece
-              ? "Tap Capture to take this piece."
-              : pin.game
-                ? `${pin.game.name}: win it to collect.`
-                : "Tap Capture to collect it."
-            : "Walk closer to capture."
-          : "";
-
-    // The threshold is deliberately close to the card's own bottom edge, not
-    // a generous margin — this note is the *only* place a locked pin explains
-    // itself now that the coin carries no badge, so it should draw unless
-    // there is truly no room left, not just when the layout ran long.
-    if (note && y < CARD_H - 40) {
-      ctx.font = "500 27px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillStyle = locked ? "rgba(255, 196, 128, 0.9)" : "rgba(198, 224, 208, 0.6)";
-      wrapTop(ctx, note, padX, y, width, 34, 2);
-    }
-
+    drawPinCard(ctx, this.pin, this.piece, this.distanceM, this.inRange, this.cardArt);
     if (this.cardTexture) this.cardTexture.needsUpdate = true;
   }
 
@@ -458,6 +399,7 @@ export class ArPinObject3D {
     this.distanceM = rounded;
     this.inRange = inRange;
     if (this.cardSprite) this.drawCard();
+    this.nameSite();
   }
 
   open() {
@@ -486,12 +428,12 @@ export class ArPinObject3D {
    * Hang the card just over the coin, `width` metres wide and its foot no higher than `top` metres
    * over the coin's middle, so it's on the screen near a big coin too.
    */
-  placeCard(width: number, top: number) {
+  placeCard(width: number, foot: number) {
     if (!this.cardSprite) return;
     const size = this.mesh.scale.x;
     const height = width * (CARD_H / CARD_W);
     this.cardSprite.scale.set(width / size, height / size, 1);
-    this.cardSprite.position.y = (Math.min(PIN_RADIUS_M * 1.2 * size, top) + height / 2) / size;
+    this.cardSprite.position.y = (foot + height / 2) / size;
   }
 
   /** Whether the ray meets this pin's open card: reading it keeps the pin chosen. */
@@ -502,7 +444,7 @@ export class ArPinObject3D {
     return hits.length > 0;
   }
 
-  update(camera: THREE.Camera) {
+  update(camera: THREE.PerspectiveCamera) {
     // The card is a Sprite, so three.js already faces it at the camera every
     // frame — nothing to do for it here. The coin's own rotation is a free
     // spin driven entirely by `addFloatingAnimation`'s own clock, matching
@@ -513,6 +455,45 @@ export class ArPinObject3D {
         Math.atan2(camera.position.x - x, camera.position.z - z) +
         Math.sin(Date.now() * 0.0009) * 0.4;
     }
+    if (this.site) this.updateSite(this.site, camera);
+  }
+
+  /** The piece's own size, before it is scaled. */
+  private get box() {
+    const { geometry } = this.mesh;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    return geometry.boundingBox!;
+  }
+
+  /** The site stays on the ground while the piece over it bobs, turns and, dug out, rises and grows. */
+  private updateSite(site: DigSite, camera: THREE.PerspectiveCamera) {
+    if (site.dug && this.outAt === null) {
+      this.outAt = performance.now();
+      this.showPiece(true);
+    }
+    const { x, z } = this.mesh.position;
+    const range = Math.max(2, Math.hypot(camera.position.x - x, camera.position.z - z));
+    const span = 2 * range * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+
+    let size = 1;
+    if (this.outAt !== null) {
+      const t = Math.min(1, (performance.now() - this.outAt) / RISE_MS);
+      // Up fast, a little too far, and back.
+      const out = 1 + 2.3 * (t - 1) ** 3 + 1.3 * (t - 1) ** 2;
+      const { min, max } = this.box;
+      const full = (span * PIECE_WIDTH) / (max.x - min.x);
+      size = Math.max(0.05, full * (0.08 + 0.92 * out));
+      // Out of the hole: from in the earth to standing just clear of it.
+      const clear = -min.y * full + span * 0.03;
+      this.sink = PIN_FLOAT_HEIGHT_M - (0.1 + (clear - 0.1) * out);
+    }
+    this.mesh.scale.setScalar(size);
+    site.group.scale.setScalar(1 / size);
+    site.group.position.y = -this.mesh.position.y / size;
+    // Its front to the viewer, whatever the piece over it does.
+    site.group.rotation.y =
+      Math.atan2(camera.position.x - x, camera.position.z - z) - this.mesh.rotation.y;
+    site.update(span, Math.atan2(camera.position.y, range));
   }
 
   getMesh(): THREE.Mesh {
@@ -530,8 +511,9 @@ export class ArPinObject3D {
     this.mesh.geometry.dispose();
     const materials = Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material];
     for (const m of materials) m.dispose();
+    this.site?.dispose();
 
-    // A puzzle piece's face carries the spot's picture.
+    // A puzzle piece's face carries a picture.
     if (this.piece) for (const m of materials) (m as THREE.MeshStandardMaterial).map?.dispose();
 
     if (this.cardSprite) {
@@ -561,97 +543,6 @@ export class ArPinObject3D {
 function rotateFaceTexture(texture: THREE.Texture) {
   texture.center.set(0.5, 0.5);
   texture.rotation = Math.PI / 2;
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-/**
- * Draw `text` wrapped to `maxWidth`, at most `maxLines`, with `textBaseline`
- * set to "top". Returns the y the *next* row should start at, so callers can
- * flow down the card without knowing how many lines this took.
- */
-function wrapTop(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-  maxLines: number,
-): number {
-  const words = text.split(/\s+/).filter(Boolean);
-  let line = "";
-  let drawn = 0;
-  let cursorY = y;
-
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (ctx.measureText(candidate).width > maxWidth && line) {
-      drawn += 1;
-      if (drawn === maxLines) {
-        ctx.fillText(truncate(ctx, `${line}…`, maxWidth), x, cursorY);
-        return cursorY + lineHeight;
-      }
-      ctx.fillText(line, x, cursorY);
-      cursorY += lineHeight;
-      line = word;
-    } else {
-      line = candidate;
-    }
-  }
-  if (line) {
-    ctx.fillText(truncate(ctx, line, maxWidth), x, cursorY);
-    cursorY += lineHeight;
-  }
-  return cursorY;
-}
-
-/** A rounded chip with vertically-centred text. Returns its width. */
-function pill(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  text: string,
-  bg: string,
-  fg: string,
-  h: number,
-): number {
-  const w = ctx.measureText(text).width + 44;
-  ctx.fillStyle = bg;
-  roundRect(ctx, x, y, w, h, h / 2);
-  ctx.fill();
-
-  const prev = ctx.textBaseline;
-  ctx.fillStyle = fg;
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, x + 22, y + h / 2);
-  ctx.textBaseline = prev;
-  return w;
-}
-
-/** Shorten with an ellipsis until it fits `maxWidth`. */
-function truncate(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let out = text;
-  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
-    out = out.slice(0, -1);
-  }
-  return `${out}…`;
 }
 
 function animateOpacity(

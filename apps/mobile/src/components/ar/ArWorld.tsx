@@ -14,13 +14,16 @@ import {
 } from "@reactvision/react-viro";
 import { memo, useMemo, useState } from "react";
 
+import { AreaMark, DigSite, registerDigSite } from "~/components/ar/DigSite";
+import { surfaceFound, surfaceGone, useSite } from "~/lib/ar/digging";
+import type { Surface } from "~/lib/ar/ground";
 import { arTextureUrl, coinImage } from "~/lib/ar/arTexture";
 import { AR_CAPTURE_RADIUS, formatDistance } from "~/lib/ar/geo";
 import { RARITY_META } from "~/lib/ar/rarity";
 import type { ArPin, Rarity } from "~/lib/ar/types";
 import { cutPuzzle } from "~/lib/hunts/puzzle";
 import type { HuntPiece } from "~/lib/hunts/rules";
-import { buildCoin, PIN_RADIUS_M, PIN_THICKNESS_M } from "~/lib/viro/coinGeometry";
+import { buildCoin, PIN_FLOAT_HEIGHT_M, PIN_RADIUS_M, PIN_THICKNESS_M } from "~/lib/viro/coinGeometry";
 import { buildPiece, type PieceMesh } from "~/lib/viro/pieceGeometry";
 import { useDistanceUnits } from "~/lib/units";
 
@@ -51,13 +54,18 @@ export type PlacedPin = {
   faceOk: boolean;
   artOk: boolean;
   /**
-   * A treasure hunt's next spot (docs/hunts): drawn as its puzzle piece with the spot's picture
-   * (`artOk`), never as a coin.
+   * A treasure hunt's next spot (docs/hunts): drawn as its puzzle piece, never as a coin.
    */
   piece?: HuntPiece | null;
+  /** What is on the piece: its `part` of the hunt's cover, or the whole of another picture. Null: the platform's logo. */
+  picture?: PiecePicture | null;
+  /** Still in the ground: its area is marked, and it is dug up (DigSite). */
+  buried?: boolean;
   /** In the scene but not drawn ("Hunt only" in the camera view). */
   hidden?: boolean;
 };
+
+export type PiecePicture = { url: string; part: boolean };
 
 export type ArWorldProps = {
   placed: PlacedPin[];
@@ -93,6 +101,7 @@ let registered = false;
 function registerStatic() {
   if (registered) return;
   registered = true;
+  registerDigSite();
   ViroMaterials.createMaterials({
     // Behind a see-through logo: the same dark as the coin in the collect games.
     arCoinBack: { diffuseColor: "#0b0f0d", lightingModel: "Constant" },
@@ -101,9 +110,11 @@ function registerStatic() {
       lightingModel: "Blinn",
       shininess: 0.4,
     },
-    // A hunt piece's edge, and its face while the spot's picture can't be used (the web's colours).
+    // A hunt piece's edge, and its face when there is no picture for it.
     arPieceEdge: { diffuseColor: "#f5e7c4", lightingModel: "Blinn", shininess: 0.3, cullMode: "None" },
-    arPiecePlain: { diffuseColor: "#e0b04c", lightingModel: "Constant", cullMode: "None" },
+    arPieceLogo: { diffuseTexture: require("../../../assets/ar/logo.png"), lightingModel: "Constant", cullMode: "None" },
+    // Behind it: a logo may be see-through.
+    arPieceBack: { diffuseColor: "#0b0f0d", lightingModel: "Constant", cullMode: "None" },
     ...Object.fromEntries(
       (Object.keys(RARITY_HEX) as Rarity[]).map((r) => [
         `arRim_${r}`,
@@ -149,7 +160,7 @@ function registerStatic() {
 
 /**
  * Per-pin face material, created once per pin. Both faces show the brand's
- * image; a pin whose brand has none shows its own image. Chosen up front (no
+ * image, else the platform's logo; the pin's own is on its card. Chosen up front (no
  * swapping later), so the material exists before the coin names it.
  */
 const faceMaterials = new Set<string>();
@@ -160,13 +171,13 @@ function faceMaterial(pin: ArPin, dim: boolean, textured: boolean) {
     ViroMaterials.createMaterials({
       [name]: textured
         ? {
-            diffuseTexture: { uri: arTextureUrl(coinImage(pin)) },
+            diffuseTexture: { uri: arTextureUrl(coinImage(pin)!) },
             diffuseColor: dim ? "#6b6f6c" : "#ffffff",
             lightingModel: "Constant",
           }
-        : // The image didn't load: a plain coin in its rarity colour, never
+        : // The image didn't load: the platform's logo from the app itself, never
           // a texture Viro can't decode (that crashes the app).
-          { diffuseColor: dim ? "#6b6f6c" : RARITY_HEX[pin.rarity], lightingModel: "Constant" },
+          { diffuseTexture: require("../../../assets/ar/logo.png"), diffuseColor: dim ? "#6b6f6c" : "#ffffff", lightingModel: "Constant" },
     });
   }
   return name;
@@ -184,15 +195,15 @@ function forgetMaterials() {
   pieceMaterials.clear();
 }
 
-/** A hunt piece's face: the spot's own picture, seen from both sides. */
+/** A hunt piece's face, seen from both sides. One material for all pieces that share a picture. */
 const pieceMaterials = new Set<string>();
-function pieceMaterial(pin: ArPin, textured: boolean) {
-  if (!textured) return "arPiecePlain";
-  const name = `arPiece_${pin.id}`;
+function pieceMaterial(picture: PiecePicture | null) {
+  if (!picture) return "arPieceLogo";
+  const name = `arPiece_${picture.url}`;
   if (!pieceMaterials.has(name)) {
     pieceMaterials.add(name);
     ViroMaterials.createMaterials({
-      [name]: { diffuseTexture: { uri: arTextureUrl(pin.imageUrl) }, lightingModel: "Constant", cullMode: "None" },
+      [name]: { diffuseTexture: { uri: picture.url }, lightingModel: "Constant", cullMode: "None" },
     });
   }
   return name;
@@ -222,6 +233,10 @@ export function ArWorld(props: {
 
   return (
     <ViroARScene
+      anchorDetectionTypes={PLANES}
+      onAnchorFound={found}
+      onAnchorUpdated={found}
+      onAnchorRemoved={(a) => a && surfaceGone(a)}
       onCameraTransformUpdate={onCamera}
       onTrackingUpdated={(state) =>
         onTracking(state === ViroTrackingStateConstants.TRACKING_NORMAL)
@@ -244,6 +259,10 @@ export function ArWorld(props: {
     </ViroARScene>
   );
 }
+
+/** The ground, to dig in. */
+const PLANES = ["planesHorizontal"];
+const found = (a: unknown) => surfaceFound(a as Surface);
 
 /*
  * Animation props are constants. A fresh `{ name, run, loop }` object on every
@@ -277,6 +296,8 @@ const samePlaced = (
   a.placed.artOk === b.placed.artOk &&
   a.placed.reason === b.placed.reason &&
   a.placed.piece === b.placed.piece &&
+  a.placed.buried === b.placed.buried &&
+  a.placed.picture?.url === b.placed.picture?.url &&
   a.placed.hidden === b.placed.hidden &&
   a.placed.cardWidth === b.placed.cardWidth &&
   a.placed.aside === b.placed.aside &&
@@ -285,7 +306,37 @@ const samePlaced = (
     (v, i) => Math.abs(v - (b.placed.position[i] ?? 0)) < 0.01,
   );
 
-const PinNode = memo(function PinNode({
+const PinNode = memo(function PinNode(props: { placed: PlacedPin; focused: boolean; onTap: (id: string) => void }) {
+  return props.placed.piece && props.placed.buried ? <BuriedPiece {...props} /> : <StandingPin {...props} />;
+}, samePlaced);
+
+/** A hunt's piece still in the ground: its area where the spot is, then the shovel where the fan looks. */
+function BuriedPiece({ placed, focused, onTap }: { placed: PlacedPin; focused: boolean; onTap: (id: string) => void }) {
+  const { pin, position } = placed;
+  const marked = useSite((s) => s.pinId !== pin.id || s.stage === "find");
+  const ground = useSite((s) => s.ground);
+  const card = placed.cardWidth / CARD_W;
+  const shown = !placed.hidden && !placed.aside;
+  return (
+    <>
+      <ViroNode position={position} {...({ visible: shown && marked } as object)}>
+        <AreaMark under={ground === null ? -PIN_FLOAT_HEIGHT_M : ground - position[1]} onTap={() => onTap(pin.id)} />
+        {focused && marked && (
+          <ViroNode position={CARD_FOOT} scale={[card, card, card]}>
+            <Billboard placed={placed} />
+          </ViroNode>
+        )}
+      </ViroNode>
+      {!placed.hidden && (
+        <DigSite pinId={pin.id}>
+          <PieceShape piece={placed.piece!} picture={placed.picture ?? null} sway onTap={() => onTap(pin.id)} />
+        </DigSite>
+      )}
+    </>
+  );
+}
+
+function StandingPin({
   placed,
   focused,
   onTap,
@@ -312,7 +363,7 @@ const PinNode = memo(function PinNode({
         {/* Bob (outer) and spin (inner) are separate nodes so they compose. */}
         <ViroNode animation={capturable ? BOB_ON : BOB_OFF}>
           {placed.piece ? (
-            <PieceShape piece={placed.piece} pin={pin} textured={placed.artOk} sway={capturable} onTap={() => onTap(pin.id)} />
+            <PieceShape piece={placed.piece} picture={placed.picture ?? null} sway={capturable} onTap={() => onTap(pin.id)} />
           ) : (
             <ViroNode
               animation={capturable ? SPIN_ON : SPIN_OFF}
@@ -350,21 +401,24 @@ const PinNode = memo(function PinNode({
       </ViroNode>
     </ViroNode>
   );
-}, samePlaced);
+}
 
 /**
- * A hunt's next spot (docs/hunts): its puzzle piece, the spot's picture on both faces and a light
+ * A hunt's next spot (docs/hunts): its puzzle piece, its part of the cover on both faces and a light
  * edge, turned to face you and swaying a little (the web's `createPieceMesh`; a piece has a front
  * to look at, so it doesn't spin like a coin).
  */
-function PieceShape({ piece, pin, textured, sway, onTap }: { piece: HuntPiece; pin: ArPin; textured: boolean; sway: boolean; onTap: () => void }) {
+function PieceShape({ piece, picture, sway, onTap }: { piece: HuntPiece; picture: PiecePicture | null; sway: boolean; onTap: () => void }) {
   const mesh = pieceMesh(piece);
-  const face = useMemo(() => [pieceMaterial(pin, textured)], [pin, textured]);
+  const material = pieceMaterial(picture);
+  const face = useMemo(() => [material], [material]);
+  const part = picture?.part ? mesh.part : WHOLE;
   return (
     <ViroNode transformBehaviors={BILLBOARD_Y as never} onClick={onTap}>
       <ViroNode rotation={SWAY_FROM} animation={sway ? SWAY_ON : SWAY_OFF}>
-        <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} position={[0, 0, mesh.front]} materials={face} />
-        <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} position={[0, 0, mesh.back]} materials={face} />
+        <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} uvCoordinates={part} position={[0, 0, mesh.front]} materials={face} />
+        <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} uvCoordinates={part} position={[0, 0, mesh.back]} materials={face} />
+        {!picture?.part && <ViroPolygon vertices={mesh.outline} holes={NO_HOLES} materials={BACK_MATERIALS} />}
         <ViroGeometry
           vertices={mesh.side.vertices}
           normals={mesh.side.normals}
@@ -378,6 +432,8 @@ function PieceShape({ piece, pin, textured, sway, onTap }: { piece: HuntPiece; p
 }
 const NO_HOLES: [number, number][][] = [];
 const EDGE_MATERIALS = ["arPieceEdge"];
+const BACK_MATERIALS = ["arPieceBack"];
+const WHOLE: [number, number, number, number] = [0, 0, 1, 1];
 
 /*
  * ── Billboard ──

@@ -84,6 +84,29 @@ describe("paperLayout", () => {
   });
 });
 
+describe("paperLayout: the fan on the map", () => {
+  const p = paperLayout(input);
+
+  it("puts someone standing at a spot on that spot", () => {
+    spots.forEach((s, i) => {
+      expect(p.place(s)[0]).toBeCloseTo(p.spots[i]![0], 9);
+      expect(p.place(s)[1]).toBeCloseTo(p.spots[i]![1], 9);
+    });
+  });
+
+  it("knows how long a metre is", () => {
+    const east100 = {
+      lat: start.lat,
+      lng: start.lng + 100 / (111_320 * Math.cos((start.lat * Math.PI) / 180)),
+    };
+    expect(p.place(east100)[0] - p.start[0]).toBeCloseTo(100 * p.perMetre, 6);
+  });
+
+  it("puts someone far away outside the paper", () => {
+    expect(inside(p.place({ lat: start.lat + 1, lng: start.lng }))).toBe(false);
+  });
+});
+
 describe("pictureKey", () => {
   const base = pictureKey(input);
   it("changes with anything the picture shows", () => {

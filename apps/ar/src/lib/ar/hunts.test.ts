@@ -6,6 +6,7 @@ import type { ArPin } from "@wadzzo/ar-core/ar/types";
 
 import {
   activeHunt,
+  huntsHere,
   insideHunt,
   nextSpot,
   piecesInAr,
@@ -104,6 +105,7 @@ describe("the hunt the camera view shows", () => {
     expect(activeHunt(two, HERE, "far")?.id).toBe("far");
     expect(activeHunt(two, HERE, null)?.id).toBe("near");
     expect(activeHunt(two, HERE, "gone")?.id).toBe("near");
+    expect(huntsHere([...two, hunt("not joined", { run: null })], HERE)).toHaveLength(2);
   });
 
   it("still counts just outside the edge of the hunt", () => {
