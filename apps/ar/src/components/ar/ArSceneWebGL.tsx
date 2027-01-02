@@ -43,10 +43,11 @@ import {
   stackCount,
   type Under,
 } from "@wadzzo/ar-core/ar/stack";
-import type { ArPin, GeoFix } from "@wadzzo/ar-core/ar/types";
+import type { ArPin, Coords, GeoFix } from "@wadzzo/ar-core/ar/types";
 import type { HuntPiece } from "~/lib/ar/hunts";
 import { cardFit } from "~/lib/ar/pinSize";
 import type { ArBody } from "~/lib/ar/stage/types";
+import { glide, standing } from "~/lib/ar/standing";
 import { CARD_H, CARD_W } from "~/lib/ar/webgl/card";
 import type { ViroStage } from "~/lib/ar/viro/stage";
 import { findPinId } from "~/lib/ar/webgl/findPinId";
@@ -281,6 +282,9 @@ export function ArSceneWebGL({
   // waits on a React re-render to see its own last frame's work.
   const pinObjectsRef = useRef<Map<string, ArBody>>(new Map());
   const locarRef = useRef<InstanceType<typeof LocationBased> | null>(null);
+  /** Where the fan stands (lib/ar/standing), and that place in the scene. */
+  const standsRef = useRef<Coords | null>(null);
+  const goalRef = useRef<{ x: number; z: number } | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const openCardIdRef = useRef<string | null>(null);
   const preferredIdRef = useRef<string | null>(preferPinId ?? null);
@@ -405,6 +409,7 @@ export function ArSceneWebGL({
 
     const locar = new LocationBased(scene, camera);
     locarRef.current = locar;
+    goalRef.current = null;
 
     const deviceOrientationControls = new DeviceOrientationControls(camera);
     const clickHandler = renderer && new ClickHandler(renderer);
@@ -527,6 +532,7 @@ export function ArSceneWebGL({
         const now = performance.now();
         const dt = Math.min(0.1, (now - lastFrame) / 1000);
         lastFrame = now;
+        if (goalRef.current) glide(camera.position, goalRef.current, dt);
 
         // Which way the phone looks. `down` stays null without motion sensors.
         camera.getWorldDirection(forward);
@@ -857,7 +863,12 @@ export function ArSceneWebGL({
     // the live node, by which point `locarRef.current` is guaranteed set —
     // the engine-setup effect above runs first in that same commit.
     if (!locar) return;
-    locar.fakeGps(fix.lng, fix.lat);
+    standsRef.current = standing(standsRef.current, fix);
+    const { lng, lat } = standsRef.current;
+    if (!locar.initialPosition) locar.fakeGps(lng, lat);
+    // From then on the frames take the camera there, a little each.
+    const [x, z] = locar.lonLatToWorldCoords(lng, lat) as [number, number];
+    goalRef.current = { x, z };
     setOriginFor(locar);
   }, [fix, videoElement, stage, waiting]);
 

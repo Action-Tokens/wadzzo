@@ -140,21 +140,22 @@ export default function ArScreen() {
     () => piecesInAr(hunts, focusPinId ?? null),
     [hunts, focusPinId],
   );
-  const pins = useMemo(
+  const openPins = useMemo(
     () =>
-      pinsInSight(
-        pinsInCamera({
-          discovery: discoveryPins,
-          all: allPins,
-          focusPinId: focusPinId ?? null,
-          pieces,
-          hidden,
-        }),
-        fix,
-        focusPinId ?? null,
-      ),
-    [discoveryPins, allPins, focusPinId, pieces, hidden, fix],
+      pinsInCamera({
+        discovery: discoveryPins,
+        all: allPins,
+        focusPinId: focusPinId ?? null,
+        pieces,
+        hidden,
+      }),
+    [discoveryPins, allPins, focusPinId, pieces, hidden],
   );
+  // Kept by id, so the list changes only when a pin comes into or leaves sight.
+  const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
+  const inSight = new Set(pinsInSight(openPins, fix, focusPinId ?? null, shown).map((p) => p.id));
+  if (inSight.size !== shown.size || [...inSight].some((id) => !shown.has(id))) setShown(inSight);
+  const pins = useMemo(() => openPins.filter((p) => shown.has(p.id)), [openPins, shown]);
 
   const opened = useFollowHunt((s) => s.huntId);
   /** The piece just taken, while it flies into the puzzle. */

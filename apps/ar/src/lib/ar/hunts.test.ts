@@ -187,6 +187,16 @@ describe("how far the camera view sees", () => {
     expect(pinsInSight(pins, null, null)).toEqual([]);
   });
 
+  it("lets one it shows go only well past the edge, so it doesn't blink there", () => {
+    const shown = new Set(["edge", "past"]);
+    expect(ids(pinsInSight(pins, { lat: 0, lng: 0 }, null, shown))).toEqual([
+      "near",
+      "edge",
+      "past",
+    ]);
+    expect(ids(pinsInSight(pins, { lat: -30 * M, lng: 0 }, null, shown))).toEqual(["near"]);
+  });
+
   it("shows the one pin asked for from anywhere", () => {
     expect(ids(pinsInSight(pins, null, "abroad"))).toEqual(["abroad"]);
   });

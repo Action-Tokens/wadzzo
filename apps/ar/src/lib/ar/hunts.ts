@@ -164,11 +164,24 @@ export function pinsInCamera({
   ];
 }
 
-/** Of those, the ones near enough to show. `?pin=` shows its one pin from anywhere. */
-export function pinsInSight(pins: ArPin[], fix: Coords | null, focusPinId: string | null) {
-  return pins.filter(
-    (p) => p.id === focusPinId || (fix !== null && distanceMeters(fix, p) <= AR_VISIBLE_RADIUS),
-  );
+/** A pin is let go only this far past the edge, so unsteady GPS doesn't make it come and go. */
+const LET_GO_M = 20;
+
+/**
+ * Of those, the ones near enough to show; `shown` are those there already. `?pin=` shows its one
+ * pin from anywhere.
+ */
+export function pinsInSight(
+  pins: ArPin[],
+  fix: Coords | null,
+  focusPinId: string | null,
+  shown: ReadonlySet<string> = new Set(),
+) {
+  return pins.filter((p) => {
+    if (p.id === focusPinId) return true;
+    const reach = AR_VISIBLE_RADIUS + (shown.has(p.id) ? LET_GO_M : 0);
+    return fix !== null && distanceMeters(fix, p) <= reach;
+  });
 }
 
 /** How a hunt spot that isn't the fan's next one reads: locked, unless found or over already. */
